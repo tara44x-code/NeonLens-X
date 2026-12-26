@@ -1114,8 +1114,31 @@ class SettingsRenderer(
                 iconRes = R.drawable.ic_text_to_speech,
                 title = ctx.getString(R.string.settings_cell_tts),
                 summary = summary,
-                isLast = true,
                 onClick = { callbacks.openTtsVoicePicker() },
+            ),
+        )
+        bindDubbingCell()
+    }
+
+    /** NeonLens X dubbing: on or off, and a tap opens the voice page for
+     *  the language translated into, where the switch and the dub's voice
+     *  are. */
+    private fun bindDubbingCell() {
+        val prefs = Prefs(ctx)
+        val target = com.playtranslate.language.SourceLangId.fromCode(prefs.targetLang)
+        bindHubCell(
+            root.findViewById(R.id.rowLearnDubbing),
+            HubCell(
+                iconRes = R.drawable.ic_text_to_speech,
+                title = ctx.getString(R.string.nl_home_dubbing_title),
+                summary = ctx.getString(
+                    if (prefs.dubbingEnabled) R.string.nl_dubbing_on else R.string.nl_dubbing_off
+                ),
+                isLast = true,
+                onClick = {
+                    val lang = target ?: prefs.sourceLangId
+                    ctx.startActivity(TtsVoiceActivity.intent(ctx, lang))
+                },
             ),
         )
     }
@@ -1424,7 +1447,8 @@ class SettingsRenderer(
         // of the busy state must put the spinner away again.
         row.findViewById<ProgressBar>(R.id.hubRowProgress).isVisible =
             !disabled && cell.trailing == Trailing.PROGRESS
-        row.findViewById<View>(R.id.hubRowDivider).isVisible = !cell.isLast
+        // NeonLens X design: every row is its own card, so no dividers.
+        row.findViewById<View>(R.id.hubRowDivider).isVisible = false
         row.contentDescription = if (disabled) "${cell.title}. ${cell.disabledReason}" else null
         val click = cell.onClick.takeUnless { disabled }
         if (click != null) {

@@ -1165,9 +1165,10 @@ class DragLookupController(
                 // No lens to show them in (its window was refused):
                 // the session ends here, settled.
                 endSession()
-            } else if (fromController) {
-                magnifier.focusForController()
             }
+            // NeonLens X: PlayTranslate 4.x put the controller's cursor on
+            // the card's first row here (fromController); left out with the
+            // rest of its new controller support.
             // Lens is now in DEFINITIONS mode — the zoom no longer
             // renders, so the bitmap can be released.
             handOffDragBitmap()

@@ -4,6 +4,9 @@ import android.content.Context
 import android.widget.Toast
 import com.playtranslate.Prefs
 import com.playtranslate.R
+import com.playtranslate.audio.AudioRequest
+import com.playtranslate.audio.PlayOutcome
+import com.playtranslate.audio.PronunciationPlayer
 import com.playtranslate.language.SourceLangId
 import com.playtranslate.ui.TextBox
 
@@ -12,9 +15,10 @@ import com.playtranslate.ui.TextBox
  * language, on demand (the "Read translation aloud" floating-icon action).
  *
  * The last translation drawn over the game, or shown in a result panel, is
- * kept here as plain text. Speaking uses the phone's text-to-speech voice
- * for the target language, so an Arabic voice must be installed for
- * Arabic.
+ * kept here as plain text, and each new one is handed to [Dubbing].
+ * Speaking uses the voice chosen for the target language: the voice
+ * service's when one is picked, else the phone's own, so an Arabic voice
+ * must be installed for Arabic.
  */
 object SpokenTranslation {
 
@@ -25,7 +29,11 @@ object SpokenTranslation {
      *  cleared overlay does not wipe what the user may still want to hear. */
     fun record(text: String) {
         val trimmed = text.trim()
-        if (trimmed.isNotEmpty()) latest = trimmed
+        if (trimmed.isEmpty() || trimmed == latest) return
+        latest = trimmed
+        // Only a changed translation reaches the dub: auto-translate draws
+        // the same boxes again on every cycle.
+        Dubbing.onTranslationShown(trimmed)
     }
 
     /** Keep the translated boxes of an overlay, read top to bottom, then
@@ -51,9 +59,15 @@ object SpokenTranslation {
             toast(context, R.string.nl_speak_no_voice)
             return
         }
-        when (TtsEngine.speak(context, text, lang)) {
-            TtsEngine.SpeakResult.Spoken -> Unit
-            else -> toast(context, R.string.nl_speak_no_voice)
+        // Through the one audio owner, so the voice chosen for the target
+        // language is used: the voice service's when one is picked.
+        val outcome = PronunciationPlayer.play(
+            context, AudioRequest.sentence(text, lang), awaitCompletion = false,
+        )
+        when (outcome) {
+            PlayOutcome.TtsNoEngine, is PlayOutcome.TtsLanguageUnsupported ->
+                toast(context, R.string.nl_speak_no_voice)
+            else -> Unit
         }
     }
 

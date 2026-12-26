@@ -5723,4 +5723,11 @@
     <string name="nl_dialect_msa">Standard</string>
     <string name="nl_dialect_iraqi">Iraqi</string>
     <string name="nl_dialect_egyptian">Egyptian</string>
+    <string name="nl_dubbing_title">Dubbing</string>
+    <string name="nl_dubbing_subtitle">Read every new translation aloud by itself, auto-translate included.</string>
+    <string name="nl_dubbing_voice_title">Dubbing voice</string>
+    <string name="nl_dubbing_voice_subtitle">The voice for the language you translate into. Pick an AI voice service there for a more natural voice.</string>
+    <string name="nl_home_dubbing_title">Dubbing</string>
+    <string name="nl_dubbing_on">On · every new translation is read aloud</string>
+    <string name="nl_dubbing_off">Off</string>
 </resources>

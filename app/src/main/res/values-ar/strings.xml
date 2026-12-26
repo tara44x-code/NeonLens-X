@@ -2529,4 +2529,11 @@
     <string name="nl_dialect_msa">فصحى</string>
     <string name="nl_dialect_iraqi">عراقي</string>
     <string name="nl_dialect_egyptian">مصري</string>
+    <string name="nl_dubbing_title">الدبلجة</string>
+    <string name="nl_dubbing_subtitle">تُقرأ كل ترجمة جديدة بصوت تلقائياً، حتى أثناء الترجمة التلقائية.</string>
+    <string name="nl_dubbing_voice_title">صوت الدبلجة</string>
+    <string name="nl_dubbing_voice_subtitle">صوت اللغة التي تترجم إليها. اختر هناك خدمة صوت بالذكاء الاصطناعي لصوت أكثر طبيعية.</string>
+    <string name="nl_home_dubbing_title">الدبلجة</string>
+    <string name="nl_dubbing_on">مفعّلة · تُقرأ كل ترجمة جديدة بصوت</string>
+    <string name="nl_dubbing_off">متوقفة</string>
 </resources>

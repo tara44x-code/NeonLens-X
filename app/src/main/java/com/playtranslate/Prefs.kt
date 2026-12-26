@@ -1630,6 +1630,12 @@ class Prefs internal constructor(
      *  [ARABIC_DIALECT_MSA] (default), [ARABIC_DIALECT_IRAQI],
      *  [ARABIC_DIALECT_EGYPTIAN]. Other translators always write standard
      *  Arabic. */
+    /** NeonLens X dubbing: read every new translation aloud by itself
+     *  ([com.playtranslate.tts.Dubbing]). Off until the user turns it on. */
+    var dubbingEnabled: Boolean
+        get() = sp.getBoolean("nl_dubbing", false)
+        set(v) = sp.edit { putBoolean("nl_dubbing", v) }
+
     var arabicDialect: String
         get() = sp.getString("nl_arabic_dialect", ARABIC_DIALECT_MSA) ?: ARABIC_DIALECT_MSA
         set(v) = sp.edit { putString("nl_arabic_dialect", v) }

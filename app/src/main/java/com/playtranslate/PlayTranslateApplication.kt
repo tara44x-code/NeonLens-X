@@ -139,6 +139,7 @@ class PlayTranslateApplication : Application() {
         // force-inits the recorder (no context can exist before a first
         // commit anyway); called from backend threads — contextBlockFor is
         // thread-safe and returns "" whenever the feature is off.
+        com.playtranslate.tts.Dubbing.init(this)
         // NeonLens X: the Arabic dialect the user picked.
         com.playtranslate.translation.llm.LlmPromptTemplates.styleProvider = { target ->
             if (target == "ar" || target.startsWith("ar-")) {

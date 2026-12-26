@@ -179,6 +179,7 @@ class TtsVoiceActivity : AppCompatActivity() {
             R.string.tts_auto_play_original_title, R.string.tts_auto_play_original_subtitle,
             prefs.autoPlayOriginal,
         ) { prefs.autoPlayOriginal = it }
+        bindDubbingRows()
 
         recordings = ImportedRecordingsSection(this, findViewById(R.id.recordingRows)) {
             pickRecordings.launch(arrayOf("*/*"))
@@ -209,6 +210,32 @@ class TtsVoiceActivity : AppCompatActivity() {
         toggle.isChecked = on
         toggle.setOnCheckedChangeListener { _, checked -> save(checked) }
         row.setOnClickListener { toggle.toggle() }
+    }
+
+    /** NeonLens X dubbing: the switch, and a row that opens this page for
+     *  the target language, where the dub's voice is chosen. The voice row
+     *  is hidden on that page itself. */
+    private fun bindDubbingRows() {
+        bindAutoPlayRow(
+            R.id.rowDubbing,
+            R.string.nl_dubbing_title, R.string.nl_dubbing_subtitle,
+            prefs.dubbingEnabled,
+        ) { on ->
+            prefs.dubbingEnabled = on
+            if (!on) com.playtranslate.tts.Dubbing.stop()
+        }
+        val target = SourceLangId.fromCode(prefs.targetLang)
+        val voiceRow = findViewById<View>(R.id.rowDubbingVoice)
+        val showVoice = target != null && target != lang
+        voiceRow.isVisible = showVoice
+        findViewById<View>(R.id.dividerDubbingVoice).isVisible = showVoice
+        if (target == null || !showVoice) return
+        voiceRow.findViewById<TextView>(R.id.tvRowTitle).setText(R.string.nl_dubbing_voice_title)
+        voiceRow.findViewById<TextView>(R.id.tvRowSubtitle).apply {
+            setText(R.string.nl_dubbing_voice_subtitle)
+            isVisible = true
+        }
+        voiceRow.setOnClickListener { startActivity(TtsVoiceActivity.intent(this, target)) }
     }
 
     override fun onResume() {

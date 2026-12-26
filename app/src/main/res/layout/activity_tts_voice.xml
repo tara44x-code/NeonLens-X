@@ -68,6 +68,19 @@
                     <include layout="@layout/settings_row_switch"
                         android:id="@+id/rowAutoPlayOriginal" />
 
+                    <!-- NeonLens X dubbing: every new translation read
+                         aloud, and the voice that reads it. -->
+                    <include layout="@layout/settings_row_divider" />
+
+                    <include layout="@layout/settings_row_switch"
+                        android:id="@+id/rowDubbing" />
+
+                    <include layout="@layout/settings_row_divider"
+                        android:id="@+id/dividerDubbingVoice" />
+
+                    <include layout="@layout/settings_row_nav"
+                        android:id="@+id/rowDubbingVoice" />
+
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
