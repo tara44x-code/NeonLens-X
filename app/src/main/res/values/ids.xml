@@ -24,11 +24,9 @@
     <item name="btnToggleFurigana" type="id" />
     <item name="btnSpeakOriginal" type="id" />
     <item name="btnEditOriginal" type="id" />
-    <item name="btnAnkiOriginal" type="id" />
     <item name="btnToggleOriginal" type="id" />
     <item name="btnMoreOriginal" type="id" />
     <item name="btnShowOnScreen" type="id" />
-    <item name="btnAnkiTranslation" type="id" />
     <item name="btnFontSize" type="id" />
     <item name="btnToggleTranslation" type="id" />
     <item name="btnMoreTranslation" type="id" />
@@ -46,10 +44,16 @@
     <item name="askHeaderRow" type="id" />
     <item name="cardAsk" type="id" />
     <!-- The Ask header's eye and its (never shown) ⋯, built from
-         AskSectionBinder's HeaderActions like the other headers'. The
-         header's ready-made questions get generated ids: they are a list. -->
+         AskSectionBinder's HeaderActions like the other headers'. -->
     <item name="btnToggleAsk" type="id" />
     <item name="btnMoreAsk" type="id" />
+    <!-- The Ask header's pill, shown while the section is collapsed: the
+         saved question that leads the order. -->
+    <item name="btnAskLeadingPreset" type="id" />
+    <!-- The plus chip after the Ask card's saved questions, which opens the
+         editor for a new one. The questions' own chips have no ids: they
+         are a list. -->
+    <item name="btnAskAddPreset" type="id" />
     <!-- The Ask header's Text size, offered while a question is on screen:
          it opens the one-handle picker for the answer's text. -->
     <item name="btnFontSizeAsk" type="id" />
@@ -59,4 +63,23 @@
     <!-- An ActionOverflowMenu row's parts. -->
     <item name="overflowRowIcon" type="id" />
     <item name="overflowRowLabel" type="id" />
+    <item name="overflowRowDetail" type="id" />
+    <!-- A quick settings row's tag: the QuickSetting.Id it shows. -->
+    <item name="quickSettingRow" type="id" />
+    <!-- The detached window's bar: one id per action's inline view, and its
+         more button, as the section headers' actions have. -->
+    <item name="detachedBarCapture" type="id" />
+    <item name="detachedBarAuto" type="id" />
+    <item name="detachedBarMinimize" type="id" />
+    <item name="detachedBarMore" type="id" />
+    <item name="detachedBarAnki" type="id" />
+    <!-- An action that is only ever a row of the detached window's menu:
+         never inline, so one id serves them all. -->
+    <item name="detachedMenuRow" type="id" />
+    <item name="detachedMenuGameLanguage" type="id" />
+    <item name="detachedMenuYourLanguage" type="id" />
+    <!-- The detached window's card, its page slot and its capture button. -->
+    <item name="detachedCard" type="id" />
+    <item name="detachedPageSlot" type="id" />
+    <item name="detachedCaptureButton" type="id" />
 </resources>

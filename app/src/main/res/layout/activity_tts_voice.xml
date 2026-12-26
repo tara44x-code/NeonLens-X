@@ -39,6 +39,75 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp" />
 
+            <!-- What is spoken by itself: a looked-up word, a new capture's
+                 original text. With the speed, above the voices: like it,
+                 each is one setting for every game language and is saved
+                 when flipped, not by Save. -->
+            <include layout="@layout/settings_group_header"
+                android:id="@+id/headerAutoPlay" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="?attr/ptCard"
+                app:cardCornerRadius="@dimen/pt_radius"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/ptDivider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <include layout="@layout/settings_row_switch"
+                        android:id="@+id/rowAutoPlayWords" />
+
+                    <include layout="@layout/settings_row_divider" />
+
+                    <include layout="@layout/settings_row_switch"
+                        android:id="@+id/rowAutoPlayOriginal" />
+
+                    <!-- NeonLens X dubbing: every new translation read
+                         aloud, and the voice that reads it. -->
+                    <include layout="@layout/settings_row_divider" />
+
+                    <include layout="@layout/settings_row_switch"
+                        android:id="@+id/rowDubbing" />
+
+                    <include layout="@layout/settings_row_divider"
+                        android:id="@+id/dividerDubbingVoice" />
+
+                    <include layout="@layout/settings_row_nav"
+                        android:id="@+id/rowDubbingVoice" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- The connected voice service's voices, or the row that
+                 connects one. Above the device's voices: a service can list
+                 many, and it is what a user who connected one came for. -->
+            <include layout="@layout/settings_group_header"
+                android:id="@+id/headerService" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="?attr/ptCard"
+                app:cardCornerRadius="@dimen/pt_radius"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/ptDivider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:id="@+id/serviceRows"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+            </com.google.android.material.card.MaterialCardView>
+
             <include layout="@layout/settings_group_header"
                 android:id="@+id/headerVoices" />
 
@@ -53,6 +122,32 @@
 
                 <LinearLayout
                     android:id="@+id/voiceRows"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- An android.db file of human recordings the user loads, and
+                 removes, here (ImportedRecordingsSection). Last on the page:
+                 it is no voice to pick, and most users have no such file.
+                 A word it has a recording of is played from it whichever
+                 voice is ticked above. -->
+            <include layout="@layout/settings_group_header"
+                android:id="@+id/headerRecordings" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardRecordings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="?attr/ptCard"
+                app:cardCornerRadius="@dimen/pt_radius"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/ptDivider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:id="@+id/recordingRows"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />

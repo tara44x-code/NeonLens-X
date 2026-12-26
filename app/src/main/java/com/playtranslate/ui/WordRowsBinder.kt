@@ -10,10 +10,12 @@ import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import com.google.android.material.card.MaterialCardView
 import com.playtranslate.AnkiManager
 import com.playtranslate.Prefs
 import com.playtranslate.R
 import com.playtranslate.ask.AskSentence
+import com.playtranslate.ask.Explanation
 import com.playtranslate.ask.WordInSentence
 import com.playtranslate.vocab.HiddenWordsStore
 import kotlinx.coroutines.CoroutineScope
@@ -100,6 +102,13 @@ class WordRowsBinder(
     private val ctx: Context,
     private val prefs: Prefs,
     private val host: Host,
+    /** The colour of the Words card where it is not the theme's card colour
+     *  (the capture sheet's), opaque. The card is filled with it here and
+     *  its page is told it ([cardDocTheme]), so the band a word's head
+     *  stands on, which the page draws in that colour, is the card's own by
+     *  construction. Null for the theme's card colour, which the layout
+     *  fills the card with. */
+    cardColor: Int? = null,
 ) {
     interface Host {
         /** The host view tree is still live — guards every async re-entry. */
@@ -113,9 +122,10 @@ class WordRowsBinder(
 
         /** A row body tap: open that word's detail. [explanation] is the
          *  answer standing in the row when it was tapped
-         *  ([WordRowList.explanationOf]), null with none: what a card made
-         *  for the word from its detail starts its note with. */
-        fun onWordTapped(row: RowState, explanation: String?)
+         *  ([WordRowList.explanationOf]), null with none: what the detail
+         *  shows under the word's definitions, and what a card made for the
+         *  word from there starts its note with. */
+        fun onWordTapped(row: RowState, explanation: Explanation?)
 
         /** Any user interaction (live-mode hosts pause on it). */
         fun onInteraction() {}
@@ -131,7 +141,9 @@ class WordRowsBinder(
     val container: LinearLayout = root.findViewById(R.id.mainWordsContainer)
     private val loadingText: TextView = root.findViewById(R.id.tvMainWordsLoading)
     private val noWordsText: TextView = root.findViewById(R.id.tvNoWords)
-    private val card: View = root.findViewById(R.id.cardWords)
+    private val card: MaterialCardView = root.findViewById<MaterialCardView>(R.id.cardWords).apply {
+        cardColor?.let(::setCardBackgroundColor)
+    }
     private val header: SectionHeaderRow = root.findViewById(R.id.wordsHeaderRow)
     private val label: TextView = root.findViewById(R.id.labelWords)
 
@@ -186,6 +198,7 @@ class WordRowsBinder(
         },
         WordRowList.COMPACT_SCALE,
         twoColumnsWhenWide = true,
+        cardColor = cardColor,
         onLayout = {
             syncWaiting()
             onHeightChanged?.invoke()
@@ -354,7 +367,7 @@ class WordRowsBinder(
      *  answers in its rows still has them, as it shows them again when it
      *  is revealed. */
     fun explainedWords(): List<ExplainedWord> =
-        list.explainedRows().map { (row, answer) -> ExplainedWord(row.displayWord, answer) }
+        list.explainedRows().map { (row, answer) -> ExplainedWord(row.displayWord, answer.text) }
 
     /** What a controller cursor can reach here, in visual order: the
      *  header's shown actions (its eye, which stays whether the card shows

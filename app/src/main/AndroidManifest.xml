@@ -9,7 +9,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE"
         tools:ignore="ProtectedPermissions" />
+    <!-- One per com.playtranslate.AnkiApp entry: Android only lets an app
+         ask for a permission its manifest lists, and each Anki app names
+         its permission after its own package id. -->
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
+    <uses-permission android:name="io.github.pedrubik2000.kuma3.permission.READ_WRITE_DATABASE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Game-audio recording for Anki sentence cards: AudioPlaybackCapture on
@@ -39,7 +43,10 @@
         android:required="false" />
 
     <queries>
+        <!-- One per com.playtranslate.AnkiApp entry: without it API 30+
+             package visibility reports the app as not installed. -->
         <package android:name="com.ichi2.anki" />
+        <package android:name="io.github.pedrubik2000.kuma3" />
         <!-- TextToSpeech engine services. Without this, API 30+ package
              visibility hides TTS engines from the app, and TextToSpeech
              reports no engine even when one is installed and active. -->
@@ -84,9 +91,16 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.PlayTranslate">
 
+        <!-- alwaysRetainTaskState: the system may otherwise clear this
+             activity's task down to it when the user comes back from the
+             launcher after a long while (the platform's documented default,
+             "such as 30 minutes"). A page opened in the app from over a
+             game (ui.InAppStack) is put on this task so that it is still
+             there on coming back, however long the game went on. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:alwaysRetainTaskState="true"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
@@ -96,19 +110,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Translucent trampoline: ensures the AnkiDroid permission, then
-             forwards to WordAnkiReviewActivity. Asks in place so a missing
-             permission never lands the user on a blank screen. -->
-        <activity
-            android:name=".ui.AnkiPermissionActivity"
-            android:exported="false"
-            android:taskAffinity=""
-            android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
-
-        <!-- Opaque host for the Anki word-review sheet, reached via
-             AnkiPermissionActivity. -->
+        <!-- Opaque host for the Anki word-review sheet, where a word's card
+             cannot open as a sheet of the screen it was asked from. -->
         <activity
             android:name=".ui.WordAnkiReviewActivity"
             android:exported="false"
@@ -177,6 +180,24 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.PlayTranslate" />
 
+        <!-- Ask settings sub-page: the saved questions, and the two prompts
+             behind Ask (each opens LlmPromptEditorActivity). Reached from
+             the LANGUAGE LEARNING hub's Ask cell. -->
+        <activity
+            android:name=".ui.AskSettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.PlayTranslate" />
+
+        <!-- Editor of one saved question. Reached from the Ask settings
+             page, and from the Ask section wherever it lives in an
+             activity (its "+" and a long press on a saved question). -->
+        <activity
+            android:name=".ui.AskPresetEditorActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.PlayTranslate" />
+
         <!-- Add-service picker: full list of online translation services;
              launched from the Online card's "Add Online Translation
              Service" row. -->
@@ -186,11 +207,23 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.PlayTranslate" />
 
-        <!-- Per-language Text-to-Speech voice picker (launched from Settings → Text-to-Speech). -->
+        <!-- Per-language Text-to-Speech voice picker (launched from Settings → Text-to-Speech).
+             It handles a rotation itself, as YomitanSettingsActivity does: an
+             android.db file of recordings is loaded from this page, and a
+             recreated page would end a copy of several gigabytes. -->
         <activity
             android:name=".ui.TtsVoiceActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:theme="@style/Theme.PlayTranslate" />
+
+        <!-- The connected voice service's settings (URL, key, model, request).
+             Launched only from the voice page above. -->
+        <activity
+            android:name=".ui.OnlineTtsServiceActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.TtsVoiceActivity"
             android:theme="@style/Theme.PlayTranslate" />
 
         <!-- Multi-source audio picker for an Anki cell (Commons recordings + TTS voices). -->
@@ -200,12 +233,13 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.PlayTranslate" />
 
-        <!-- Translucent trampoline for the RECORD_AUDIO grant, launched from
-             the floating workspace's audio picker page (an overlay window
-             can't run a runtime-permission request; the workspace parks
-             under this while the system dialog is up). -->
+        <!-- Translucent trampoline for a runtime permission asked from the
+             floating workspace: RECORD_AUDIO from its audio picker and Anki
+             pages, an Anki app's permission from its Anki page (an overlay
+             window can't run a runtime-permission request; the workspace
+             parks under this while the system dialog is up). -->
         <activity
-            android:name=".ui.RecordAudioPermissionActivity"
+            android:name=".ui.RuntimePermissionActivity"
             android:exported="false"
             android:taskAffinity=""
             android:excludeFromRecents="true"
@@ -318,7 +352,10 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/Theme.PlayTranslate" />
 
-        <!-- Anki Flashcards sub-page (deck / card-type / mapping), launched from Settings → Configure. -->
+        <!-- Anki Flashcards sub-page (the Anki app, deck / card-type / mapping,
+             audio), launched from Settings → Configure, and by an
+             add-to-Anki action inside the app while the chosen Anki app is
+             not ready. -->
         <activity
             android:name=".ui.AnkiSettingsActivity"
             android:exported="false"

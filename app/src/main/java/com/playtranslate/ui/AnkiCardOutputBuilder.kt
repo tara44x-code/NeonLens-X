@@ -78,6 +78,9 @@ object AnkiCardOutputBuilder {
         /** dictId -> the dictionary's own title, the `data-dictionary` of a
          *  definition on the card ([CardGlossary]). */
         dictTitles: Map<String, String> = emptyMap(),
+        /** The names the definitions' dictionary images are drawn under,
+         *  for this drawing of the card ([CardDictImages]). */
+        dictImages: CardDictImages = CardDictImages.NONE,
     ): CardOutputs {
         val firstHighlighted = cardData.words.firstOrNull {
             it.word in cardData.selectedWords
@@ -119,11 +122,11 @@ object AnkiCardOutputBuilder {
             structured = structuredGlossaries,
             dictStyles = dictStyles,
         ).takeIf { structuredGlossaries.isNotEmpty() }
-        // The word card's own part-of-speech rule (labels as stored), which
-        // is what keeps the field the same in both modes.
+        // The word card's part-of-speech labels (the app's, [localizePos]),
+        // which is what keeps the field the same in both modes.
         val glossary = firstHighlighted?.let { w ->
             WordCardDefinition.fromSenses(w.word, w.senses, fallback = w.meaning)
-                .glossary(styled, dictTitles, CardGlossary.RAW_POS, renderMisc)
+                .glossary(styled, dictTitles, localizePos, renderMisc, dictImages)
         }
         val definition = glossary?.panelHtml(inlineStyler, definitionsHeader).orEmpty()
         // starsString emits only ★ glyphs — safe by construction.
@@ -167,6 +170,7 @@ object AnkiCardOutputBuilder {
             structuredGlossaries = structuredGlossaries,
             dictStyles = dictStyles,
             dictTitles = dictTitles,
+            dictImages = dictImages,
         )
         // Mapped audio fields (`ExpressionAudio`, `WordAudio`, `Word Audio`
         // in Lapis/JPMN/Migaku) bind to `ContentSource.WORD_AUDIO`, which
@@ -233,7 +237,9 @@ object AnkiCardOutputBuilder {
      * Builds outputs from a word-card send. [definitionHtml] is the
      * pipeline's inline-styled rendering of the caller's
      * [WordCardDefinition] (sheet curation included); [examplesHtml] is
-     * the sheet's pre-rendered Tatoeba list (honoring `removedTatoebaIdx`).
+     * its headerless rendering of the card's examples
+     * ([WordCardExamples.rowsHtml]): the sentence the word came with, then
+     * the sheet's "More examples" list as curated.
      */
     fun forWord(
         word: String,

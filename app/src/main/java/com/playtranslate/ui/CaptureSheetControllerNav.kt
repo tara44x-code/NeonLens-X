@@ -40,6 +40,19 @@ fun NavAction.activate() {
 interface NavTarget {
     /** The target's live rect on screen; false when it is not showing. */
     fun rectOnScreen(out: Rect): Boolean
+
+    /** Where the controller's ring around this target goes on screen: its
+     *  rect, the default, or less of it where only part of the target says
+     *  what it is (a definitions document's word row: its word and
+     *  reading). Moving between targets still goes by [rectOnScreen]. */
+    fun ringRectOnScreen(out: Rect): Boolean = rectOnScreen(out)
+
+    /** What of the screen a cursor moving onto this target needs to see,
+     *  for the scroll that brings it into view: its rect, the default, or
+     *  more where something can draw over it (a definitions document's
+     *  pinned word head, over the targets below it). */
+    fun revealRectOnScreen(out: Rect): Boolean = rectOnScreen(out)
+
     fun activate()
 
     /** The target of the same view that takes this one's place when a
@@ -94,8 +107,8 @@ interface CaptureSheetNavHost {
 
     /** The parked strip's hint row while the sheet rests in its sliver: false
      *  while expanded, and while the row is still fading in through the park
-     *  animation. A on the parked sheet rings this; a second A expands (see
-     *  [CaptureSheetControllerNav.handleKey]). */
+     *  animation. The first dpad or A press on the parked sheet rings this;
+     *  A on the ring expands (see [CaptureSheetControllerNav.handleKey]). */
     fun sliverRect(out: Rect): Boolean
 
     /** Left stick: move the panel's top edge by [dyPx] (positive = grow) —
@@ -128,16 +141,16 @@ interface CaptureSheetNavHost {
  * host's ladder), dpad moves a VIRTUAL cursor across the grabber pill, the
  * buttons, the targets drawn inside a view (the Words rows of a definitions
  * document, each its own item at its own rect) and the source words, A
- * activates (the pill parks to the sliver; on the parked sheet a first A
- * rings the strip and a second expands it; a target inside a view activates
- * itself and never clicks the view), the right stick scrolls, and the left
- * stick drags the sheet's edge like the grabber. An open popover is modal: a
- * header's ⋯ menu makes its rows the only targets, the size slider takes none
- * (B closes either). Virtual, so no Android view ever gains focus: words and
- * a document's rows aren't views, the ring is custom anyway, and real focus
- * would paint stock highlights next to it. Actions are collected afresh on
- * every keypress, so the cursor is matched to them by equality (the same
- * view, and an equal target inside it), never by reference.
+ * activates (the pill parks to the sliver; on the parked sheet a first dpad
+ * or A press rings the strip and A then expands it; a target inside a view
+ * activates itself and never clicks the view), the right stick scrolls, and
+ * the left stick drags the sheet's edge like the grabber. An open popover is
+ * modal: a header's ⋯ menu makes its rows the only targets, the size slider
+ * takes none (B closes either). Virtual, so no Android view ever gains focus:
+ * words and a document's rows aren't views, the ring is custom anyway, and
+ * real focus would paint stock highlights next to it. Actions are collected
+ * afresh on every keypress, so the cursor is matched to them by equality (the
+ * same view, and an equal target inside it), never by reference.
  * Created only while the sheet window is focusable (controller attached);
  * all input arrives through the root's dispatchKeyEvent / onGenericMotionEvent.
  */
@@ -161,8 +174,8 @@ class CaptureSheetControllerNav(
         data class Word(val index: Int) : Item
         /** The grabber pill above the sheet — A parks the sheet to its sliver. */
         object Handle : Item
-        /** The parked sheet itself — reached only by A while slivered, never
-         *  a spatial candidate; a second A expands it. */
+        /** The parked sheet itself — reached by the first dpad or A press
+         *  while slivered, never a spatial candidate; A on it expands it. */
         object Sliver : Item
     }
 
@@ -210,15 +223,21 @@ class CaptureSheetControllerNav(
         if (dir == null && !activate) return false
 
         when {
-            // Slivered: dpad re-expands outright (the tap-expand mirror); A is
-            // two-step — the first rings the parked strip, the second expands
-            // it. B is deliberately NOT part of the two-step: the back path
-            // above never spends a press on un-ringing, so a ringed sliver
-            // still dismisses on ONE B. The repeat gate is load-bearing: a
-            // held A auto-repeats, and without it the hold would ring and
-            // then expand through its first repeat.
+            // Slivered: the first press, any dpad direction or A, rings the
+            // parked strip's hint and does nothing else, as a first press
+            // does everywhere else; only A on the ringed hint expands (the
+            // tap-expand mirror), and the dpad on it does nothing, so a
+            // direction key never brings the sheet up over the game. B is
+            // deliberately NOT part of the two-step: the back path above
+            // never spends a press on un-ringing, so a ringed sliver still
+            // dismisses on ONE B. The repeat gate is load-bearing: a held A
+            // auto-repeats, and without it the hold would ring and then
+            // expand through its first repeat.
             host.inSliver -> if (ev.repeatCount == 0) {
-                if (dir != null || cursor == Item.Sliver) host.expandFromSliver() else selectSliver()
+                when {
+                    cursor != Item.Sliver -> selectSliver()
+                    activate -> host.expandFromSliver()
+                }
             }
             // A popover with nothing to drive (the size slider): swallow nav
             // keys so framework focus search can't wander into a button and
@@ -293,7 +312,8 @@ class CaptureSheetControllerNav(
 
     private val tmpLoc = IntArray(2)
     private val tmpRect = Rect()
-    /** Where the ring last was, for [revalidateCursor]'s nearest retarget. */
+    /** Where the cursor last was (its target's whole rect, which the ring
+     *  may draw around less of), for [revalidateCursor]'s nearest retarget. */
     private val lastItemRect = Rect()
 
     private fun viewRectOnScreen(v: View, out: Rect): Boolean {
@@ -306,7 +326,8 @@ class CaptureSheetControllerNav(
     /** A button's live rect: its target's when it has one (a row of a
      *  document), else its view's. False when it is not showing, which
      *  makes it no candidate and leaves it no ring. Everything that reads a
-     *  button's rect reads it here. */
+     *  button's rect reads it here; only the ring may draw around less of
+     *  it ([NavTarget.ringRectOnScreen]). */
     private fun buttonRectOnScreen(b: Item.Button, out: Rect): Boolean =
         b.target?.rectOnScreen(out) ?: viewRectOnScreen(b.view, out)
 
@@ -350,9 +371,18 @@ class CaptureSheetControllerNav(
         // short host caps the card and makes it scroll).
         when {
             item is Item.Button && item.floating -> item.view.revealInScrollingAncestor()
-            item != Item.Handle -> host.ensureVisible(rectOnScreen)
+            item != Item.Handle -> host.ensureVisible(revealRect(item, rectOnScreen))
         }
         syncRing()
+    }
+
+    /** What of the screen [item], at [rectOnScreen], needs to be seen: its
+     *  target's reveal rect when it has one ([NavTarget.revealRectOnScreen]),
+     *  else its rect. */
+    private fun revealRect(item: Item, rectOnScreen: Rect): Rect {
+        val target = (item as? Item.Button)?.target ?: return rectOnScreen
+        val r = Rect()
+        return if (target.revealRectOnScreen(r)) r else rectOnScreen
     }
 
     private fun selectFirst() {
@@ -364,10 +394,10 @@ class CaptureSheetControllerNav(
         setCursor(cands[idx].first, cands[idx].second)
     }
 
-    /** A on the parked sheet: ring the strip. The cursor is set even while
-     *  the strip's hint is still fading in (a press during the park
-     *  animation): [syncRing] paints the ring once the host has a
-     *  [CaptureSheetNavHost.sliverRect], and the second A expands either way.
+    /** The first dpad or A press on the parked sheet: ring the strip. The
+     *  cursor is set even while the strip's hint is still fading in (a press
+     *  during the park animation): [syncRing] paints the ring once the host
+     *  has a [CaptureSheetNavHost.sliverRect], and A then expands either way.
      *  The host drops this cursor on every path out of the park — expand,
      *  tap, drag, stick pull — so it never outlives the sliver. */
     private fun selectSliver() {
@@ -443,10 +473,15 @@ class CaptureSheetControllerNav(
             return
         }
         lastItemRect.set(tmpRect)
-        host.setRing(tmpRect, clip)
+        // The ring goes where the target says (a document's word row: around
+        // its word and reading); where the cursor is, for moving on, stays
+        // the target's whole rect.
+        val target = (cur as? Item.Button)?.target
+        host.setRing(if (target != null && target.ringRectOnScreen(ringTmp)) ringTmp else tmpRect, clip)
     }
 
     private val clipRect = Rect()
+    private val ringTmp = Rect()
 
     /** The cursor is stale (rebind, sliver park, edit open): drop it. */
     fun clearCursor() {

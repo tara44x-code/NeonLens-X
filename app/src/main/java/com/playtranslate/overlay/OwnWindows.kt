@@ -57,6 +57,13 @@ object OwnWindows {
     /** The ticking manager for [activity]'s own window; never null. */
     fun managerOf(activity: Activity): WindowManager =
         TickingWindowManager(activity.windowManager)
+
+    /** The ticking manager for [window]'s own manager: a panel added
+     *  through it is a child of that window and stands over it, which for a
+     *  dialog's window is over the dialog, where the activity's manager
+     *  would put it under. */
+    fun managerOf(window: android.view.Window): WindowManager =
+        TickingWindowManager(window.windowManager)
 }
 
 /**
@@ -72,10 +79,13 @@ object OwnWindows {
  * immediate remove at the window manager's next transaction — and the
  * accessibility observer reacts to what SurfaceFlinger commits, not to the
  * call. So each mutation is recorded twice: once when the call returns,
- * and again two Choreographer frames on, the churn gate's composited
- * signal, so the clock marks the traversal that submits the change rather
- * than the call that requests it (Codex native review 2026-09-22). Two
- * frames of extra hold at most, and only before a session exists.
+ * and again two Choreographer frames on, so the clock marks the traversal
+ * that submits the change rather than the call that requests it (Codex
+ * native review 2026-09-22). An estimate, and enough here: the clock only
+ * needs to be no earlier than the submission. (The churn gate and the
+ * clean captures, which need to know the change has LANDED, wait on
+ * SurfaceFlinger's report instead: [CompositorAck].) Two frames of extra
+ * hold at most, and only before a session exists.
  */
 class TickingWindowManager(private val delegate: WindowManager) : WindowManager by delegate {
 

@@ -1,16 +1,20 @@
 package com.playtranslate.ui
 
 import android.content.Context
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.VisibleForTesting
 import com.playtranslate.AnkiManager
 import com.playtranslate.R
 import com.playtranslate.ask.AskState
+import com.playtranslate.ask.Explanation
 import com.playtranslate.ask.WordExplanations
 import com.playtranslate.ask.WordInSentence
+import com.playtranslate.ask.explanation
 import com.playtranslate.translation.TranslationBackendRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -86,6 +90,13 @@ internal class WordRowList<T>(
 
         /** The row itself was tapped: open the word. */
         fun onOpen(row: T)
+
+        /** A link in [row]'s definitions to another word was tapped
+         *  ([DefAction.reference]): open [term], read as [reading] where the
+         *  link names one, as [onOpen] opens the row's own word. Only a list
+         *  whose rows' links are live reports it (`full`); the default is
+         *  for the lists whose rows have none. */
+        fun onReference(row: T, term: String, reading: String?) {}
 
         /** The second button was tapped while it showed [shown], which is
          *  what the user acted on. */
@@ -178,21 +189,21 @@ internal class WordRowList<T>(
 
     /**
      * The answer standing in [row]'s row: what its explain question
-     * brought. Null with nothing asked, with a question still out, with one
-     * that failed or that the service would not answer, and once the user
-     * has put the answer away; an answer cut at the service's length limit
-     * is the text there is. [row] is one of [wordRows] as a host callback
-     * hands it, found by identity, so rows that are equal are still told
-     * apart.
+     * brought, whole (its text, who gave it, whether it was cut), as the
+     * word's page draws it again. Null with nothing asked, with a question
+     * still out, with one that failed or that the service would not answer,
+     * with an empty answer, and once the user has put the answer away.
+     * [row] is one of [wordRows] as a host callback hands it, found by
+     * identity, so rows that are equal are still told apart.
      */
-    fun explanationOf(row: T): String? {
+    fun explanationOf(row: T): Explanation? {
         val id = ids.getOrNull(rows.indexOfFirst { it === row }) ?: return null
-        return (explanations.state(id) as? AskState.Answered)?.text?.takeIf { it.isNotBlank() }
+        return (explanations.state(id) as? AskState.Answered)?.takeIf { it.text.isNotBlank() }?.explanation
     }
 
     /** Every row with an answer standing in it ([explanationOf]), in drawn
      *  order, with that answer. */
-    fun explainedRows(): List<Pair<T, String>> =
+    fun explainedRows(): List<Pair<T, Explanation>> =
         rows.mapNotNull { row -> explanationOf(row)?.let { row to it } }
 
     /** The user is about to see rows here (their lookup is running): start
@@ -313,7 +324,14 @@ internal class WordRowList<T>(
                 publish()
             }
             DefAction.EXPLAIN_RETRY -> explanations.retry(row.id)
-            else -> toggleDictionary(row, action)
+            else -> {
+                val reference = DefAction.referenceOf(action)
+                if (reference != null) {
+                    host.onReference(state, reference.term, reference.reading)
+                } else {
+                    toggleDictionary(row, action)
+                }
+            }
         }
     }
 
@@ -392,15 +410,28 @@ internal class WordRowList<T>(
         publish()
     }
 
+    /** Speaks the word of row [rowId] as a tap on its Speak button does
+     *  (the row's spinner, one speak per row at a time), played by [play]
+     *  in place of [Host.speak]: for an owner that speaks a row by itself,
+     *  with its own rule for a failure (the lens's auto-play, which raises
+     *  no alert). Nothing for an id this list does not hold. */
+    fun speak(rowId: String, play: suspend (T) -> Unit) {
+        val row = rows.getOrNull(ids.indexOf(rowId)) ?: return
+        speak(rowId, row, play)
+    }
+
     /** Each row has its own job, so taps on different rows don't clobber
      *  one another and a second tap on a speaking row does nothing. */
-    private fun speak(id: String, row: T) {
+    private fun speak(id: String, row: T, play: suspend (T) -> Unit = { host.speak(it) }) {
         if (speakJobs[id]?.isActive == true) return
-        speakJobs[id] = scope.launch {
+        // Stored before it runs: a scope that runs a launch at once (the
+        // lens's) would otherwise finish a [play] that never suspends before
+        // the job is stored, and the row's spinner would stay up.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             speaking += id
             publish()
             try {
-                host.speak(row)
+                play(row)
             } finally {
                 // Only while this is still the row's job: a new list cancels
                 // the old jobs and starts with nothing speaking.
@@ -411,6 +442,8 @@ internal class WordRowList<T>(
                 }
             }
         }
+        speakJobs[id] = job
+        job.start()
     }
 
     // ── Anki deck badges ─────────────────────────────────────────────────
@@ -421,7 +454,7 @@ internal class WordRowList<T>(
         if (!host.deckBadges || rows.isEmpty()) return
         decksByWord.clear()
         val anki = AnkiManager(ctx)
-        if (!anki.isAnkiDroidInstalled() || !anki.hasPermission()) {
+        if (!anki.isReady) {
             publish()
             return
         }
@@ -445,7 +478,7 @@ internal class WordRowList<T>(
     private fun loadDeckBadges() {
         if (!host.deckBadges) return
         val anki = AnkiManager(ctx)
-        if (!anki.isAnkiDroidInstalled() || !anki.hasPermission()) return
+        if (!anki.isReady) return
         val uncached = entries.map { it.data.word }.distinct().filter { it !in decksByWord }
         if (uncached.isEmpty()) return
         scope.launch {
@@ -476,6 +509,10 @@ internal class WordRowList<T>(
     /** The top of row [id] in [view]'s own px; null when it is gone. */
     fun rowTop(id: String): Int? = document.rowTopPx(id)
 
+    /** What a cursor on [target] needs to show of [view], top to bottom in
+     *  its own px ([DefinitionDocument.revealSpanPx]). */
+    fun revealSpan(target: DocTarget): IntRange = document.revealSpanPx(target)
+
     /** The id of the word at [index] in the list as last set. */
     fun idAt(index: Int): String? = ids.getOrNull(index)
 
@@ -483,8 +520,12 @@ internal class WordRowList<T>(
      *  order, for a host that walks them with its own cursor (the lens). */
     val targets: List<DocTarget> get() = document.targets
 
-    /** Draws the controller's highlight on [target], or clears it (null). */
-    fun setCursor(target: DocTarget?) = document.setCursor(target)
+    /** Where a controller's ring on [target] goes on screen now, for a host
+     *  that draws its own ring (the lens): around a word row's word and
+     *  reading for the row's own target ([DefinitionDocument.ringRectOnScreen]).
+     *  False when the page does not hold it or the view is not shown. */
+    fun ringRectOnScreen(target: DocTarget, out: Rect): Boolean =
+        document.ringRectOnScreen(target.rowId, target.act, out)
 
     /** What a tap on [act] of row [rowId] does (a controller's press). */
     fun activate(rowId: String, act: String) = document.activate(rowId, act)
@@ -597,11 +638,17 @@ internal fun wordRowList(
      *  ([DefinitionsDocument.DocTheme.twoColumnsWhenWide]): the results'
      *  Words card only. */
     twoColumnsWhenWide: Boolean = false,
+    /** The opaque colour the card is drawn in ([cardDocTheme]'s panel);
+     *  null for the theme's card colour. */
+    cardColor: Int? = null,
     /** The page laid the rows out ([WordRowList]'s own `onLayout`). */
     onLayout: () -> Unit = {},
 ) = WordRowList(
     ctx, slot, scope, host,
     describe = RowState::toWordEntry,
-    theme = { cardDocTheme(ctx, WordRowList.GLOSS_SP * scale, twoColumnsWhenWide) },
+    theme = {
+        if (cardColor == null) cardDocTheme(ctx, WordRowList.GLOSS_SP * scale, twoColumnsWhenWide)
+        else cardDocTheme(ctx, WordRowList.GLOSS_SP * scale, twoColumnsWhenWide, cardColor)
+    },
     onLayout = onLayout,
 )

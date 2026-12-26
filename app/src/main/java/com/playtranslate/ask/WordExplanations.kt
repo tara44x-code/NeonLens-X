@@ -1,11 +1,26 @@
 package com.playtranslate.ask
 
-import com.playtranslate.translation.SentenceQuestion
-import com.playtranslate.translation.TranslationBackend
-import com.playtranslate.translation.TranslationBackendRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/**
+ * What a word's explain question brought, as it travels from the row it
+ * stood in to the word's page: the answer's [text], who gave it
+ * ([answeredBy]), and whether the service cut it at its length limit
+ * ([cut]). The lines a finished answer is drawn with
+ * ([AskState.Answered]) less its question, which is the drawing surface's
+ * own; so the page draws the answer as the row did, the cut-off line
+ * included. A card's note is its [text].
+ */
+data class Explanation(val text: String, val answeredBy: String, val cut: Boolean = false)
+
+/** This answer, as [question]'s finished answer asked where it is drawn. */
+fun Explanation.answering(question: AskQuestion): AskState.Answered =
+    AskState.Answered(question, text, answeredBy, cut)
+
+/** This finished answer as it travels ([Explanation]). */
+val AskState.Answered.explanation: Explanation get() = Explanation(text, answeredBy, cut)
 
 /**
  * The questions asked about the words of one list: how each word is used in
@@ -35,11 +50,7 @@ class WordExplanations(
     /** Puts a question to the user's services ([AskSession]'s seam, handed
      *  to every word's session). The registry's pass in production; a test
      *  substitutes it. */
-    private val complete: suspend (
-        question: SentenceQuestion,
-        onAttempt: (TranslationBackend) -> Unit,
-    ) -> TranslationBackendRegistry.Completion =
-        { question, onAttempt -> TranslationBackendRegistry.complete(question, onAttempt) },
+    private val complete: AskPass = AskSession.registryPass,
 ) {
     private class Asked(val subject: WordInSentence, val session: AskSession) {
         /** Collects [session]'s state for [onChange]; stopped when the

@@ -12,6 +12,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import com.playtranslate.displaySizePx
 import com.playtranslate.overlay.OverlayEnvironment
 import com.playtranslate.overlay.OverlayHost
 import com.playtranslate.overlay.OverlayPlacement
@@ -287,21 +288,47 @@ class FloatingOverlayIcon(context: Context) : View(context) {
     private val atRest: Boolean
         get() = !hasActiveGesture && !inDragMode && snapAnimator?.isRunning != true
 
-    /** The window origin for [slot] in [env] ([IconDock]). The dock lines
-     *  are the display's edges moved inboard by what covers this window
-     *  ([OverlayEnvironment.covered]): the cutout and, on the
-     *  MediaProjection backend, whose windows lie below the system bars, a
-     *  bar the app beneath shows. An accessibility overlay lies above the
-     *  bars, nothing covers it, and it docks on the display edge as it
-     *  always did, visible and reachable over the buttons: docking it
-     *  inboard would hide its clipped outer half over the bar's inner strip
-     *  while that half kept taking the bar's touches (a window's extent is
-     *  its touch region, and the platform offers no way to shrink one). */
-    private fun placeFor(slot: Pair<Edge, Float>, env: OverlayEnvironment): IconDock.Place =
-        IconDock.place(
-            env.geometry.width, env.geometry.height, env.covered,
-            slot.first == Edge.LEFT, slot.second, viewSizePx, gestureInsetPx,
+    /** The disc as [onDraw] paints it on its display while the icon rests
+     *  on its dock ([IconDiscFootprint]), or null while a gesture, a glide
+     *  or the drag lens owns the window (a glide carries the whole disc, the
+     *  lens draws a ring) and before the window has a place. The geometry
+     *  is onDraw's: the centre half a radius past the view's centre on the
+     *  off-screen side, cut at the dock line through the view's centre,
+     *  under the orbit's largest step either way. */
+    fun paintedDisc(): IconDiscFootprint? {
+        val p = params ?: return null
+        if (!atRest) return null
+        val center = viewSizePx / 2f
+        val r = circleSizePx / 2f
+        val cx = if (currentEdge == Edge.LEFT) center - r * 0.5f else center + r * 0.5f
+        val size = context.displaySizePx()
+        return IconDiscFootprint(
+            cx = p.x + cx,
+            cy = p.y + center,
+            radius = r,
+            strokePx = borderPaint.strokeWidth,
+            dockX = p.x + center,
+            screenIsLeftOfDock = currentEdge == Edge.RIGHT,
+            driftPx = ORBIT_WAVE.max(),
+            displayWidth = size.x,
+            displayHeight = size.y,
         )
+    }
+
+    /** The window origin for [slot] in [env] ([IconDock]). The dock lines
+     *  are the display's edges moved inboard by what lies over this window
+     *  along the whole of an edge ([OverlayEnvironment.dockLines]): a curved
+     *  edge and, on the MediaProjection backend, whose windows lie below the
+     *  system bars, a bar the app beneath shows. An accessibility overlay
+     *  lies above the bars, nothing covers it, and it docks on the display
+     *  edge as it always did, visible and reachable over the buttons:
+     *  docking it inboard would hide its clipped outer half over the bar's
+     *  inner strip while that half kept taking the bar's touches (a window's
+     *  extent is its touch region, and the platform offers no way to shrink
+     *  one). A display cutout on the slot's edge is the same on both
+     *  backends: the window keeps off it by its height ([IconDock.place]). */
+    private fun placeFor(slot: Pair<Edge, Float>, env: OverlayEnvironment): IconDock.Place =
+        IconDock.place(env, slot.first == Edge.LEFT, slot.second, viewSizePx, gestureInsetPx)
 
     /**
      * This window's layout ([OverlayPlacement.Placed]), run by the host at
@@ -327,7 +354,8 @@ class FloatingOverlayIcon(context: Context) : View(context) {
         Log.i(
             TAG,
             "dock[$displayId] rot=${env.geometry.rotation} " +
-                "screen=${env.geometry.width}x${env.geometry.height} covered=${env.covered} " +
+                "screen=${env.geometry.width}x${env.geometry.height} lines=${env.dockLines} " +
+                "cutout=${env.cutoutArea(slot.first == Edge.LEFT)} " +
                 "edge=${slot.first} f=${slot.second} -> (${place.x},${place.y}) view=$viewSizePx",
         )
     }
@@ -367,9 +395,9 @@ class FloatingOverlayIcon(context: Context) : View(context) {
      *  takes the newest delivery above the anchor, and the old move-and-
      *  paint-the-ring at drag start was exactly such a commit, so the ring
      *  at the finger landed in every drag screenshot on a slow phone (Moto
-     *  G, 2026-10-09). The capture path's own window-alpha blank stays the
-     *  only blank; the icon never blanks itself by alpha, which would read
-     *  to the host as nothing to blank and skip the gate. */
+     *  G, 2026-10-09). The capture path's own blank stays the only blank;
+     *  the icon never blanks itself by window alpha, which would read to
+     *  the host as nothing to blank and skip the gate. */
     var dragVisualsRevealed = false
         private set
     /** True while the user's finger is on the icon — ACTION_DOWN until
@@ -746,8 +774,6 @@ class FloatingOverlayIcon(context: Context) : View(context) {
         val cx = p.x + viewHalf
         val cy = p.y + viewHalf
         val screenW = env.geometry.width
-        val screenH = env.geometry.height
-        val covered = env.covered
 
         val dragDx = p.x - downParamX
         val flingMatchesDrag = (xVel > 0) == (dragDx > 0) && dragDx != 0
@@ -760,7 +786,7 @@ class FloatingOverlayIcon(context: Context) : View(context) {
             else -> Edge.RIGHT
         }
 
-        val edgeCx = IconDock.dockX(screenW, covered, edge == Edge.LEFT)
+        val edgeCx = IconDock.dockX(env, edge == Edge.LEFT)
         val targetCy: Int = if (hasFling && abs(xVel) > 1f) {
             (cy + (edgeCx - cx).toFloat() / xVel * yVel).toInt()
         } else {
@@ -768,8 +794,10 @@ class FloatingOverlayIcon(context: Context) : View(context) {
         }
         // The release decides the slot; the glide is the transition to its
         // place, and the glide's end settles, so a bar or display change
-        // during it is applied then.
-        val fraction = IconDock.fraction(targetCy, screenH, covered, gestureInsetPx)
+        // during it is applied then. The slot is the height of the release:
+        // a place level with a cutout on that edge is the glide's to find
+        // ([IconDock.place]).
+        val fraction = IconDock.fraction(targetCy, env, gestureInsetPx)
         dock(edge, fraction)
         onPositionChanged?.invoke(edge.ordinal, fraction)
         glideToSlot()
@@ -921,6 +949,27 @@ class FloatingOverlayIcon(context: Context) : View(context) {
         // Intentionally empty.
     }
 }
+
+/**
+ * The floating icon's disc as it stands painted on its display, in screen
+ * pixels ([FloatingOverlayIcon.paintedDisc]), for a frame of that display to
+ * be read against ([GamePicture]): a disc of [radius] about ([cx], [cy])
+ * with its rim [strokePx] wide, cut at the dock line [dockX] so that only
+ * the side toward the screen shows ([screenIsLeftOfDock] for an icon docked
+ * on the right), riding a vertical orbit of up to [driftPx] either way, on a
+ * display of [displayWidth] x [displayHeight].
+ */
+data class IconDiscFootprint(
+    val cx: Float,
+    val cy: Float,
+    val radius: Float,
+    val strokePx: Float,
+    val dockX: Float,
+    val screenIsLeftOfDock: Boolean,
+    val driftPx: Int,
+    val displayWidth: Int,
+    val displayHeight: Int,
+)
 
 /**
  * The floating icon's disc as it rests on its dock: its size and colours,

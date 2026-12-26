@@ -19,14 +19,18 @@ import android.widget.Toast
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.core.widget.NestedScrollView
+import com.playtranslate.AnkiDeckTarget
 import com.playtranslate.AnkiManager
 import com.playtranslate.PlayTranslateApplication
 import com.playtranslate.Prefs
 import com.playtranslate.R
 import com.playtranslate.audio.AudioSelection
+import com.playtranslate.capture.CaptureBackendResolver
 import com.playtranslate.language.SourceLangId
 import com.playtranslate.themeColor
+import com.playtranslate.translation.SentenceScreenText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,11 +51,13 @@ import kotlinx.coroutines.launch
  * The audio-source picker is a page too ([AudioPickerPage], hosting
  * [AudioSourcePickerView]); only its RECORD_AUDIO grant still leaves the
  * window — the workspace PARKS while the translucent
- * [RecordAudioPermissionActivity] runs ([WorkspaceHost.setParkedForActivity],
- * un-parked from the trampoline's one-shot gate). Entry points front the
- * AnkiDroid permission BEFORE opening a workspace editor (missing
- * permission falls back to the Activity flow, whose trampoline owns the
- * runtime request).
+ * [RuntimePermissionActivity] runs ([WorkspaceHost.setParkedForActivity],
+ * un-parked from the trampoline's one-shot gate).
+ *
+ * An editor opens only with the chosen Anki app ready. Where it is not,
+ * the entry point shows the Anki page in the editor's place
+ * ([showAnkiSetup]): [AnkiSettingsPage] here, which asks for the app's
+ * permission through the same parked trampoline.
  */
 
 /** Every clickable, visible view under [root] as a controller target, and
@@ -121,8 +127,9 @@ private fun tintSaveIcon(sendBtn: View, ctx: Context) {
         ColorStateList.valueOf(ctx.themeColor(R.attr.ptAccentOn))
 }
 
-/** Window-level focus watcher: any EditText gaining focus flips the
- *  workspace into IME mode; focus landing anywhere else drops it. Attached
+/** Window-level focus watcher: any EditText gaining focus flips its host
+ *  (the workspace, the detached window) into IME mode through
+ *  [setImeMode]; focus landing anywhere else drops it. Attached
  *  per page while its view is up: this is what lets a page's fields (the
  *  Anki editors', the Sentence page's Ask question) raise the keyboard from
  *  a normally non-focusable overlay window without touching the content's
@@ -130,10 +137,12 @@ private fun tintSaveIcon(sendBtn: View, ctx: Context) {
  *  survive). */
 internal class ImeFocusWatcher(
     private val pageView: View,
-    private val host: WorkspaceHost,
+    private val setImeMode: (wantsIme: Boolean) -> Unit,
 ) : android.view.ViewTreeObserver.OnGlobalFocusChangeListener {
+    constructor(pageView: View, host: WorkspaceHost) : this(pageView, host::setImeMode)
+
     override fun onGlobalFocusChanged(oldFocus: View?, newFocus: View?) {
-        host.setImeMode(newFocus is EditText)
+        setImeMode(newFocus is EditText)
     }
 
     fun attach() {
@@ -145,16 +154,19 @@ internal class ImeFocusWatcher(
     }
 }
 
-/** Shared RECORD_AUDIO round trip for the audio picker page's game-audio
- *  enable switch: park the workspace under the translucent
- *  [RecordAudioPermissionActivity] while the system dialog is up, deliver
- *  the grant, un-park either way. */
-private fun requestRecordAudioParked(
+/** A runtime permission's round trip from a workspace page (RECORD_AUDIO
+ *  for a game-audio switch, an Anki app's card permission): park the
+ *  workspace under the translucent [RuntimePermissionActivity] while the
+ *  system dialog is up, deliver the grant, un-park either way. [onResult]
+ *  can come after the page is gone (the workspace was dismissed under the
+ *  dialog): it must check that for itself. */
+private fun requestPermissionParked(
     host: WorkspaceHost,
+    permission: String,
     onResult: (granted: Boolean) -> Unit,
 ) {
     host.setParkedForActivity(true)
-    RecordAudioPermissionActivity.resultGate = { granted ->
+    RuntimePermissionActivity.resultGate = { granted ->
         host.setParkedForActivity(false)
         onResult(granted)
     }
@@ -163,11 +175,23 @@ private fun requestRecordAudioParked(
         .setLaunchDisplayId(target)
         .toBundle()
     host.ctx.startActivity(
-        Intent(host.ctx, RecordAudioPermissionActivity::class.java)
+        RuntimePermissionActivity.intent(host.ctx, permission)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         opts,
     )
 }
+
+/**
+ * A copy of a card editor's screenshot for the editor of the app that
+ * takes the card over ([WorkspacePage.appScreen]): a pin of its own
+ * ([AnkiScreenshotPin]), which that editor adopts as it opens
+ * ([AnkiScreenshotState.open] takes a path that is already a pin as its
+ * own). A copy and not the page's own pin, because the page lets go of
+ * its pin as it closes, as on every close, and it closes before the app's
+ * editor has opened. A copy no editor ever adopts is the pin store's
+ * stale sweep's.
+ */
+private fun secondPin(app: Context, path: String): String? = AnkiScreenshotPin.pin(app, path)
 
 // ── The audio-source picker ──────────────────────────────────────────────
 
@@ -175,7 +199,7 @@ private fun requestRecordAudioParked(
  *  (Commons/TTS/game-audio sections + the global speed cell) as a workspace
  *  page with Save as fixed footer chrome, so changing a card's audio no
  *  longer leaves the window. Only the RECORD_AUDIO grant still does (the
- *  enable switch parks under [RecordAudioPermissionActivity]).
+ *  enable switch parks under [RuntimePermissionActivity]).
  *
  *  [args] rides the same Intent transport the activity flow uses, decoded
  *  via [AudioSourcePickerActivity.argsFrom]. Delivery keeps the retired
@@ -239,24 +263,9 @@ class AudioPickerPage(
                 ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1),
             ),
         )
-        val save = FrameLayout(ctx).apply {
-            minimumHeight = (52 * density).toInt()
-            background = ContextCompat.getDrawable(ctx, R.drawable.bg_anki_save_button)
-            isClickable = true
-            isFocusable = true
+        val save = PtAccentButton(ctx, minHeightDp = 52).apply {
+            label = ctx.getString(R.string.btn_save)
         }
-        save.addView(
-            TextView(ctx).apply {
-                text = ctx.getString(R.string.btn_save)
-                textSize = 16f
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(ctx.themeColor(R.attr.ptAccentOn))
-            },
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER,
-            ),
-        )
         footer.addView(
             save,
             LinearLayout.LayoutParams(
@@ -279,7 +288,7 @@ class AudioPickerPage(
             ctx, scope, args,
             object : AudioSourcePickerView.Host {
                 override fun requestRecordAudio(onResult: (Boolean) -> Unit) =
-                    requestRecordAudioParked(host, onResult)
+                    requestPermissionParked(host, android.Manifest.permission.RECORD_AUDIO, onResult)
             },
         )
         picker = p
@@ -365,6 +374,25 @@ class AnkiEditorPage(private val args: Bundle) : WorkspacePage {
         args.getString(WordAnkiReviewBinder.ARG_WORD) ?: ctx.getString(R.string.anki_mode_word)
 
     override val isCardEditor: Boolean get() = true
+
+    /** The word editor of the app ([WordAnkiReviewActivity]), on the app's
+     *  own stack of screens ([InAppStack]), on this editor's own
+     *  arguments: the one bundle both hosts build
+     *  ([WordAnkiReviewBinder.buildArgs]), as it stands at the tap, so with
+     *  what the editor wrote back into it (the screenshot's crop or its
+     *  removal). Nothing typed or picked here is in those arguments, and
+     *  none of it goes: the app's editor opens the card as this one did.
+     *  The screenshot goes as a second pin of this editor's
+     *  ([secondPin]). */
+    override fun appScreen(ctx: Context, displayId: Int): (() -> Unit)? = {
+        val app = ctx.applicationContext
+        val editorArgs = Bundle(args).apply {
+            getString(AnkiScreenshotState.ARG_SCREENSHOT_PATH)?.let {
+                putString(AnkiScreenshotState.ARG_SCREENSHOT_PATH, secondPin(app, it))
+            }
+        }
+        InAppStack.open(app, WordAnkiReviewActivity.intent(app, editorArgs))
+    }
 
     override fun onCreateView(ctx: Context, parent: ViewGroup, host: WorkspaceHost): View {
         hostRef = host
@@ -482,7 +510,10 @@ class AnkiEditorPage(private val args: Bundle) : WorkspacePage {
             builder.showInParent(host.modalLayer)
         }
 
-        override fun dismiss() = host.dismiss()
+        // The card was sent: the editor goes, and what it was opened from
+        // comes back (the page beneath, or the surface that stepped aside
+        // for this workspace).
+        override fun dismiss() = host.finish(this@AnkiEditorPage)
     }
 }
 
@@ -505,6 +536,8 @@ class AnkiSentenceEditorPage(
     private val audioAnchorMs: Long? = null,
     /** The text the Notes box starts with ([SentenceAnkiArgs.notes]). */
     private val notes: String = "",
+    /** The screen text [original] was cut from ([SentenceAnkiArgs.screenText]). */
+    private val screenText: String? = null,
 ) : WorkspacePage {
 
     private var pageScope: CoroutineScope? = null
@@ -523,6 +556,37 @@ class AnkiSentenceEditorPage(
         ctx.getString(R.string.anki_sheet_title_new_card)
 
     override val isCardEditor: Boolean get() = true
+
+    /** The sentence editor of the app ([SentenceAnkiReviewActivity]), on
+     *  the app's own stack of screens ([InAppStack]), with the intent every
+     *  over-game surface starts it with where the workspace cannot present
+     *  ([sentenceAnkiReviewIntent]), on what this editor was opened with. Nothing typed, picked or filled in here goes: the
+     *  app's editor opens the card as this one did, and fills a missing
+     *  translation and the words as this one did. The screenshot goes as
+     *  a second pin of this editor's ([secondPin]): the frame it pinned
+     *  as it opened, whole, and none once the user took it off the card
+     *  here, the one change made here that does go: left behind, it
+     *  would put back on the card what was taken off it. */
+    override fun appScreen(ctx: Context, displayId: Int): (() -> Unit)? = {
+        val app = ctx.applicationContext
+        // The screenshot as it stands: this editor's pin, or none (the
+        // file was gone as it opened, or the user removed it).
+        val shot = screenshot?.attachment?.path
+        val card =
+            SentenceAnkiArgs(
+                original = original,
+                screenText = screenText,
+                translation = translation,
+                screenshotPath = shot?.let { secondPin(app, it) },
+                sourceLangId = sourceLangId,
+                pendingTranslation = pendingTranslation,
+                audioAnchorMs = audioAnchorMs,
+                words = LastSentenceCache.WordsPayload(wordResults, surfaceForms, wordEnrichment)
+                    .takeIf { wordResults.isNotEmpty() },
+                notes = notes,
+            )
+        InAppStack.open(app, sentenceAnkiReviewIntent(app, card))
+    }
 
     override fun onCreateView(ctx: Context, parent: ViewGroup, host: WorkspaceHost): View {
         hostRef = host
@@ -611,13 +675,15 @@ class AnkiSentenceEditorPage(
         val sendBtn = view.findViewById<FrameLayout>(R.id.btnSendToAnki)
         sendButton = AnkiSendButton(sendBtn)
         sendBtn.setOnClickListener {
-            val deckId = Prefs(ctx).ankiDeckId
-            if (deckId < 0L) {
+            // The app and its deck as they are at this tap: what the card
+            // goes to, whatever is chosen while it is being made.
+            val deck = Prefs(ctx).ankiDeckTarget
+            if (!deck.hasDeck) {
                 Toast.makeText(ctx, ctx.getString(R.string.anki_no_deck_selected), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             sendButton?.setLoading(true)
-            scope.launch { sendToAnki(ctx, host, deckId) }
+            scope.launch { sendToAnki(ctx, host, deck) }
         }
 
         // Lazy translation fill — the blank-incoming-translation mirror of
@@ -636,14 +702,18 @@ class AnkiSentenceEditorPage(
     /** Fetch [sentence]'s translation into the content through
      *  [resolveAnkiTranslation] — [pending] only for the launch sentence of
      *  a deferred capture. applyTranslation drops a result for a sentence
-     *  the user has since edited. No-op once the page is destroyed. */
+     *  the user has since edited. No-op once the page is destroyed. The
+     *  sentence is translated within what the card's Original, as it reads
+     *  now, was cut from ([SentenceScreenText.ofCardOriginal]). */
     private fun launchTranslationFill(
         sentence: String,
         pending: com.playtranslate.model.PendingTranslation?,
     ) {
         val scope = pageScope ?: return
         scope.launch {
-            val outcome = resolveAnkiTranslation(pending, sentence)
+            val outcome = resolveAnkiTranslation(
+                pending, sentence, SentenceScreenText.ofCardOriginal(sentence, original, screenText),
+            )
             contentView?.applyTranslation(sentence, outcome?.text)
         }
     }
@@ -689,7 +759,7 @@ class AnkiSentenceEditorPage(
         sub.text = ctx.getString(R.string.anki_deck_label_format, deckName)
     }
 
-    private suspend fun sendToAnki(ctx: Context, host: WorkspaceHost, deckId: Long) {
+    private suspend fun sendToAnki(ctx: Context, host: WorkspaceHost, deck: AnkiDeckTarget) {
         val content = contentView ?: run { sendButton?.setLoading(false); return }
         // Untrimmed game audio resolves here (the review nudge fires once);
         // false = the nudge held this Save — abort the send.
@@ -699,9 +769,12 @@ class AnkiSentenceEditorPage(
         }
         // A card saved mid-fill used to ship without its words table.
         wordsFillJob?.join()
+        // Nor without its starting crop: a Save tapped before the screenshot
+        // has shown comes while the frame's search still runs.
+        screenshot?.awaitStartingCrop()
         val input = content.getCardData().toSendInput(content.sentenceAudioEnabled)
         val result = ctx.sendSentenceCard(
-            input, deckId,
+            input, deck,
             oversizePrompt = { awaitOversizeConsent(ctx) { it.showInParent(host.modalLayer) } },
             notesPrompt = { awaitNotesDropConsent(ctx) { it.showInParent(host.modalLayer) } },
         )
@@ -719,7 +792,8 @@ class AnkiSentenceEditorPage(
             presentAlert = { it.showInParent(host.modalLayer) },
             onSuccess = {
                 shortfallRes?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
-                host.dismiss()
+                // The editor goes, and what it was opened from comes back.
+                host.finish(this)
             },
             onRestore = { sendButton?.setLoading(false) },
         )
@@ -750,6 +824,103 @@ class AnkiSentenceEditorPage(
         pageScope = null
         pageView = null
         hostRef = null
+    }
+}
+
+// ── The Anki page ────────────────────────────────────────────────────────
+
+/** The Anki Flashcards page over the game: [AnkiSettingsContent] as a
+ *  workspace page. It is what an add-to-Anki action opens in an editor's
+ *  place while the chosen Anki app is not ready ([showAnkiSetup]); once
+ *  the app is, its Deck and Card Type rows push the editors' own picker
+ *  pages. The app's permission, and RECORD_AUDIO for the audio switch,
+ *  leave the window through the parked trampoline; Download leaves the
+ *  game for a store or a release page, so it closes the workspace first,
+ *  programmatically: a sheet that stepped aside for this page must not
+ *  come back over the store. */
+class AnkiSettingsPage : WorkspacePage {
+
+    private var pageScope: CoroutineScope? = null
+    private var pageView: View? = null
+    private var content: AnkiSettingsContent? = null
+
+    override fun title(ctx: Context): CharSequence =
+        ctx.getString(R.string.settings_cell_anki)
+
+    /** The Anki Flashcards page of the app ([AnkiSettingsActivity]), on
+     *  the app's own stack of screens ([InAppStack]): both are
+     *  [AnkiSettingsContent] over the saved settings, so the app's page
+     *  shows what this one does. */
+    override fun appScreen(ctx: Context, displayId: Int): (() -> Unit)? = {
+        InAppStack.open(ctx, Intent(ctx.applicationContext, AnkiSettingsActivity::class.java))
+    }
+
+    override fun onCreateView(ctx: Context, parent: ViewGroup, host: WorkspaceHost): View {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        pageScope = scope
+        // The content a permission's answer goes back to: the one that
+        // asked, for as long as an answer can come. Not [content], which
+        // this page lets go of when it is destroyed, and the workspace can
+        // be torn down under the system's prompt (a capture, a turn of the
+        // display). The content knows it is gone: it still saves the app
+        // that was allowed, or turns on the recording that was asked for,
+        // and touches no view.
+        lateinit var asking: AnkiSettingsContent
+        val c = AnkiSettingsContent(
+            ctx, scope,
+            object : AnkiSettingsContent.Host {
+                override fun present(alert: OverlayAlert.Builder) {
+                    alert.showInParent(host.modalLayer)
+                }
+
+                // The pickers write the pick; the page follows [Prefs].
+                override fun openDeckPicker() = host.push(AnkiDeckPickerPage { _, _ -> })
+
+                // Settings doesn't know the send mode; SENTENCE is the
+                // default for Basic-shape detection, as on the Activity.
+                override fun openCardTypePicker() =
+                    host.push(AnkiCardTypePickerPage(CardMode.SENTENCE) { _, _ -> })
+
+                override fun openFieldMapping(model: AnkiManager.ModelInfo) = host.push(
+                    AnkiFieldMappingPage(
+                        model.id, model.name, model.fieldNames, CardMode.SENTENCE,
+                    ) { _, _ -> host.pop() },
+                )
+
+                override fun requestPermission(permission: String) =
+                    requestPermissionParked(host, permission) { granted ->
+                        asking.onPermissionResult(permission, granted)
+                    }
+
+                override fun openLink(url: String) {
+                    CaptureBackendResolver.activeOverlayUi?.dismissWorkspace()
+                    ctx.startActivity(
+                        Intent(Intent.ACTION_VIEW, url.toUri())
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
+        )
+        asking = c
+        content = c
+        val view = pickerScroll(ctx, c.build(parent))
+        pageView = view
+        // No lifecycle brings a workspace page "back in front": this is
+        // its one check of the saved deck and card type.
+        c.refresh()
+        return view
+    }
+
+    override fun navActions(): List<NavAction> = collectWorkspaceNavActions(pageView)
+
+    override fun scrollView(): ViewGroup? = pageView as? ViewGroup
+
+    override fun onDestroy() {
+        content?.release()
+        content = null
+        pageScope?.cancel()
+        pageScope = null
+        pageView = null
     }
 }
 
@@ -881,21 +1052,8 @@ class AnkiFieldMappingPage(
             View(ctx).apply { setBackgroundColor(ctx.themeColor(R.attr.ptDivider)) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt()),
         )
-        val save = FrameLayout(ctx).apply {
-            minimumHeight = (60 * density).toInt()
-            setBackgroundResource(R.drawable.bg_anki_save_button)
-            isClickable = true
-            isFocusable = true
-            addView(TextView(ctx).apply {
-                text = ctx.getString(R.string.anki_field_mapping_save)
-                textSize = 16f
-                setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL), Typeface.BOLD)
-                setTextColor(ctx.themeColor(R.attr.ptAccentOn))
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER,
-                )
-            })
+        val save = PtAccentButton(ctx, minHeightDp = 60).apply {
+            label = ctx.getString(R.string.anki_field_mapping_save)
             setOnClickListener { mappingView.save() }
         }
         column.addView(

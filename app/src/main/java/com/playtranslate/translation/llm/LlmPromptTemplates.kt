@@ -5,6 +5,7 @@ import androidx.annotation.VisibleForTesting
 import com.playtranslate.Prefs
 import com.playtranslate.PtJson
 import com.playtranslate.R
+import com.playtranslate.ask.AskPrompts
 import java.util.Locale
 import kotlinx.serialization.encodeToString
 
@@ -25,6 +26,7 @@ sealed interface PromptIssue {
     data object Blank : PromptIssue
     data object MissingText : PromptIssue
     data object MissingStrings : PromptIssue
+    data object MissingWord : PromptIssue
 
     // Advisory — degraded but functional; Save allows a bypass.
     data object MissingSourceRef : PromptIssue
@@ -41,7 +43,8 @@ data class PromptValidation(
 )
 
 /**
- * The three user-editable prompt templates. Each constant carries its
+ * The user-editable prompt templates: the three a translation is asked
+ * with, and the Ask section's two ([AskPrompts]). Each constant carries its
  * built-in default, the keywords its editor legend documents (also the
  * set the substituter fills for that prompt), and the [Prefs] accessors
  * for its override — kept as lambdas so the enum stays Context-free.
@@ -62,7 +65,9 @@ enum class PromptKind(
         default = LlmPromptTemplates.DEFAULT_TRANSLATION,
         keywords = LlmPromptTemplates.LANGUAGE_KEYWORDS + listOf(
             KeywordInfo(LlmPromptTemplates.TOKEN_TEXT, R.string.llm_prompt_kw_text_desc),
-            KeywordInfo(LlmPromptTemplates.TOKEN_CONTEXT, R.string.llm_prompt_kw_context_desc),
+            // Its own line: here the token also holds a looked-up sentence's
+            // screen text, which the batch prompt's never does.
+            KeywordInfo(LlmPromptTemplates.TOKEN_CONTEXT, R.string.llm_prompt_kw_context_translation_desc),
         ),
         readPref = { it.llmTranslationPrompt },
         writePref = { p, v -> p.llmTranslationPrompt = v },
@@ -76,6 +81,25 @@ enum class PromptKind(
         ),
         readPref = { it.llmBatchPrompt },
         writePref = { p, v -> p.llmBatchPrompt = v },
+    ),
+
+    /** The Ask section's system prompt, sent with every question: a saved
+     *  one, the user's own words, and a word's. */
+    ASK_SYSTEM(
+        default = AskPrompts.SYSTEM,
+        keywords = LlmPromptTemplates.ASK_LANGUAGE_KEYWORDS,
+        readPref = { it.askSystemPrompt },
+        writePref = { p, v -> p.askSystemPrompt = v },
+    ),
+
+    /** The question a word row's explain button asks about its word. */
+    ASK_WORD(
+        default = AskPrompts.WORD_IN_SENTENCE,
+        keywords = LlmPromptTemplates.ASK_LANGUAGE_KEYWORDS + listOf(
+            KeywordInfo(LlmPromptTemplates.TOKEN_WORD, R.string.llm_prompt_kw_word_desc),
+        ),
+        readPref = { it.askWordPrompt },
+        writePref = { p, v -> p.askWordPrompt = v },
     );
 
     fun read(prefs: Prefs): String? = readPref(prefs)
@@ -119,11 +143,17 @@ object LlmPromptTemplates {
      *  [TOKEN_QUESTION], no translation template gives it a value. */
     const val TOKEN_WORD = "{word}"
 
-    /** Recent source→translation pairs, or "" when the feature is off, nothing
-     *  qualifies, or the consumer is on-device. The provider's non-empty value
-     *  is a self-contained block ENDING IN "\n\n", so the default template
-     *  renders byte-identical to the pre-context prompt whenever context is
-     *  absent.
+    /** What the text is translated in view of, or "" when there is none or
+     *  the consumer is on-device ([onlineContext]). Two blocks, each
+     *  self-contained and ENDING IN "\n\n", so the default template renders
+     *  byte-identical to the pre-context prompt whenever both are absent:
+     *
+     *  - the recent source→translation pairs ([contextProvider]), while the
+     *    user's switch is on;
+     *  - the screen text a sentence was cut from
+     *    ([com.playtranslate.translation.SentenceScreenText]), whatever the
+     *    switch says, on a call for that one sentence. A batch has none: a
+     *    capture's groups already travel together.
      *
      *  **ONLINE ONLY — a latency invariant, not a preference.** The block lands
      *  in the USER turn, and the user turn is re-prefilled on every call:
@@ -140,6 +170,10 @@ object LlmPromptTemplates {
      *  is on, so it can neither silently inherit a cost it cannot afford nor
      *  silently lose the context it should have. */
     const val TOKEN_CONTEXT = "{context}"
+
+    private const val SCREEN_TEXT_HEADER =
+        "The text to translate appears on screen within the following text, " +
+            "which is for context only:\n"
 
     /** Advisory threshold — a template this long risks slowing (or
      *  overflowing the context of) the on-device models at prefill. */
@@ -191,6 +225,16 @@ object LlmPromptTemplates {
         KeywordInfo(TOKEN_TARGET_CODE, R.string.llm_prompt_kw_target_code_desc),
     )
 
+    /** The language keywords as the Ask prompts fill them: [TOKEN_TARGET]
+     *  there is the answer's language named in full
+     *  ([AskPrompts.answerLanguage]), which its legend line says. */
+    val ASK_LANGUAGE_KEYWORDS = listOf(
+        KeywordInfo(TOKEN_SOURCE, R.string.llm_prompt_kw_source_desc),
+        KeywordInfo(TOKEN_SOURCE_CODE, R.string.llm_prompt_kw_source_code_desc),
+        KeywordInfo(TOKEN_TARGET, R.string.llm_prompt_kw_answer_language_desc),
+        KeywordInfo(TOKEN_TARGET_CODE, R.string.llm_prompt_kw_target_code_desc),
+    )
+
     /**
      * All recognized tokens, longer alternatives first (defensive hygiene —
      * no current token is a prefix of another, but `{source_code}` before
@@ -218,20 +262,39 @@ object LlmPromptTemplates {
     @Volatile
     var overrideProvider: (PromptKind) -> String? = { null }
 
-    /** Composition-root hook for `{context}` (recent source→translation
-     *  pairs), same static-seam rationale as [overrideProvider]. Reached ONLY
-     *  from a builder called with `includeContext = true` — i.e. the online
-     *  backends; the on-device paths never call it at all (see [TOKEN_CONTEXT]).
-     *  Re-read on every such call, from cloud-backend IO threads —
-     *  implementations must be thread-safe. Must return "" (never null) when
-     *  nothing qualifies, and a "\n\n"-terminated block otherwise. */
+    /** Composition-root hook for the recent-lines half of `{context}`
+     *  (recent source→translation pairs), same static-seam rationale as
+     *  [overrideProvider]. Reached ONLY through [onlineContext] — i.e. from
+     *  the online backends; the on-device paths never call it at all (see
+     *  [TOKEN_CONTEXT]). Re-read on every such call, from cloud-backend IO
+     *  threads — implementations must be thread-safe. Must return "" (never
+     *  null) when nothing qualifies, and a "\n\n"-terminated block otherwise.
+     *
+     *  `screenText` is the screen text the same call carries, or null: a
+     *  recent line that text already holds is left out of the block, so the
+     *  screen is not sent twice and the block's few lines go to what came
+     *  before this screen. */
     @Volatile
-    var contextProvider: (source: String, target: String) -> String = { _, _ -> "" }
+    var contextProvider: (source: String, target: String, screenText: String?) -> String =
+        { _, _, _ -> "" }
+
+    /** NeonLens X: an extra instruction for the target language — the
+     *  chosen Arabic dialect — or "" for none. Set from
+     *  [com.playtranslate.PlayTranslateApplication]; [target] is the target
+     *  language code. Appended to the system prompt. */
+    @Volatile
+    var styleProvider: (target: String) -> String = { "" }
+
+    private fun withStyle(prompt: String, target: String): String {
+        val extra = styleProvider(target.lowercase(Locale.ROOT))
+        return if (extra.isEmpty()) prompt else prompt + "\n\n" + extra
+    }
 
     @VisibleForTesting
     fun resetOverrides() {
         overrideProvider = { null }
-        contextProvider = { _, _ -> "" }
+        contextProvider = { _, _, _ -> "" }
+        styleProvider = { "" }
     }
 
     /** The raw template for [kind] — the user's override if saved, else the
@@ -242,24 +305,27 @@ object LlmPromptTemplates {
     /** The system-role prose for a single translation (also the persona
      *  portion of [batchSystemPrompt]). */
     fun systemPrompt(source: String, target: String): String =
-        substitute(effectiveTemplate(PromptKind.SYSTEM), languageValues(source, target))
+        withStyle(substitute(effectiveTemplate(PromptKind.SYSTEM), languageValues(source, target)), target)
 
     /** The user-turn prose wrapped around one text to translate. `{context}`
-     *  resolves through [contextProvider] when [includeContext] is true and to
+     *  resolves through [onlineContext] when [includeContext] is true and to
      *  "" otherwise; [includeContext] is un-defaulted on purpose (see
      *  [TOKEN_CONTEXT]) — the caller is the only thing that knows whether it can
-     *  afford the prefill. */
+     *  afford the prefill. [screenText] is the screen text [text] was cut
+     *  from, where it was cut from one; it rides only an online call, as the
+     *  rest of `{context}` does. */
     fun translationUserMessage(
         text: String,
         source: String,
         target: String,
         includeContext: Boolean,
+        screenText: String? = null,
     ): String =
         substitute(
             effectiveTemplate(PromptKind.TRANSLATION),
             languageValues(source, target) + mapOf(
                 TOKEN_TEXT to text,
-                TOKEN_CONTEXT to contextBlock(source, target, includeContext),
+                TOKEN_CONTEXT to contextBlock(source, target, includeContext, screenText),
             ),
         )
 
@@ -292,8 +358,34 @@ object LlmPromptTemplates {
      * makes the on-device prompts bit-for-bit what they were before the feature
      * existed (and what the MnnTranslator system-block cache is keyed on).
      */
-    private fun contextBlock(source: String, target: String, includeContext: Boolean): String =
-        if (includeContext) contextProvider(source, target) else ""
+    private fun contextBlock(
+        source: String,
+        target: String,
+        includeContext: Boolean,
+        screenText: String? = null,
+    ): String = if (includeContext) onlineContext(source, target, screenText) else ""
+
+    /**
+     * The whole `{context}` value of an online call: the recent lines (the
+     * user's switch; [contextProvider]), then the screen text the call's one
+     * sentence was cut from ([screenText], no switch). In that order, so the
+     * text nearest the sentence stands nearest the instruction. "" when there
+     * is neither, and each block ends in a blank line, which keeps
+     * [TOKEN_CONTEXT]'s contract for both.
+     *
+     * Public for the one online backend that sends the value as a field of
+     * its own instead of in a prompt it writes
+     * ([com.playtranslate.cloud.PtCloudBackend]).
+     */
+    fun onlineContext(source: String, target: String, screenText: String? = null): String =
+        contextProvider(source, target, screenText) + screenTextBlock(screenText)
+
+    /** The on-screen half of `{context}`. The sentence to translate is part
+     *  of [screenText], so the heading says what the rest is for. Fixed
+     *  wording, as the recent lines' heading is: only the prompt around the
+     *  token is the user's to edit. */
+    private fun screenTextBlock(screenText: String?): String =
+        if (screenText.isNullOrBlank()) "" else "$SCREEN_TEXT_HEADER$screenText\n\n"
 
     /**
      * The cloud batch system message: editable persona + fixed contract.
@@ -309,13 +401,15 @@ object LlmPromptTemplates {
     fun batchSystemPrompt(source: String, target: String): String {
         val values = languageValues(source, target)
         val persona = overrideProvider(PromptKind.SYSTEM) ?: DEFAULT_SYSTEM_PERSONA
-        return substitute(persona, values) + "\n\n" + substitute(BATCH_JSON_CONTRACT, values)
+        return withStyle(substitute(persona, values), target) + "\n\n" + substitute(BATCH_JSON_CONTRACT, values)
     }
 
     /** The cloud batch user message; [texts] ride along as a JSON array.
-     *  `{context}` resolves here exactly like the single-text path — the
-     *  JSON contract's "exactly one string per input" keeps context lines
-     *  out of the response array. [includeContext] is parameterized even
+     *  `{context}` resolves here to the recent lines alone — the JSON
+     *  contract's "exactly one string per input" keeps context lines out of
+     *  the response array — and never to a screen text: a batch is a
+     *  capture's groups, each already sent with the rest of its screen.
+     *  [includeContext] is parameterized even
      *  though the batch path is cloud-only today ([LlmBatchPrompt]), so that an
      *  on-device batch path could not silently inherit the prefill cost. */
     fun batchUserMessage(
@@ -343,14 +437,18 @@ object LlmPromptTemplates {
         val fatal = mutableListOf<PromptIssue>()
         val advisory = mutableListOf<PromptIssue>()
         when (kind) {
-            PromptKind.SYSTEM -> Unit
+            PromptKind.SYSTEM, PromptKind.ASK_SYSTEM -> Unit
             PromptKind.TRANSLATION -> if (TOKEN_TEXT !in text) fatal += PromptIssue.MissingText
             PromptKind.BATCH -> if (TOKEN_STRINGS !in text) fatal += PromptIssue.MissingStrings
+            // Without it the model is never told which word is asked about.
+            PromptKind.ASK_WORD -> if (TOKEN_WORD !in text) fatal += PromptIssue.MissingWord
         }
         // Source/target refs are advised on SYSTEM and TRANSLATION only —
         // the batch user message legitimately omits them (its own default
-        // does; the languages are named by the batch *system* message).
-        if (kind != PromptKind.BATCH) {
+        // does; the languages are named by the batch *system* message), and
+        // an Ask message says the answer's language whatever its prompts
+        // say ([AskPrompts.build] ends every one with it).
+        if (kind == PromptKind.SYSTEM || kind == PromptKind.TRANSLATION) {
             if (TOKEN_SOURCE !in text && TOKEN_SOURCE_CODE !in text) advisory += PromptIssue.MissingSourceRef
             if (TOKEN_TARGET !in text && TOKEN_TARGET_CODE !in text) advisory += PromptIssue.MissingTargetRef
         }

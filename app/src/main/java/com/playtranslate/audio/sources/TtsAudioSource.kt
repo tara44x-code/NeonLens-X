@@ -22,6 +22,11 @@ object TtsAudioSource : AudioSource {
     const val ID = "tts"
     override val id = ID
     override fun label(ctx: Context): String = ctx.getString(R.string.audio_source_tts_name)
+
+    /** The engine's own name (e.g. Google's, Samsung's), as the voice page
+     *  heads the same voices; null where no engine can be bound. */
+    override suspend fun sectionTitle(ctx: Context): String? = TtsEngine.activeEngineLabel(ctx)
+
     override val toggleable = false
     override val remote = false
     override fun isEnabled(ctx: Context) = true
@@ -75,6 +80,15 @@ object TtsAudioSource : AudioSource {
         val voice = candidate.key.takeIf { it != DEFAULT_KEY }
         return TtsEngine.synthesizeToFile(ctx, text, req.lang, voice)
     }
+
+    /** A picked voice by its title, or "Default" for the engine's own. */
+    override suspend fun selectionLabel(
+        ctx: Context,
+        selection: com.playtranslate.audio.AudioSelection.Explicit,
+        lang: com.playtranslate.language.SourceLangId,
+    ): String =
+        if (selection.key == DEFAULT_KEY) ctx.getString(R.string.tts_voice_default)
+        else TtsVoiceLabels.titleFor(ctx, TtsEngine.voicesFor(ctx, lang), selection.key)
 
     private fun TtsEngine.SpeakResult.toPlayOutcome(): PlayOutcome = when (this) {
         TtsEngine.SpeakResult.Spoken -> PlayOutcome.Played

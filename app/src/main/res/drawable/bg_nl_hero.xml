@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NeonLens X design: the power row's purple glow, deep violet at the
+     start fading into the card, with a ripple on top. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/colorControlHighlight">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="#663A1C9C"
+                android:centerColor="#332A1680"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+</ripple>

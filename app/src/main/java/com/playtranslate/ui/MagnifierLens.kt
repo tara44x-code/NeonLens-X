@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -15,6 +16,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
@@ -32,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -40,9 +43,13 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.drawable.DrawableCompat
+import com.playtranslate.ask.Explanation
 import com.playtranslate.ask.WordInSentence
 import com.playtranslate.dictionary.Deinflector
 import com.playtranslate.overlay.OverlayHost
@@ -226,11 +233,6 @@ class MagnifierLens(
     /** Whether the rows carry the "already in Anki" deck pill, asked for
      *  once the definitions are up ([WordRowList.Host.deckBadges]). */
     private val deckBadges: Boolean = true,
-    /** When false, the sticky lens never takes window focus, a controller
-     *  attached or not: the owner keeps the controller (tap-to-lookup, whose
-     *  boxes' cursor A and B drive while its card is up), and the card's own
-     *  controls are touch's. */
-    private val takesControllerFocus: Boolean = true,
 ) {
     private val density = rawCtx.resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
@@ -323,6 +325,23 @@ class MagnifierLens(
      *  lens: the tap dismisses it. A touch outside the window altogether
      *  (ACTION_OUTSIDE) dismisses either way. Read at each tap. */
     var onOffCardDown: ((rawX: Float, rawY: Float) -> Unit)? = null
+    /** For the same owner as [onOffCardDown]: B, Back or Escape on the
+     *  sticky lens while it holds the controller goes here in place of the
+     *  lens dismissing itself, so the owner closes the card its own way (the
+     *  card alone, the words under it staying up with the controller back
+     *  on them). Null for every other lens: B dismisses it. Read at each
+     *  press. */
+    var onBackKey: (() -> Unit)? = null
+    /** For an owner over a capture whose mode pill the shoulder buttons
+     *  drive (the capture sheet, for its word lens and for a Definitions
+     *  card): L1 or R1 on the sticky lens while it holds the controller goes
+     *  here, once per press, at its first DOWN, with the side it points to
+     *  ([ControllerKeys.shoulderStep]); the lens consumes the press, its
+     *  repeats and its release. The owner closes the lens as it sees fit (a
+     *  close here lingers the window until the release, [removeOverlayInternal]).
+     *  Null for every other lens: the keys go unhandled, as they always
+     *  did. Read at each press. */
+    var onShoulderKey: ((toRight: Boolean) -> Unit)? = null
     /** Fires when the card or pill is tapped in sticky mode. In split mode
      *  ([setSplitDefinitions]) this is the PRIMARY section's open action —
      *  the pill and the primary section both fire it. */
@@ -332,6 +351,13 @@ class MagnifierLens(
      *  secondaries list — the containing phrase on the space-delimited
      *  surfaces, a member word on JA. Never fires outside split mode. */
     var onSecondaryOpenTap: ((Int) -> Unit)? = null
+    /** Fires when a link in a row's definitions to another word is tapped
+     *  or activated by the controller ([DefAction.reference]): the row
+     *  (null for the tapped unit's, else the secondary's index), the word
+     *  the link names and, where it names one, its reading. The owner opens
+     *  that word as it opens the row's own. Only a row that opens draws
+     *  such links, so an owner with no open for a row never hears of one. */
+    var onReferenceTap: ((secondary: Int?, term: String, reading: String?) -> Unit)? = null
     /** Fires when the split body's "Load more" row ([setSplitDefinitions]
      *  with a [LensLoadMore]) is tapped or activated by the controller,
      *  never while the row is loading. The host resolves the held-back
@@ -350,6 +376,11 @@ class MagnifierLens(
      *  spinner meanwhile): null for the tapped unit's row, else the
      *  secondary's index. */
     var onSpeak: (suspend (secondary: Int?) -> Unit)? = null
+    /** Fires when the lens has turned sticky ([makeInteractive] succeeded):
+     *  once for each word it shows, with that word's rows bound, since both
+     *  of its owners bind and then promote. A dwell preview during a drag
+     *  and a "Load more" bind without it. */
+    var onInteractive: (() -> Unit)? = null
     /** A row's explain button was tapped with no AI model to put the
      *  question to: the owner raises the "needs an AI model" alert
      *  ([askNeedsLlm]) on its surface. The lens has dismissed itself by the
@@ -364,7 +395,7 @@ class MagnifierLens(
      *  callbacks above name a row. Null with no answer there, and once the
      *  lens is dismissed, which puts its rows' answers away: an owner whose
      *  action dismisses the lens reads this first. */
-    fun explanationOf(secondary: Int?): String? = lensView?.explanationOf(secondary)
+    fun explanationOf(secondary: Int?): Explanation? = lensView?.explanationOf(secondary)
 
     /** True when there's no [overlayHost] — the lens attaches directly to the
      *  activity window (TYPE_APPLICATION_PANEL) instead of going through a
@@ -500,6 +531,11 @@ class MagnifierLens(
     @VisibleForTesting
     internal fun cursorForTest(): Pair<String, String>? = lensView?.cursorForTest()
 
+    /** Where the controller's ring is drawn, in the lens view's own
+     *  coordinates; null while it draws none. */
+    @VisibleForTesting
+    internal fun navRingForTest(): Rect? = lensView?.navRingForTest()
+
     /** The scrolling body's top and bottom padding, in px. */
     @VisibleForTesting
     internal fun bodyPadsForTest(): Pair<Int, Int>? = lensView?.bodyPadsForTest()
@@ -528,6 +564,27 @@ class MagnifierLens(
 
     @VisibleForTesting
     internal fun scrollYForTest(): Int = lensView?.definitionsScroll?.scrollY ?: 0
+
+    /** The definitions' scroller, for a test of what clips it. */
+    @VisibleForTesting
+    internal fun definitionsScrollForTest(): View? = lensView?.definitionsScroll
+
+    /** The card's grow, a step at a time, as its animation drives it
+     *  ([animateCardGrowInside]), for a test of what follows each frame. */
+    @VisibleForTesting
+    internal fun beginGrowForTest(finalHeightPx: Int, finalTopPx: Int) {
+        lensView?.beginCardGrow(finalHeightPx, finalTopPx)
+    }
+
+    @VisibleForTesting
+    internal fun growFrameForTest(heightPx: Int, topPx: Int) {
+        lensView?.setGrowFrame(heightPx, topPx)
+    }
+
+    @VisibleForTesting
+    internal fun endGrowForTest() {
+        lensView?.endCardGrow()
+    }
 
     @VisibleForTesting
     internal fun scrollToForTest(y: Int) {
@@ -566,7 +623,7 @@ class MagnifierLens(
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-        tookControllerFocus = takesControllerFocus && hasNavInputDevice(rawCtx)
+        tookControllerFocus = hasNavInputDevice(rawCtx)
         if (!tookControllerFocus) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         } else {
@@ -588,17 +645,28 @@ class MagnifierLens(
         try { wm.updateViewLayout(root, p) } catch (_: Exception) {}
         // Sticky now: the root catches off-card taps to dismiss (and consumes
         // them so they don't reach the app/game behind), and — while focusable
-        // for the controller — the B button dismisses the same way.
+        // for the controller — the B button dismisses the same way; each is
+        // the owner's where it hooked it ([onOffCardDown], [onBackKey]).
         root.interactive = true
         root.onOffCardDown = { x, y -> offCardDown(x, y) }
         root.onOutside = { dismiss() }
-        root.onDismissKey = { dismiss() }
+        root.onDismissKey = { backKey() }
+        root.shoulderHook = { onShoulderKey }
         view.attachInteractiveListeners(onDismissRequest = { x, y -> offCardDown(x, y) })
         view.setArrowVisible(true, arrowRelX())
         // Release commit: grow the card to fit the dictionary, animated inside
         // the fixed window (definitions were bound just above).
         fitHeightToContent()
+        onInteractive?.invoke()
         return true
+    }
+
+    /** Speaks the looked-up word's own row (not a related unit's) as a tap
+     *  on its Speak button does, the row's spinner included, played by
+     *  [play] in place of [onSpeak]. Nothing while the lens shows no
+     *  rows. */
+    fun speakPrimary(play: suspend () -> Unit) {
+        lensView?.speakPrimary(play)
     }
 
     /** A sticky-mode DOWN off the card at ([rawX], [rawY]): the owner's
@@ -606,6 +674,13 @@ class MagnifierLens(
     private fun offCardDown(rawX: Float, rawY: Float) {
         val hook = onOffCardDown
         if (hook != null) hook(rawX, rawY) else dismiss()
+    }
+
+    /** B on the focused sticky lens: the owner's [onBackKey] when it set
+     *  one, else the dismissal. */
+    private fun backKey() {
+        val hook = onBackKey
+        if (hook != null) hook() else dismiss()
     }
 
     /** Controller-opened lens: the cursor starts on its first target (the
@@ -999,6 +1074,7 @@ class MagnifierLens(
             density = density,
             onOpenTap = { onOpenTap?.invoke() },
             onSecondaryOpenTap = { i -> onSecondaryOpenTap?.invoke(i) },
+            onReferenceTap = { i, term, reading -> onReferenceTap?.invoke(i, term, reading) },
             onLoadMoreTap = { onLoadMoreTap?.invoke() },
             onAnkiTap = { i -> onAnkiTap?.invoke(i) },
             onAnkiLongPress = { i -> onAnkiLongPress?.invoke(i) },
@@ -1081,10 +1157,16 @@ class MagnifierLens(
          *  (FLAG_WATCH_OUTSIDE_TOUCH). */
         var onOutside: (() -> Unit)? = null
         /** Controller B / back while the sticky lens holds window focus (it
-         *  goes focusable when a controller is attached — [makeInteractive]).
-         *  A separate hook from [onOffCardDown]: same dismissal, different
-         *  intent. */
+         *  goes focusable when a controller is attached — [makeInteractive]),
+         *  as a key or as the platform's Back callback
+         *  ([registerBackCallback]). A separate hook from [onOffCardDown]:
+         *  same dismissal, different intent. */
         var onDismissKey: (() -> Unit)? = null
+        /** The owner's shoulder-button hook ([MagnifierLens.onShoulderKey]),
+         *  asked at each key while the sticky lens holds window focus: with
+         *  one, L1 and R1 are the owner's (at the first DOWN of a press) and
+         *  consumed; with none they go unhandled. */
+        var shoulderHook: () -> ((toRight: Boolean) -> Unit)? = { null }
         /** The insets last dispatched to this window, the one source for
          *  what the card keeps clear of: the system bars this window is
          *  dispatched (below them on the MediaProjection backend; an
@@ -1141,8 +1223,54 @@ class MagnifierLens(
                 }
                 return true
             }
+            // L1 / R1: the owner's, acted on at the first DOWN. Its close of
+            // this focused window lingers it as a key sink until the release
+            // ([removeOverlayInternal]), which is consumed with the repeats.
+            val shoulder = if (interactive) ControllerKeys.shoulderStep(ev.keyCode) else null
+            val hook = shoulder?.let { shoulderHook() }
+            if (shoulder != null && hook != null) {
+                if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) hook(shoulder)
+                return true
+            }
             if (interactive && lens.handleNavKey(ev)) return true
             return super.dispatchKeyEvent(ev)
+        }
+
+        /** The platform Back callback while attached ([registerBackCallback]). */
+        private var backCallback: Any? = null
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerBackCallback()
+        }
+
+        override fun onDetachedFromWindow() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) unregisterBackCallback()
+            super.onDetachedFromWindow()
+        }
+
+        /** Back as the platform delivers it to an app given callback-based
+         *  back (target 36 on Android 16), where the key [dispatchKeyEvent]
+         *  reads never arrives: on the sticky lens the press does what B
+         *  does ([onDismissKey]). It reaches only the focused window, so only
+         *  a lens holding the controller hears it; the two paths are
+         *  exclusive by the platform's mode, so a press runs once. As the
+         *  capture sheet and its two-screen window do. */
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun registerBackCallback() {
+            val dispatcher = findOnBackInvokedDispatcher() ?: return
+            val callback = OnBackInvokedCallback {
+                if (!keyGuard.isLingering && interactive) onDismissKey?.invoke()
+            }
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            backCallback = callback
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun unregisterBackCallback() {
+            val callback = backCallback as? OnBackInvokedCallback ?: return
+            backCallback = null
+            findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(callback)
         }
 
         init {
@@ -1217,6 +1345,9 @@ class MagnifierLens(
         private val density: Float,
         private val onOpenTap: () -> Unit,
         private val onSecondaryOpenTap: (Int) -> Unit,
+        /** A link to another word in a row's definitions
+         *  ([MagnifierLens.onReferenceTap]). */
+        private val onReferenceTap: (secondary: Int?, term: String, reading: String?) -> Unit,
         private val onLoadMoreTap: () -> Unit,
         /** A row's Anki button, tapped and held: null for the tapped unit's
          *  row, else the secondary's index. */
@@ -1562,6 +1693,8 @@ class MagnifierLens(
                 override fun onOpen(row: LensItem) {
                     if (row.secondary == null) fireOpenTap() else fireSecondaryOpenTap(row.secondary)
                 }
+                override fun onReference(row: LensItem, term: String, reading: String?) =
+                    fireReferenceTap(row.secondary, term, reading)
                 override fun onTrailing(row: LensItem, shown: DefRow.Trailing) = onAnkiTap(row.secondary)
                 override fun onTrailingHold(row: LensItem) = onAnkiLongPress(row.secondary)
                 override suspend fun speak(row: LensItem) = onSpeak(row.secondary)
@@ -1592,8 +1725,16 @@ class MagnifierLens(
         )
 
         /** [MagnifierLens.explanationOf]. */
-        fun explanationOf(secondary: Int?): String? =
+        fun explanationOf(secondary: Int?): Explanation? =
             list.wordRows.firstOrNull { it.secondary == secondary }?.let(list::explanationOf)
+
+        /** [MagnifierLens.speakPrimary]. The looked-up word's row is the one
+         *  with no secondary index, wherever the bind placed it (under its
+         *  phrase on Latin scripts). */
+        fun speakPrimary(play: suspend () -> Unit) {
+            val id = list.idAt(list.wordRows.indexOfFirst { it.secondary == null }) ?: return
+            list.speak(id) { play() }
+        }
 
         /** What the list shows: the last bind's sections, kept so the
          *  "Load more" footer can be redrawn ([setLoadMoreLoading]). */
@@ -1636,6 +1777,20 @@ class MagnifierLens(
             setPadding(0, bodyPillSidePadPx, 0, bodyOuterSidePadPx)
             addView(bodyContainer)
             visibility = GONE
+            // The rows keep to the card's rounded corners, which the card
+            // draws itself ([onDraw]) and nothing clipped to: a pinned word
+            // head's band, as wide as its row, squared them off. Inset by
+            // the edge buffer like the scroll itself, and as tall as the
+            // grow's clip while it runs ([setGrowFrame]).
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val bottom = view.clipBounds?.bottom ?: view.height
+                    outline.setRoundRect(
+                        0, 0, view.width, bottom, (cardCornerR - bodyEdgeBufferPx).coerceAtLeast(0f),
+                    )
+                }
+            }
+            clipToOutline = true
         }
 
         // ── The definitions document ──────────────────────────────────
@@ -1653,7 +1808,6 @@ class MagnifierLens(
             bind = null
             pendingReveal = null
             docCursor = null
-            shownDocCursor = null
         }
 
         /** The page laid the rows out: the loading body steps aside (it
@@ -1689,7 +1843,6 @@ class MagnifierLens(
             docCursor?.let { (row, act) ->
                 DocNav.settle(list.targets, row, act)?.let { docCursor = it.rowId to it.act }
             }
-            shownDocCursor = null
             if (focusWhenLaidOut) {
                 focusWhenLaidOut = false
                 if (isInteractive && !hasCursor()) focusStart()
@@ -1892,6 +2045,7 @@ class MagnifierLens(
                 0, 0, definitionsScroll.width,
                 (heightPx - 2 * bodyEdgeBufferPx).coerceAtLeast(0),
             )
+            definitionsScroll.invalidateOutline()
             // The pill is anchored to the card edge opposite the arrow — top
             // when not flipped (rides with the content), bottom when flipped
             // (rides the growing bottom edge).
@@ -1916,6 +2070,7 @@ class MagnifierLens(
             growLayoutTarget = null
             definitionsScroll.translationY = 0f
             definitionsScroll.clipBounds = null
+            definitionsScroll.invalidateOutline()
             pillView.translationY = 0f
         }
 
@@ -1959,6 +2114,15 @@ class MagnifierLens(
             if (now - lastOpenTapMs < 300L) return
             lastOpenTapMs = now
             onSecondaryOpenTap(index)
+        }
+
+        /** A link to another word: an open like the rows' own, and
+         *  debounced with them (one gesture, one action). */
+        private fun fireReferenceTap(secondary: Int?, term: String, reading: String?) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastOpenTapMs < 300L) return
+            lastOpenTapMs = now
+            onReferenceTap(secondary, term, reading)
         }
 
         /** The "Load more" row's click: inert while the host resolves the
@@ -2418,7 +2582,6 @@ class MagnifierLens(
                     )
                 }
                 docCursor = row?.let { it to if (it == WordRowList.FOOTER_ID) DefAction.MORE else DefAction.OPEN }
-                shownDocCursor = null
                 syncNavRing()
             }
             syncPill()
@@ -2450,6 +2613,7 @@ class MagnifierLens(
         fun layoutRowsForTest(rowHeightCssPx: Int) = list.layoutForTest(rowHeightCssPx)
         fun shownRowsForTest(): List<DefRow> = list.shownDocRows
         fun cursorForTest(): Pair<String, String>? = docCursor
+        fun navRingForTest(): Rect? = focusRing.targetForTest
         fun rowTopForTest(id: String): Int? = list.rowTop(id)
         fun tapRowForTest(id: String, act: String) = list.activate(id, act)
         fun pillShownForTest(): Boolean = pillView.visibility == VISIBLE
@@ -2559,10 +2723,6 @@ class MagnifierLens(
          *  is set. */
         private var docCursor: Pair<String, String>? = null
 
-        /** The target the page is drawing the cursor on, so the per-preDraw
-         *  [syncNavRing] only talks to the page on an actual change. */
-        private var shownDocCursor: Pair<String, String>? = null
-
         private var navPreDraw: ViewTreeObserver.OnPreDrawListener? = null
         /** Keycodes whose DOWN we consumed, so the matching UP is too — and
          *  so the A that OPENED the lens (pressed on the sheet, released over
@@ -2571,6 +2731,7 @@ class MagnifierLens(
         private val navItemLoc = IntArray(2)
         private val navSelfLoc = IntArray(2)
         private val navTmp = Rect()
+        private val navClip = Rect()
         private val navRtl = resources.configuration.layoutDirection == LAYOUT_DIRECTION_RTL
 
         /** The laid-out target [at] names, null when the page does not hold
@@ -2623,19 +2784,37 @@ class MagnifierLens(
             return true
         }
 
-        /** Draws the cursor where it is. A row or a button renders its
-         *  selection in the page; the pill gets the boundary ring. */
+        /** What of the definitions shows, in THIS view's coordinates: the
+         *  scroll view's box, moved and cut as a grow leaves it
+         *  ([setGrowFrame]). */
+        private fun definitionsViewportInView(out: Rect): Boolean {
+            val v = definitionsScroll
+            if (!v.isShown || v.width <= 0 || v.height <= 0) return false
+            val top = v.top + v.translationY.roundToInt()
+            out.set(v.left, top, v.right, top + (v.clipBounds?.bottom ?: v.height))
+            return true
+        }
+
+        /** Draws the cursor where it is, with the capture sheet's ring: on a
+         *  row or a button of the list, where the list says its ring goes (a
+         *  word row's outlines its word and reading, not the row), clipped to
+         *  what of the definitions shows; on the pill, around it. Nothing of
+         *  the cursor is drawn in the page. */
         private fun syncNavRing() {
-            val doc = docCursor?.takeIf { docTarget(it) != null }
-            if (doc != shownDocCursor) {
-                shownDocCursor = doc
-                list.setCursor(docTarget(doc))
+            val doc = docTarget(docCursor)
+            when {
+                doc != null -> {
+                    if (!list.ringRectOnScreen(doc, navTmp) || !definitionsViewportInView(navClip)) {
+                        focusRing.setTarget(null, null)
+                        return
+                    }
+                    getLocationOnScreen(navSelfLoc)
+                    navTmp.offset(-navSelfLoc[0], -navSelfLoc[1])
+                    focusRing.setTarget(navTmp, navClip)
+                }
+                pillCursor && pillRectInView(navTmp) -> focusRing.setTarget(navTmp, null)
+                else -> focusRing.setTarget(null, null)
             }
-            if (doc != null || !pillCursor || !pillRectInView(navTmp)) {
-                focusRing.setTarget(null, null)
-                return
-            }
-            focusRing.setTarget(navTmp, null)
         }
 
         /** An activate key held on a target that takes a hold (a row's Anki
@@ -2713,10 +2892,13 @@ class MagnifierLens(
 
         /** The cursor walks the list's targets as a page's does ([DocNav]):
          *  up and down between rows, left and right among a row's own
-         *  targets (the row, its Speak, its Anki). A row reached by a
-         *  vertical move reads top-aligned: its top in the document IS its
-         *  resting scroll offset. The pill, there only while no row shows,
-         *  is a lone target. */
+         *  targets (the row, its Speak, its Anki, its dictionaries' titles
+         *  and the links in its definitions). A row reached by a vertical
+         *  move reads top-aligned: its top in the document IS its resting
+         *  scroll offset. A target of the same row can stand below what
+         *  shows of a long row, or above it: the body scrolls just far
+         *  enough to show it. The pill, there only while no row shows, is a
+         *  lone target. */
         private fun moveNav(dir: SheetNavGeometry.Dir) {
             if (pillCursor && pillView.isShown) return
             val cur = docTarget(docCursor)
@@ -2733,6 +2915,14 @@ class MagnifierLens(
             val next = DocNav.next(list.targets, cur, docDir, navRtl) ?: return
             if (next.rowId != cur.rowId) {
                 list.rowTop(next.rowId)?.let { definitionsScroll.smoothScrollTo(0, it) }
+            } else {
+                val span = list.revealSpan(next)
+                val top = definitionsScroll.scrollY
+                if (span.first < top) {
+                    definitionsScroll.smoothScrollTo(0, span.first)
+                } else if (span.last > top + definitionsScroll.height) {
+                    definitionsScroll.smoothScrollTo(0, span.last - definitionsScroll.height)
+                }
             }
             setCursor(pill = false, doc = next.rowId to next.act)
         }

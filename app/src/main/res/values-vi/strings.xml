@@ -146,6 +146,8 @@
          ═══════════════════════════════════════════════════════════════ -->
 
     <string name="word_detail_no_definitions">Không tìm thấy định nghĩa nào.</string>
+    <string name="definitions_need_webview">Cần có Android System WebView để hiển thị định nghĩa.</string>
+    <string name="dictionary_title_builtin">Tích hợp sẵn</string>
 
     <string name="word_detail_more_examples">Thêm ví dụ</string>
 
@@ -291,8 +293,13 @@
 
     <string name="ocr_source_label">Nhận dạng bởi <xliff:g id="ocr_engine" example="PaddleOCR">%1$s</xliff:g></string>
     <string name="ocr_picker_title">Chọn công cụ OCR</string>
-    <string name="ocr_picker_message">OCR là công nghệ trích xuất văn bản từ ảnh chụp màn hình. Các công cụ khác nhau có thể phù hợp hơn với những phông chữ khác nhau</string>
+    <string name="ocr_picker_message">OCR là công nghệ trích xuất văn bản từ ảnh chụp màn hình. Các công cụ khác nhau có thể phù hợp hơn với những phông chữ khác nhau.</string>
     <string name="cd_choose_ocr">Chọn công cụ OCR</string>
+    <string name="translation_picker_title">Chọn dịch vụ dịch thuật</string>
+    <string name="translation_picker_message">Dịch vụ bạn chọn sẽ dịch lại văn bản này. Cài đặt của bạn vẫn giữ nguyên.</string>
+    <string name="cd_choose_translation_service">Chọn dịch vụ dịch thuật</string>
+    <string name="translation_pick_failed_title">Không thể dịch</string>
+    <string name="translation_pick_failed_generic"><xliff:g id="service" example="Firefox Translations">%1$s</xliff:g> không thể dịch văn bản này.</string>
     <string name="cd_change_source_language">Đổi ngôn ngữ trò chơi</string>
     <string name="cd_change_target_language">Đổi ngôn ngữ của bạn</string>
 
@@ -329,11 +336,54 @@
     <string name="section_translation">Bản dịch</string>
 
     <string name="section_words">Từ</string>
+    <string name="section_words_count">Từ · <xliff:g id="count" example="6">%1$d</xliff:g></string>
+    <string name="section_ask">Hỏi đáp</string>
+    <string name="ask_question_hint">Đặt câu hỏi của riêng bạn…</string>
+    <string name="cd_ask_send">Gửi câu hỏi</string>
+    <string name="cd_ask_close">Đóng câu trả lời</string>
+    <string name="cd_toggle_ask_visibility">Bật/tắt hiển thị mục Hỏi đáp</string>
+    <string name="ask_status_asking">Đang hỏi <xliff:g id="service_name" example="Gemini">%1$s</xliff:g>…</string>
+    <string name="ask_status_asking_unnamed">Đang hỏi…</string>
+    <string name="ask_answered_by">Trả lời bởi <xliff:g id="service_name" example="Gemini">%1$s</xliff:g></string>
+    <string name="ask_picker_title">Chọn AI trả lời</string>
+    <string name="ask_picker_message">AI bạn chọn sẽ trả lời lại câu hỏi này. Cài đặt của bạn vẫn giữ nguyên.</string>
+    <string name="ask_picker_header_online">Dịch vụ AI trực tuyến</string>
+    <string name="ask_picker_header_offline">Mô hình trên thiết bị</string>
+    <string name="cd_choose_ask_service">Chọn AI trả lời</string>
+    <string name="ask_answer_cut">Câu trả lời này đã chạm giới hạn độ dài và bị cắt ngắn.</string>
+    <string name="ask_spoiler_warning">⚠ Câu trả lời có thể làm lộ bản dịch đang ẩn.</string>
+    <string name="ask_out_of_scope"><xliff:g id="service_name" example="PlayTranslate Cloud">%1$s</xliff:g> chỉ trả lời các câu hỏi về câu này, chẳng hạn như ý nghĩa, ngữ pháp hay từ vựng của câu.</string>
+    <string name="ask_failed">Không thể nhận được câu trả lời.</string>
+    <string name="ask_retry">Thử lại</string>
+    <string name="ask_no_llm_title">Hỏi đáp cần một mô hình AI</string>
+    <string name="ask_no_llm_message">Hỏi đáp gửi câu hỏi của bạn về câu này tới một mô hình AI. Hãy thêm một dịch vụ AI trực tuyến, hoặc bật một mô hình trên thiết bị, trong Dịch vụ dịch thuật.</string>
+    <string name="ask_no_llm_open_services">Dịch vụ dịch thuật</string>
+    <string name="ask_preset_grammar_breakdown">Phân tích ngữ pháp</string>
+    <string name="cd_ask_add_question">Thêm câu hỏi lưu sẵn</string>
+    <string name="ask_question_editor_new_title">Câu hỏi lưu sẵn mới</string>
+    <string name="ask_question_editor_edit_title">Sửa câu hỏi lưu sẵn</string>
+    <string name="ask_question_editor_title_hint">Tiêu đề</string>
+    <string name="ask_question_editor_question_hint">Câu hỏi về văn bản đã chụp</string>
+    <string name="ask_question_editor_delete">Xóa</string>
+    <string name="ask_question_delete_title">Xóa <xliff:g id="title" example="Grammar breakdown">%1$s</xliff:g>?</string>
+    <string name="ask_question_delete_message">Việc này sẽ xóa câu hỏi lưu sẵn khỏi mục Hỏi đáp.</string>
+    <string name="ask_question_delete_confirm">Xóa</string>
+    <string name="ask_settings_header_saved">Câu hỏi lưu sẵn</string>
+    <string name="ask_settings_add_title">Thêm câu hỏi lưu sẵn</string>
+    <string name="ask_settings_header_advanced">Nâng cao</string>
+    <string name="ask_prompt_system_row_title">Câu lệnh hệ thống cho mọi câu hỏi</string>
+    <string name="ask_prompt_system_row_subtitle">Các chỉ dẫn được gửi kèm mọi câu hỏi: câu hỏi lưu sẵn, câu hỏi bạn tự nhập và nút giải thích cách dùng ở mỗi từ.</string>
+    <string name="ask_prompt_word_row_title">Câu hỏi về từ</string>
+    <string name="ask_prompt_word_row_subtitle">Câu hỏi được gửi khi bạn nhấn nút giải thích cách dùng ở một từ. Câu lệnh hệ thống ở trên cũng được gửi kèm, như với mọi câu hỏi khác.</string>
+    <string name="ask_prompt_word_editor_title">Câu hỏi về từ</string>
+    <string name="ask_prompt_system_editor_title">Câu lệnh Hỏi đáp</string>
+    <string name="cd_word_explain">Giải thích cách dùng trong câu này</string>
+    <string name="word_explain_title">Trong câu này</string>
+    <string name="word_explain_ask">Giải thích cách dùng từ này</string>
 
     <string name="words_loading">Đang tra từ…</string>
 
     <string name="lens_loading">Đang tra…</string>
-    <string name="lens_also_matches">Cũng khớp với</string>
     <string name="load_more_count">Tải thêm (<xliff:g id="count" example="2">%1$d</xliff:g>)</string>
     <string name="section_other_matches">Kết quả khác</string>
 
@@ -391,6 +441,8 @@
 
     <string name="audio_recording_row_active">Đang ghi âm</string>
     <string name="audio_recording_row_failed">Ghi âm không thành công</string>
+    <string name="fast_path_alert_title">Lỗi ghi âm</string>
+    <string name="fast_path_alert_message">Để sửa lỗi ghi âm, hãy đóng hẳn trò chơi của bạn, rồi mở lại trong lúc <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> vẫn đang chạy.\n\nMột số trò chơi phát âm thanh theo cách chỉ ghi lại được nếu tính năng ghi âm đã bật trước khi trò chơi mở.</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          MEDIAPROJECTION OVERLAY-PERMISSION DIALOG
@@ -414,6 +466,8 @@
 
     <string name="icon_action_lookup_words">Đưa lên một từ để xem định nghĩa</string>
 
+    <string name="icon_action_pull_out_window">Kéo cửa sổ kết quả ra</string>
+
     <string name="icon_action_show_translations">Hiện bản dịch trên màn hình</string>
 
     <string name="icon_action_open_quick_menu">Mở menu nhanh</string>
@@ -427,6 +481,7 @@
     <string name="icon_action_swap_pinyin">Chuyển giữa bản dịch và pinyin</string>
 
     <string name="icon_action_change_game_language">Đổi ngôn ngữ trò chơi</string>
+    <string name="icon_action_tap_to_lookup">Bật chế độ nhấn để tra từ</string>
 
     <string name="icon_action_translating_from">Đang dịch từ <xliff:g id="language" example="Japanese">%1$s</xliff:g></string>
 
@@ -482,23 +537,22 @@
 
     <string name="anki_card_type_picker_loading">Đang tải loại thẻ…</string>
 
-    <string name="anki_not_installed_title">Tạo thẻ ghi nhớ để ôn tập</string>
+    <string name="anki_page_description"><xliff:g id="brand_anki" example="Anki">Anki</xliff:g> là một ứng dụng thẻ ghi nhớ miễn phí và phổ biến, giúp bạn học thuộc những thứ như từ vựng. Ứng dụng dùng phương pháp lặp lại ngắt quãng: hiện mỗi thẻ đúng lúc bạn sắp quên, nhờ đó bạn ôn phần khó thường xuyên, còn phần dễ thì hiếm khi phải ôn.</string>
 
-    <string name="anki_not_installed_message">Lưu lại những từ bạn khám phá khi chơi và ôn tập sau.\n\n<xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> có thể lưu câu đã dịch, từ vựng và ảnh chụp màn hình trực tiếp vào <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>, một ứng dụng thẻ ghi nhớ lặp lại ngắt quãng miễn phí.</string>
+    <string name="anki_app_row_label">Ứng dụng <xliff:g id="brand_anki" example="Anki">Anki</xliff:g></string>
 
-    <string name="anki_not_installed_get">Tải <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <string name="anki_app_picker_message">Chọn ứng dụng mà <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> sẽ lưu thẻ vào.</string>
 
-    <string name="anki_permission_rationale_title">Cần quyền <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <string name="anki_download_button">Tải xuống <xliff:g id="anki_app_name" example="AnkiDroid">%1$s</xliff:g></string>
 
-    <string name="anki_permission_rationale_message">Để thêm thẻ ghi nhớ vào <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>, <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> cần quyền truy cập <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>.\n\nNhấn Tiếp tục để cấp quyền này.</string>
+    <string name="anki_allow_access_button">Cho phép truy cập</string>
 
-    <string name="btn_continue">Tiếp tục</string>
+    <string name="anki_permission_denied">Chưa cho phép truy cập. Bạn có thể cho phép trong phần quyền ứng dụng của <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g>.</string>
 
-    <string name="anki_permission_denied">Quyền bị từ chối — hãy cấp quyền trong cài đặt <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
-
-    <string name="anki_no_deck_selected">Không tìm thấy bộ thẻ nào trong <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <string name="anki_no_deck_selected">Không tìm thấy bộ thẻ nào trong ứng dụng <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> của bạn</string>
 
     <string name="anki_added_no_audio">Đã thêm vào <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (không có âm thanh)</string>
+    <string name="anki_added_voice_fell_back">Đã thêm vào <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (dịch vụ giọng nói không khả dụng, đã dùng giọng nói của thiết bị)</string>
 
     <string name="anki_added_no_screenshot">Đã thêm vào <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (không có ảnh chụp màn hình)</string>
 
@@ -512,15 +566,18 @@
 
     <string name="anki_send_failed_title">Không thể thêm thẻ</string>
 
-    <string name="anki_send_failed_message"><xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> không chấp nhận thẻ. Hãy đảm bảo <xliff:g id="brand_ankidroid2" example="AnkiDroid">AnkiDroid</xliff:g> đang chạy, rồi thử lại.</string>
+    <string name="anki_send_failed_message">Ứng dụng <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> của bạn không chấp nhận thẻ. Hãy đảm bảo ứng dụng đang chạy, rồi thử lại.</string>
 
     <string name="anki_card_too_large_title">Thẻ quá lớn</string>
 
-    <string name="anki_card_too_large_prompt">Định nghĩa từ điển của thẻ này quá lớn để gửi tới <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>. Lưu thẻ rút gọn với định nghĩa ở dạng văn bản thuần túy?</string>
+    <string name="anki_card_too_large_prompt">Định nghĩa từ điển của thẻ này quá lớn để gửi tới <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>. Lưu thẻ rút gọn với định nghĩa ở dạng văn bản thuần túy?</string>
 
     <string name="anki_card_too_large_simplify">Lưu bản rút gọn</string>
 
-    <string name="anki_card_too_large_failed">Thẻ này quá lớn để <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> chấp nhận, ngay cả với định nghĩa rút gọn. Hãy thử bớt vài từ hoặc rút ngắn câu.</string>
+    <string name="anki_card_too_large_failed">Thẻ này quá lớn để <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> chấp nhận, ngay cả với định nghĩa rút gọn. Hãy thử bớt vài từ hoặc rút ngắn câu.</string>
+    <string name="anki_notes_no_field_title">Không có trường cho chú thích của bạn</string>
+    <string name="anki_notes_no_field_message">Loại thẻ này không có trường nào được ánh xạ tới Chú thích, nên không thể lưu chú thích của bạn lên thẻ. Lưu thẻ mà không kèm chú thích?</string>
+    <string name="anki_notes_no_field_save_anyway">Vẫn lưu</string>
 
     <string name="anki_added_simplified">Đã thêm vào <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (đã rút gọn định nghĩa để vừa kích thước)</string>
 
@@ -549,6 +606,10 @@
     <string name="anki_group_words_count">Từ trên thẻ · <xliff:g id="words_count" example="3">%d</xliff:g></string>
 
     <string name="anki_group_definitions">Định nghĩa</string>
+    <string name="anki_group_notes">Chú thích</string>
+    <string name="anki_group_sentence">Câu</string>
+    <string name="anki_notes_hint">Thêm chú thích cho thẻ này</string>
+    <string name="cd_anki_notes_clear">Xóa chú thích</string>
 
     <string name="anki_group_screenshot">Ảnh chụp màn hình</string>
 
@@ -581,6 +642,10 @@
 
     <string name="anki_game_audio_permission_denied">Quyền bị từ chối — tính năng ghi lại âm thanh trò chơi vẫn tắt</string>
 
+    <string name="anki_audio_offer_title">Ghi lại âm thanh trò chơi?</string>
+
+    <string name="anki_audio_offer_message">PlayTranslate có thể giữ lại vài phút âm thanh gần nhất để các thẻ câu mới kèm theo đoạn ghi âm lời thoại. Bạn có thể đổi lựa chọn này bất cứ lúc nào trong cài đặt.</string>
+
     <string name="audio_source_game_name">Âm thanh trò chơi</string>
 
     <string name="audio_source_game_ready">Từ phiên chơi gần đây của bạn</string>
@@ -603,7 +668,7 @@
 
     <string name="anki_card_type_pick_title">Chọn loại thẻ</string>
 
-    <string name="anki_card_type_no_models">Không tìm thấy loại thẻ nào trong <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <string name="anki_card_type_no_models">Không tìm thấy loại thẻ nào trong ứng dụng <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> của bạn</string>
 
     <string name="anki_card_type_stale_fallback">Loại thẻ không còn tồn tại; đang dùng mặc định</string>
 
@@ -623,7 +688,7 @@
 
     <string name="anki_first_field_empty">“<xliff:g id="field_name" example="Key">%1$s</xliff:g>” đang trống trên thẻ này. <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> dùng trường đầu tiên để nhận diện ghi chú, nên trường này cần có giá trị trên mọi thẻ.</string>
 
-    <string name="anki_models_unavailable">Không thể kết nối <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> để tra loại thẻ. Hãy thử lại sau giây lát.</string>
+    <string name="anki_models_unavailable">Không thể kết nối ứng dụng <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> của bạn để tra loại thẻ. Hãy thử lại sau giây lát.</string>
 
     <string name="anki_card_type_basic_no_mapping">Loại thẻ cơ bản không cần ánh xạ trường — Mặt trước và Mặt sau được điền tự động tùy theo việc bạn đang lưu một từ hay một câu.</string>
 
@@ -691,6 +756,12 @@
 
     <string name="anki_content_frequency_harmonic">Số sắp xếp theo tần suất</string>
     <string name="anki_content_frequency_harmonic_desc">Một con số duy nhất để sắp xếp thẻ theo tần suất, là trung bình điều hòa của các tần suất từ điển của từ (càng thấp = càng thường gặp). Dùng cho “FreqSort” của <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g> hoặc “FrequencySort” của <xliff:g id="brand_jpmn" example="JPMN">JPMN</xliff:g>.</string>
+    <string name="anki_content_glossary">Định nghĩa (định dạng <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>)</string>
+    <string name="anki_content_glossary_desc">Định nghĩa của từ được làm nổi bật trong mọi từ điển, được viết đúng theo cách <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> viết. Dùng cho các loại thẻ được tạo cho <xliff:g id="brand_yomitan2" example="Yomitan">Yomitan</xliff:g>, chẳng hạn như “Glossary” của <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>.</string>
+    <string name="anki_content_glossary_primary">Từ điển chính (định dạng <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>)</string>
+    <string name="anki_content_glossary_primary_desc">Chỉ từ điển đầu tiên theo thứ tự của bạn mà có từ được làm nổi bật, được viết đúng theo cách <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> viết. Dùng cho “MainDefinition” của <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>.</string>
+    <string name="anki_content_notes">Chú thích</string>
+    <string name="anki_content_notes_desc">Chú thích bạn nhập trên thẻ trước khi lưu. Trường sẽ để trống nếu bạn không nhập gì.</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          CARD-TYPE STATE FLAGS
@@ -752,6 +823,7 @@
     <string name="deepl_settings_get_key_subtitle">Gói miễn phí gồm 500.000 ký tự mỗi tháng, nhưng cần thẻ tín dụng để đăng ký</string>
 
     <string name="deepl_settings_about"><xliff:g id="brand_deepl" example="DeepL">DeepL</xliff:g> là một dịch vụ dịch nổi tiếng với kết quả chất lượng cao, đặc biệt là với các ngôn ngữ châu Âu.</string>
+    <string name="pt_cloud_display_name_alpha"><xliff:g id="service" example="PlayTranslate Cloud">PlayTranslate Cloud</xliff:g> (Alpha)</string>
 
     <string name="llm_backend_preset_custom">Tùy chỉnh</string>
 
@@ -760,7 +832,7 @@
          ═══════════════════════════════════════════════════════════════ -->
 
     <string name="llm_backend_api_key_label">Khóa API</string>
-    <string name="llm_backend_index_translate_note">Miễn phí, không cần khóa API. Dịch vụ do Bilibili vận hành và không công bố giới hạn sử dụng. Văn bản đã chụp sẽ được gửi đến Bilibili để dịch.</string>
+    <string name="llm_backend_index_translate_note">Miễn phí, không cần khóa API. Dịch vụ do Bilibili vận hành và không công bố giới hạn sử dụng. Văn bản đã chụp sẽ được gửi đến Bilibili để dịch. Các câu hỏi bạn đặt về văn bản đó cũng có thể được gửi đến Bilibili.</string>
 
     <string name="llm_backend_model_label">Mô hình</string>
 
@@ -797,23 +869,25 @@
     <string name="llm_backend_invalid_key_alert_button">OK</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
-         ADVANCED LLM CONFIGURATION — user-editable prompt templates.
+         ADVANCED AI CONFIGURATION — user-editable prompt templates.
          The {token} keywords are literal and stay in Latin, verbatim.
          ═══════════════════════════════════════════════════════════════ -->
 
-    <string name="settings_header_advanced_llm">Cấu hình LLM nâng cao</string>
+    <string name="settings_header_advanced_llm">Cấu hình AI nâng cao</string>
 
     <string name="settings_llm_context_title">Dùng các dòng gần đây làm ngữ cảnh</string>
-    <string name="settings_llm_context_subtitle">Chỉ trực tuyến. Cung cấp cho các trình dịch LLM trực tuyến vài dòng văn bản đã ghi gần nhất để đại từ và tên gọi nhất quán hơn.</string>
+    <string name="settings_llm_context_subtitle">Chỉ trực tuyến. Cung cấp cho các trình dịch AI trực tuyến và DeepL vài dòng văn bản đã ghi gần nhất để đại từ và tên gọi nhất quán hơn.</string>
 
     <string name="llm_prompt_row_system_title">Câu lệnh hệ thống</string>
-    <string name="llm_prompt_row_system_subtitle">Vai trò và các chỉ dẫn được gửi tới các trình dịch LLM, cả trên đám mây lẫn trên thiết bị.</string>
+    <string name="llm_prompt_row_system_subtitle">Vai trò và các chỉ dẫn được gửi tới các trình dịch AI, cả trên đám mây lẫn trên thiết bị.</string>
     <string name="llm_prompt_row_translation_title">Câu lệnh dịch</string>
     <string name="llm_prompt_row_translation_subtitle">Yêu cầu bao quanh từng cụm từ mà bạn tra cứu.</string>
     <string name="llm_prompt_row_batch_title">Câu lệnh hàng loạt</string>
     <string name="llm_prompt_row_batch_subtitle">Yêu cầu mà các dịch vụ đám mây dùng để dịch cả màn hình cùng một lúc.</string>
 
     <string name="llm_prompt_reset">Đặt lại</string>
+    <string name="llm_prompt_reset_confirm_title">Đặt lại câu lệnh này?</string>
+    <string name="llm_prompt_reset_confirm_message">Các chỉnh sửa của bạn sẽ được thay bằng câu lệnh tích hợp sẵn.</string>
     <string name="llm_prompt_keywords_header">Từ khóa</string>
     <string name="llm_prompt_save_anyway">Vẫn lưu</string>
 
@@ -823,13 +897,17 @@
     <string name="llm_prompt_kw_target_code_desc">Mã ngôn ngữ đích, ví dụ: en</string>
     <string name="llm_prompt_kw_text_desc">Văn bản cần dịch</string>
     <string name="llm_prompt_kw_context_desc">Các dòng gần đây, khi ngữ cảnh được bật</string>
+    <string name="llm_prompt_kw_context_translation_desc">Các dòng gần đây khi ngữ cảnh được bật, và văn bản trên màn hình quanh câu được tra cứu</string>
     <string name="llm_prompt_kw_count_desc">Số cụm từ trong lô dịch</string>
     <string name="llm_prompt_kw_strings_desc">Các cụm từ cần dịch, dưới dạng mảng JSON</string>
+    <string name="llm_prompt_kw_answer_language_desc">Ngôn ngữ của câu trả lời: tên tiếng Anh, tên bản ngữ và mã của ngôn ngữ đó</string>
+    <string name="llm_prompt_kw_word_desc">Từ được hỏi, kèm cách đọc và các dạng biến đổi của từ đó trong câu</string>
 
     <string name="llm_prompt_invalid_title">Không thể lưu câu lệnh này</string>
     <string name="llm_prompt_fatal_blank">Câu lệnh không được để trống.</string>
     <string name="llm_prompt_fatal_missing_text">Câu lệnh phải có {text} — nếu thiếu, cụm từ cần dịch sẽ không bao giờ được gửi tới mô hình.</string>
     <string name="llm_prompt_fatal_missing_strings">Câu lệnh phải có {strings} — nếu thiếu, các cụm từ cần dịch sẽ không bao giờ được gửi tới mô hình.</string>
+    <string name="llm_prompt_fatal_missing_word">Câu lệnh phải có {word} — nếu thiếu, mô hình sẽ không bao giờ biết bạn hỏi về từ nào.</string>
 
     <string name="llm_prompt_warning_title">Kiểm tra lại câu lệnh này</string>
     <string name="llm_prompt_advisory_missing_source">Thiếu {source} hoặc {source_code}: mô hình sẽ không biết đang dịch từ ngôn ngữ nào.</string>
@@ -850,7 +928,7 @@
 
     <string name="tr_service_add_online">Thêm dịch vụ dịch thuật trực tuyến</string>
     <string name="add_online_service_title">Thêm dịch vụ dịch thuật</string>
-    <string name="service_llm_badge">LLM</string>
+    <string name="service_llm_badge">AI</string>
     <string name="service_account_required">Cần tài khoản</string>
     <string name="service_account_required_free">Cần tài khoản (có gói miễn phí)</string>
     <string name="service_no_account_required">Không cần tài khoản</string>
@@ -1152,7 +1230,11 @@
 
     <string name="translation_error_unreachable"><xliff:g id="service" example="Lingva">%1$s</xliff:g>: không thể kết nối</string>
 
-    <string name="translation_error_not_running"><xliff:g id="service" example="NeonLens X Cloud">%1$s</xliff:g>: đã dừng</string>
+    <string name="translation_error_not_running"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>: đã dừng</string>
+    <string name="translation_error_trial_ended"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>: đã hết hạn dùng thử miễn phí</string>
+    <string name="translation_error_membership_inactive"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>: gói thành viên không hoạt động</string>
+    <string name="translation_error_terms_required"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>: chưa chấp nhận điều khoản</string>
+    <string name="translation_error_closed"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>: dịch vụ đã đóng cửa</string>
 
     <string name="translation_error_discard_card_title">Bỏ thẻ này?</string>
 
@@ -1260,6 +1342,24 @@
 
     <string name="floating_menu_panel_open_app">Mở <xliff:g id="app_name" example="NeonLens X">%1$s</xliff:g></string>
 
+    <string name="floating_menu_panel_detach">Tách thành cửa sổ</string>
+
+    <string name="detached_bar_capture">Chụp</string>
+    <string name="cd_detached_capture_screen">Chụp màn hình</string>
+    <string name="cd_detached_capture_region">Chụp vùng</string>
+
+    <string name="detached_bar_minimize">Thu nhỏ</string>
+
+    <string name="detached_status_idle">Nhấn Chụp để dịch màn hình trò chơi</string>
+
+    <string name="detached_status_idle_hint">Kéo thanh trên cùng để di chuyển cửa sổ này. Kéo một góc dưới để đổi kích thước. Các thao tác khác nằm trong menu ⋯.</string>
+
+    <string name="detached_menu_group_result">Kết quả này</string>
+
+    <string name="detached_menu_group_text">Văn bản</string>
+
+    <string name="detached_menu_group_capture">Chụp màn hình</string>
+
     <string name="floating_menu_drag_instruction">Kéo ngón tay để chụp một khu vực cụ thể</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
@@ -1287,6 +1387,10 @@
     <string name="overlay_mode_option_furigana">Furigana</string>
 
     <string name="overlay_mode_option_pinyin">Pinyin</string>
+    <string name="overlay_mode_option_definitions">Định nghĩa</string>
+    <string name="overlay_mode_option_none">Không có</string>
+    <string name="capture_overlay_pill_collapsed_cd">Lớp phủ: <xliff:g id="mode" example="Translation">%1$s</xliff:g>. Nhấn để thay đổi.</string>
+    <string name="capture_overlay_pill_collapse_cd">Ẩn tùy chọn lớp phủ</string>
 
     <string name="settings_hide_overlays_during_auto_mode">Ẩn lớp phủ trong chế độ tự động</string>
 
@@ -1313,6 +1417,10 @@
     <string name="settings_edge_indicator_title">Chỉ báo viền màn hình</string>
 
     <string name="settings_edge_indicator_subtitle">Hiện một vầng sáng dịu quanh viền màn hình khi có lớp phủ.</string>
+
+    <string name="settings_auto_copy_title">Tự động sao chép vào bảng nhớ tạm</string>
+
+    <string name="settings_auto_copy_subtitle">Sao chép văn bản gốc sau mỗi lần chụp. Không sao chép trong khi tự động dịch.</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          HOTKEY SETUP DIALOG
@@ -1358,9 +1466,19 @@
 
     <string name="cd_toggle_original_visibility">Bật/tắt hiển thị văn bản gốc</string>
 
+    <string name="header_action_hide_original">Ẩn văn bản gốc</string>
+
+    <string name="header_action_show_original">Hiện văn bản gốc</string>
+
+    <string name="header_action_hide_translation">Ẩn bản dịch</string>
+
+    <string name="header_action_show_translation">Hiện bản dịch</string>
+
     <string name="cd_toggle_words_visibility">Bật/tắt hiển thị từ</string>
 
     <string name="cd_close">Đóng</string>
+
+    <string name="cd_open_in_app">Mở trong ứng dụng</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          REGION-PICKER ROW — per-row icon contentDescriptions
@@ -1542,11 +1660,16 @@
     <string name="settings_header_support">Hỗ trợ</string>
 
     <string name="settings_header_configure">Cấu hình</string>
+    <string name="settings_header_learning">Học ngôn ngữ</string>
     <string name="settings_cell_appearance">Giao diện</string>
     <string name="settings_cell_hotkeys">Phím tắt</string>
     <string name="settings_cell_capture_overlay">Chụp &amp; lớp phủ</string>
     <string name="settings_cell_anki">Thẻ ghi nhớ Anki</string>
     <string name="settings_cell_translation_services">Dịch vụ dịch thuật</string>
+    <string name="settings_cell_ask">Hỏi đáp</string>
+    <plurals name="settings_ask_summary">
+        <item quantity="other"><xliff:g id="count" example="3">%d</xliff:g> câu hỏi lưu sẵn</item>
+    </plurals>
     <string name="settings_cell_tts">Chuyển văn bản thành giọng nói</string>
     <string name="settings_yomitan_empty_summary">Nhập từ điển để tra cứu từ tốt hơn</string>
     <plurals name="settings_yomitan_count_summary">
@@ -1564,22 +1687,27 @@
     <string name="settings_pt_cloud_summary_translation_only">Chỉ dịch</string>
 
     <string name="settings_pt_cloud_summary_ocr_only">Chỉ OCR trên máy chủ mạnh</string>
+    <string name="settings_pt_cloud_summary_trial">Dùng thử miễn phí đến <xliff:g id="end" example="Nov 3">%1$s</xliff:g></string>
+    <string name="settings_pt_cloud_summary_trial_ended">Đã hết hạn dùng thử</string>
+    <string name="settings_pt_cloud_summary_inactive">Gói thành viên không hoạt động</string>
+    <string name="settings_pt_cloud_summary_terms_required">Chưa chấp nhận điều khoản</string>
+    <string name="pt_cloud_headline">Xử lý hình ảnh và dịch thuật trên máy chủ mạnh mẽ</string>
+    <string name="pt_cloud_intro">Các mô hình nhận dạng văn bản và dịch thuật chính xác nhất quá nặng để chạy trên thiết bị di động. <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> chạy chúng trên máy chủ, nhờ đó bạn có kết quả tốt hơn và thiết bị của bạn không phải xử lý gì cả.</string>
+    <string name="pt_cloud_features_title">Tính năng</string>
 
-    <string name="pt_cloud_ocr_toggle_title">Nhận dạng chữ trên màn hình</string>
+    <string name="pt_cloud_ocr_toggle_title">Xử lý hình ảnh mạnh mẽ</string>
 
-    <string name="pt_cloud_ocr_toggle_subtitle">OCR mạnh hơn trên GPU của máy chủ. Toàn bộ sức mạnh của thiết bị dành cho trò chơi.</string>
+    <string name="pt_cloud_ocr_toggle_subtitle">OCR mạnh hơn trên GPU của máy chủ, không tốn sức mạnh xử lý của thiết bị bạn.</string>
 
-    <string name="pt_cloud_translate_toggle_title">Dịch văn bản</string>
+    <string name="pt_cloud_translate_toggle_title">Bản dịch cao cấp</string>
 
     <string name="pt_cloud_translate_toggle_subtitle">Đã bao gồm các mô hình dịch trả phí, tự động chọn mô hình tốt nhất cho từng việc.</string>
+    <string name="pt_cloud_privacy_features">Ảnh chụp màn hình và văn bản không bao giờ bị lưu trữ hay bán đi.</string>
+    <string name="pt_cloud_features_paused_terms">Tạm dừng cho đến khi bạn chấp nhận điều khoản.</string>
 
     <string name="pt_cloud_ocr_row_subtitle">OCR trên máy chủ mạnh, không tốn tài nguyên thiết bị</string>
 
     <string name="pt_cloud_translate_row_subtitle_no_key">Đã bao gồm các mô hình dịch trả phí tốt nhất</string>
-
-    <string name="pt_cloud_key_label">Khóa ứng dụng khách</string>
-
-    <string name="pt_cloud_key_hint">Dán khóa bạn đã nhận được</string>
 
     <string name="pt_cloud_status_title">Dịch vụ</string>
 
@@ -1590,12 +1718,71 @@
     <string name="pt_cloud_status_not_running">Đã dừng</string>
 
     <string name="pt_cloud_status_unreachable">Không thể kết nối</string>
+    <string name="pt_cloud_status_offline">Hiện đang ngoại tuyến</string>
+    <string name="pt_cloud_status_closed">Đã đóng cửa</string>
 
     <string name="pt_cloud_status_other">Phản hồi không mong đợi (<xliff:g id="http_code" example="500">%1$s</xliff:g>)</string>
 
     <string name="pt_cloud_status_checking">Đang kiểm tra</string>
 
     <string name="pt_cloud_status_unchecked">Chưa kiểm tra</string>
+    <string name="pt_cloud_account_title">Tài khoản</string>
+    <string name="pt_cloud_email_label">Địa chỉ email</string>
+    <string name="pt_cloud_email_hint">ban@example.com</string>
+    <string name="pt_cloud_free_trial">Thử <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> miễn phí</string>
+    <plurals name="pt_cloud_code_sent_to">
+        <item quantity="other">Chúng tôi đã gửi mã đến <xliff:g id="email" example="you@example.com">%1$s</xliff:g>. Mã có hiệu lực trong <xliff:g id="minutes" example="10">%2$d</xliff:g> phút.</item>
+    </plurals>
+    <string name="pt_cloud_code_label">Mã</string>
+    <string name="pt_cloud_start_free_trial">Bắt đầu dùng thử miễn phí</string>
+    <string name="pt_cloud_send_new_code">Gửi mã mới</string>
+    <string name="pt_cloud_change_email">Dùng email khác</string>
+    <string name="pt_cloud_signed_in_with_key">Đã đăng nhập bằng khóa</string>
+    <string name="pt_cloud_trial_until">Dùng thử miễn phí đến <xliff:g id="end" example="Nov 3, 3:42 PM">%1$s</xliff:g></string>
+    <string name="pt_cloud_member_until">Thành viên đến <xliff:g id="end" example="Dec 5, 3:42 PM">%1$s</xliff:g></string>
+    <string name="pt_cloud_member">Thành viên</string>
+    <string name="pt_cloud_trial_ended_on">Đã hết hạn dùng thử vào <xliff:g id="date" example="Nov 3">%1$s</xliff:g></string>
+    <string name="pt_cloud_trial_ended">Đã hết hạn dùng thử</string>
+    <string name="pt_cloud_inactive_since">Gói thành viên không hoạt động từ <xliff:g id="date" example="Nov 3">%1$s</xliff:g></string>
+    <string name="pt_cloud_inactive">Không có gói thành viên đang hoạt động</string>
+    <string name="pt_cloud_terms_required">Chưa chấp nhận điều khoản</string>
+    <string name="pt_cloud_check_again">Kiểm tra lại</string>
+    <string name="pt_cloud_join_pending">Đã tham gia? Có thể mất vài giây để xử lý.</string>
+    <string name="pt_cloud_terms_pending">Hãy đọc và chấp nhận điều khoản để tiếp tục dùng <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>.</string>
+    <string name="pt_cloud_show_terms">Xem điều khoản</string>
+    <string name="pt_cloud_join_title">Tham gia <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g></string>
+    <string name="pt_cloud_after_trial_title">Sau thời gian dùng thử</string>
+    <string name="pt_cloud_join_nudge_trial">Đăng ký gói thành viên Ko-fi để tiếp tục dùng <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> sau thời gian dùng thử.</string>
+    <string name="pt_cloud_join_title_lapsed">Tiếp tục dùng <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g></string>
+    <string name="pt_cloud_join_nudge_lapsed">Đăng ký gói thành viên Ko-fi để bật lại các tính năng này.</string>
+    <string name="pt_cloud_join_email_hint">Hãy đăng ký bằng <xliff:g id="email" example="you@example.com">%1$s</xliff:g> để khoản thanh toán tự động được ghi nhận vào tài khoản này.</string>
+    <string name="pt_cloud_join_email_hint_no_email">Hãy đăng ký bằng địa chỉ email gắn với khóa của bạn để khoản thanh toán tự động được ghi nhận vào tài khoản này.</string>
+    <string name="pt_cloud_sign_out">Đăng xuất</string>
+    <string name="pt_cloud_sign_out_title">Đăng xuất khỏi <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>?</string>
+    <string name="pt_cloud_sign_out_message">Khóa trên thiết bị này sẽ bị xóa. Tài khoản của bạn vẫn giữ nguyên, và bạn có thể đăng nhập lại bằng địa chỉ email của mình.</string>
+    <string name="pt_cloud_signin_bad_email">Đây có vẻ không phải là một địa chỉ email.</string>
+    <string name="pt_cloud_signin_rate_limited">Quá nhiều yêu cầu. Nếu đã nhận được mã, hãy nhập mã bên dưới; nếu chưa, hãy gửi mã mới sau một phút.</string>
+    <string name="pt_cloud_signin_too_many_codes">Hôm nay đã gửi quá nhiều mã đến địa chỉ này. Hãy thử lại vào ngày mai.</string>
+    <string name="pt_cloud_signin_offline_new"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> hiện đang ngoại tuyến nên không thể tạo tài khoản mới. Hãy thử lại sau.</string>
+    <string name="pt_cloud_signin_mail_failed">Không thể gửi email. Hãy thử lại sau một phút.</string>
+    <string name="pt_cloud_signin_unavailable">Hiện chưa thể đăng nhập. Hãy thử lại sau.</string>
+    <string name="pt_cloud_signin_unreachable">Không thể kết nối <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>. Hãy kiểm tra kết nối mạng rồi thử lại.</string>
+    <string name="pt_cloud_signin_disabled">Tài khoản này không thể đăng nhập. Nếu bạn cho rằng đây là nhầm lẫn, hãy liên hệ bộ phận hỗ trợ của PlayTranslate.</string>
+    <string name="pt_cloud_code_invalid">Mã đó không dùng được. Có thể mã bị nhập sai hoặc đã hết hạn. Hãy kiểm tra lại, hoặc gửi mã mới.</string>
+    <string name="pt_cloud_verify_offline"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> hiện đang ngoại tuyến. Mã của bạn vẫn còn hiệu lực, hãy thử lại sau một phút.</string>
+    <string name="pt_cloud_key_not_stored">Không thể lưu khóa trên thiết bị này. Hãy gửi mã mới.</string>
+    <string name="pt_cloud_account_unchecked">Hiện không thể kiểm tra tài khoản.</string>
+    <string name="pt_cloud_key_no_longer_accepted">Khóa của thiết bị này không còn được chấp nhận. Hãy đăng nhập lại.</string>
+    <string name="pt_cloud_terms_unavailable">Không thể tải điều khoản. Hãy thử lại sau một phút.</string>
+    <string name="pt_cloud_terms_not_recorded">Không thể ghi nhận việc bạn chấp nhận điều khoản. Hãy thử lại.</string>
+    <string name="pt_cloud_closed_title"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> đã đóng cửa</string>
+    <string name="pt_cloud_closed_default">Dịch vụ không còn khả dụng nữa.</string>
+    <string name="pt_cloud_privacy_signin">Địa chỉ email của bạn được dùng để gửi mã đăng nhập cho bạn.</string>
+    <string name="pt_cloud_terms_title">Điều khoản và Quyền riêng tư</string>
+    <string name="pt_cloud_terms_agree">Đồng ý</string>
+    <string name="pt_cloud_agree_terms">Tôi đồng ý với <xliff:g id="terms" example="Terms and Privacy">%1$s</xliff:g></string>
+    <string name="pt_cloud_terms_link">Điều khoản và Quyền riêng tư</string>
+    <string name="pt_cloud_agree_required">Hãy đồng ý với điều khoản để tiếp tục.</string>
 
     <string name="floating_menu_pt_cloud_available"><xliff:g id="service" example="NeonLens X Cloud">%1$s</xliff:g>: khả dụng</string>
 
@@ -1626,6 +1813,8 @@
     <string name="yomitan_category_frequency">Tần suất</string>
 
     <string name="yomitan_category_kanji_frequency">Tần suất Kanji</string>
+
+    <string name="yomitan_category_hanzi_frequency">Tần suất chữ Hán</string>
 
     <string name="yomitan_category_pitch_accent">Trọng âm cao độ</string>
 
@@ -1669,7 +1858,11 @@
 
     <string name="yomitan_single_dict_title">Chỉ hiện định nghĩa từ một từ điển</string>
 
-    <string name="yomitan_single_dict_subtitle">Định nghĩa lấy từ từ điển có độ ưu tiên cao nhất mà có kết quả; từ điển tích hợp sẵn là phương án dự phòng cuối cùng</string>
+    <string name="yomitan_single_dict_subtitle">Định nghĩa lấy từ từ điển có độ ưu tiên cao nhất mà có kết quả</string>
+
+    <string name="yomitan_builtin_title">Từ điển tích hợp sẵn</string>
+
+    <string name="yomitan_builtin_subtitle">Khi tắt, chỉ dùng cho từ không có trong từ điển nào khác</string>
 
     <string name="yomitan_styling_title">Kiểu hiển thị từ điển</string>
 
@@ -1905,8 +2098,7 @@
 
     <string name="settings_anki_digest">Bộ thẻ <xliff:g id="deck_name" example="Vocabulary">%1$s</xliff:g> · Loại thẻ <xliff:g id="card_type_name" example="Lapis sentence">%2$s</xliff:g></string>
     <string name="settings_anki_default">Mặc định</string>
-    <string name="settings_anki_get_app_summary">Tải AnkiDroid miễn phí trên Google Play</string>
-    <string name="settings_anki_grant_summary">Cấp quyền để dùng AnkiDroid</string>
+    <string name="settings_anki_setup_summary">Lưu từ và câu thành thẻ ghi nhớ</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          SETTINGS — Text-to-Speech section
@@ -1921,13 +2113,29 @@
     <string name="tts_voice_default_subtitle">Giọng nói mặc định của công cụ</string>
 
     <string name="tts_voice_needs_download">Cần tải xuống</string>
+    <string name="tts_voice_quality_very_high">Chất lượng rất cao</string>
+    <string name="tts_voice_quality_high">Chất lượng cao</string>
+    <string name="tts_voice_quality_normal">Chất lượng tiêu chuẩn</string>
+    <string name="tts_voice_quality_low">Chất lượng thấp</string>
+    <string name="tts_voice_quality_very_low">Chất lượng rất thấp</string>
+
+    <string name="tts_voice_online">Trực tuyến</string>
+
+    <string name="tts_voice_offline">Ngoại tuyến</string>
 
     <string name="tts_no_engine_row_subtitle">Không có công cụ chuyển văn bản thành giọng nói nào khả dụng. Nhấn để thêm một công cụ.</string>
 
-    <string name="tts_voice_picker_title">Giọng nói</string>
-
-    <string name="tts_voices_section_header">GIỌNG <xliff:g id="language" example="JAPANESE">%1$s</xliff:g></string>
     <string name="tts_speed_title">Tốc độ</string>
+
+    <string name="tts_auto_play_header">Tự động phát</string>
+
+    <string name="tts_auto_play_words_title">Từ</string>
+
+    <string name="tts_auto_play_words_subtitle">Phát âm mỗi khi bạn tra một từ</string>
+
+    <string name="tts_auto_play_original_title">Văn bản gốc</string>
+
+    <string name="tts_auto_play_original_subtitle">Đọc to sau mỗi lần chụp. Không đọc trong khi tự động dịch.</string>
 
     <string name="tts_no_engine_dialog_title">Không có công cụ đọc văn bản</string>
 
@@ -2164,6 +2372,58 @@
     <string name="audio_source_tts_name">Chuyển văn bản thành giọng nói</string>
 
     <string name="audio_source_commons_name">Wikimedia Commons</string>
+    <string name="audio_source_voice_service_name">Dịch vụ giọng nói AI</string>
+    <string name="audio_error_playing">Không thể phát âm thanh này</string>
+    <string name="voice_service_connect_title">Kết nối dịch vụ giọng nói</string>
+    <string name="voice_service_connect_subtitle">Dùng giọng nói AI trực tuyến với khóa API của riêng bạn</string>
+    <string name="voice_service_settings_row">Cài đặt dịch vụ</string>
+    <string name="voice_service_no_voices">Không có giọng nói</string>
+    <string name="voice_service_no_voices_subtitle">Dịch vụ không liệt kê giọng nói nào cho tài khoản này. Hãy thêm giọng nói vào tài khoản trên trang web của dịch vụ, hoặc nhập id giọng nói trong Cài đặt dịch vụ.</string>
+    <string name="tts_no_engine_row_title">Không có công cụ chuyển văn bản thành giọng nói</string>
+    <string name="voice_service_failed_title">Dịch vụ giọng nói không trả về kết quả</string>
+    <string name="voice_service_failure_auth">Dịch vụ đã từ chối khóa API.</string>
+    <string name="voice_service_failure_rate_limited">Dịch vụ đã chạm giới hạn yêu cầu hoặc đã hết hạn mức.</string>
+    <string name="voice_service_failure_timeout">Dịch vụ không phản hồi kịp thời.</string>
+    <string name="voice_service_failure_unreachable">Không thể kết nối tới dịch vụ. Hãy kiểm tra URL và kết nối mạng của bạn.</string>
+    <string name="voice_service_failure_server_error">Dịch vụ gặp lỗi (HTTP <xliff:g id="status" example="503">%1$d</xliff:g>).</string>
+    <string name="voice_service_failure_rejected">Dịch vụ đã từ chối yêu cầu (HTTP <xliff:g id="status" example="400">%1$d</xliff:g>).</string>
+    <string name="voice_service_failure_rejected_asked">Yêu cầu đã chỉ định giọng <xliff:g id="voice" example="Coral">%1$s</xliff:g> và mô hình <xliff:g id="model" example="gpt-4o-mini-tts">%2$s</xliff:g>. Nếu dịch vụ không có một trong hai, hãy chọn giọng khác tại đây, hoặc chọn mô hình khác trong Cài đặt dịch vụ.</string>
+    <string name="voice_service_failure_no_request">Không thể tạo yêu cầu. Hãy kiểm tra URL của dịch vụ.</string>
+    <string name="voice_service_failure_bad_response">Dịch vụ không trả về âm thanh mà ứng dụng có thể dùng (MP3, WAV, Ogg hoặc M4A).</string>
+    <string name="voice_service_failure_bad_list">Phản hồi của dịch vụ không phải là danh sách mà ứng dụng có thể đọc.</string>
+    <string name="voice_service_row_service">Dịch vụ</string>
+    <string name="voice_service_preset_openai">Tương thích <xliff:g id="brand_openai" example="OpenAI">OpenAI</xliff:g></string>
+    <string name="voice_service_preset_elevenlabs">Tương thích <xliff:g id="brand_elevenlabs" example="ElevenLabs">ElevenLabs</xliff:g></string>
+    <string name="voice_service_url_label">URL yêu cầu</string>
+    <string name="voice_service_api_key_label">Khóa API</string>
+    <string name="voice_service_row_model">Mô hình</string>
+    <string name="voice_service_model_none">Chọn</string>
+    <string name="voice_service_instructions_label">Chỉ dẫn giọng nói</string>
+    <string name="voice_service_advanced_header">Nâng cao</string>
+    <string name="voice_service_request_label">Yêu cầu</string>
+    <string name="voice_service_request_legend">Các dòng header, sau đó là phần thân JSON. Ứng dụng sẽ điền {text}, {voice}, {model}, {instructions}, {speed}, {language}, {language_name} và {key}.</string>
+    <string name="voice_service_manual_voices_label">Id giọng nói, mỗi dòng một id</string>
+    <string name="voice_service_manual_voices_hint">Dành cho dịch vụ không thể tự liệt kê giọng nói. Các id này được thêm vào những giọng nói mà ứng dụng đã biết cho dịch vụ đó.</string>
+    <string name="voice_service_remove">Gỡ dịch vụ</string>
+    <string name="voice_service_remove_confirm_title">Gỡ dịch vụ giọng nói?</string>
+    <string name="voice_service_remove_confirm_message">Khóa API của dịch vụ sẽ bị xóa, và mọi ngôn ngữ đang dùng một giọng nói của dịch vụ này sẽ quay lại dùng giọng nói của thiết bị.</string>
+    <string name="voice_service_cannot_save_title">Chưa thể lưu</string>
+    <string name="voice_service_issue_bad_url">URL yêu cầu phải là địa chỉ https, hoặc địa chỉ http trong mạng của riêng bạn.</string>
+    <string name="voice_service_issue_no_text">Yêu cầu phải chứa {text}, trong URL hoặc trong phần thân.</string>
+    <string name="voice_service_issue_text_in_header">{text} và {instructions} không thể nằm trong dòng header.</string>
+    <string name="voice_service_issue_header_not_ascii">Khóa API chứa một ký tự không thể gửi đi. Hãy dán lại khóa, không kèm khoảng trắng hay dấu xuống dòng.</string>
+    <string name="voice_service_issue_no_model">Hãy chọn một mô hình.</string>
+    <string name="voice_service_no_model_list_type_model">Dịch vụ không trả về danh sách mô hình. Hãy nhấn Mô hình và nhập id của mô hình.</string>
+    <string name="voice_service_unchecked_title">Không thể kiểm tra khóa</string>
+    <string name="voice_service_unchecked_message">Dịch vụ không trả về danh sách mô hình, nên không thể kiểm tra URL và khóa API.</string>
+    <string name="voice_service_no_key_entered">Chưa nhập khóa API.</string>
+    <string name="voice_service_model_not_listed_title">Dịch vụ không liệt kê mô hình này</string>
+    <string name="voice_service_model_not_listed_message">Danh sách mô hình của dịch vụ không có <xliff:g id="model" example="tts-1-hd">%1$s</xliff:g>. Nếu bạn lưu, các yêu cầu tạo giọng nói có thể bị từ chối. Để chọn một mô hình mà dịch vụ có liệt kê, hãy hủy và nhấn Mô hình.</string>
+    <string name="voice_service_voices_not_taken_title">Một số giọng nói không dùng được với mô hình này</string>
+    <string name="voice_service_voices_not_taken_message">Mô hình <xliff:g id="model" example="tts-1">%1$s</xliff:g> không thể dùng các giọng nói bên dưới. Nếu bạn lưu, các ngôn ngữ này sẽ quay lại dùng giọng nói của thiết bị.</string>
+    <string name="voice_service_key_not_stored">Không thể lưu khóa API một cách an toàn trên thiết bị này, nên chưa có gì được lưu.</string>
+    <string name="voice_service_model_other_label">Id mô hình khác</string>
+    <string name="voice_service_model_use">Dùng</string>
 
     <string name="audio_no_results">Không có kết quả</string>
 
@@ -2172,6 +2432,23 @@
     <string name="audio_loading">Đang tải…</string>
 
     <string name="audio_error_loading">Không thể tải</string>
+    <string name="audio_source_local_name">Tệp android.db</string>
+    <string name="tts_recordings_section_header">Bản ghi âm đã nhập</string>
+    <string name="local_audio_load_title">Nhập tệp android.db</string>
+    <string name="local_audio_load_subtitle">Nếu có tệp android.db chứa bản ghi âm giọng nói, bạn có thể nhập tệp đó tại đây. Bạn phải tự tìm nguồn cho tệp này. Tính năng này chỉ áp dụng cho từ, và từ nào không có mục trong tệp android.db sẽ quay về dùng các cài đặt TTS khác của bạn.</string>
+    <string name="local_audio_loaded_digest">Đã nhập tệp android.db</string>
+    <string name="local_audio_importing_title">Đang nhập tệp android.db</string>
+    <string name="local_audio_copying_message">Đã sao chép <xliff:g id="copied" example="1.2 GB">%1$s</xliff:g> / <xliff:g id="total" example="5.8 GB">%2$s</xliff:g></string>
+    <string name="local_audio_checking_message">Đang kiểm tra tệp…</string>
+    <string name="local_audio_read_problem">Không đọc được tệp này: <xliff:g id="cause" example="database disk image is malformed">%1$s</xliff:g></string>
+    <string name="local_audio_remove">Gỡ tệp android.db</string>
+    <string name="local_audio_remove_confirm_title">Gỡ tệp android.db?</string>
+    <string name="local_audio_remove_confirm_message">Tệp sẽ bị xóa khỏi ứng dụng, và mọi từ sẽ lại được đọc bằng tính năng chuyển văn bản thành giọng nói.</string>
+    <string name="local_audio_import_failed_title">Không thể nhập tệp</string>
+    <string name="local_audio_error_not_database">Đây không phải là tệp android.db chứa bản ghi âm giọng nói.</string>
+    <string name="local_audio_error_invalid_format">Cơ sở dữ liệu này không phải là tệp android.db chứa bản ghi âm giọng nói (<xliff:g id="reason" example="no such table: android">%1$s</xliff:g>).</string>
+    <string name="local_audio_error_incomplete">Tệp này chưa đầy đủ: chỉ có <xliff:g id="have" example="2.1 GB">%1$s</xliff:g> trên tổng số <xliff:g id="expected" example="5.8 GB">%2$s</xliff:g>. Hãy lấy toàn bộ tệp rồi nhập lại.</string>
+    <string name="local_audio_error_copy">Không thể sao chép tệp.</string>
 
     <string name="process_text_translation_failed">Không thể dịch văn bản đã chọn. Hãy kiểm tra kết nối hoặc cài đặt ngôn ngữ.</string>
 
@@ -2198,6 +2475,32 @@
     <string name="pos_abbreviation">Chữ viết tắt</string>
     <string name="pos_contraction">Dạng rút gọn</string>
     <string name="pos_auxiliary">Trợ động từ</string>
+    <string name="pos_transitive">Tha động từ</string>
+    <string name="pos_intransitive">Tự động từ</string>
+    <string name="pos_copula">Hệ từ</string>
+    <string name="pos_unclassified">Chưa phân loại</string>
+    <string name="pos_suru_verb">Động từ nhóm III (suru)</string>
+    <string name="pos_su_verb">Động từ su</string>
+    <string name="pos_kuru_verb">Động từ nhóm III (kuru)</string>
+    <string name="pos_zuru_verb">Động từ zuru</string>
+    <string name="pos_ichidan_verb">Động từ nhóm II</string>
+    <string name="pos_ichidan_verb_special">Động từ nhóm II (đặc biệt)</string>
+    <string name="pos_godan_verb">Động từ nhóm I</string>
+    <string name="pos_godan_verb_special">Động từ nhóm I (đặc biệt)</string>
+    <string name="pos_godan_verb_irregular">Động từ nhóm I (bất quy tắc)</string>
+    <string name="pos_nidan_verb">Động từ Nidan</string>
+    <string name="pos_yodan_verb">Động từ Yodan</string>
+    <string name="pos_nu_verb">Động từ nu</string>
+    <string name="pos_ri_verb">Động từ ri</string>
+    <string name="pos_i_adjective">Tính từ đuôi i</string>
+    <string name="pos_na_adjective">Tính từ đuôi na</string>
+    <string name="pos_no_adjective">Tính từ no</string>
+    <string name="pos_taru_adjective">Tính từ taru</string>
+    <string name="pos_ku_adjective">Tính từ ku</string>
+    <string name="pos_shiku_adjective">Tính từ shiku</string>
+    <string name="pos_nari_adjective">Tính từ nari</string>
+    <string name="pos_prenominal">Liên thể từ</string>
+    <string name="pos_to_adverb">Trạng từ to</string>
 
     <!-- Misc register/usage tags (short chips); see values/strings.xml. -->
     <string name="misc_kana_only">Chỉ kana</string>

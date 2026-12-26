@@ -7,6 +7,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Part-of-speech tokens joined as they are: a stand-in for the app's
+ *  labels, which need a Context. */
+private val RAW_POS: (List<String>) -> String = { it.joinToString(" · ") }
+
+
 /**
  * Unit tests for [AnkiCardTypeMapper.defaultsForModel] and
  * [AnkiCardTypeMapper.assembleNote]. Pure Kotlin — no Robolectric.
@@ -865,8 +870,8 @@ class AnkiCardTypeMapperTest {
             WordCardDefinition.fromSenses("猫", listOf(imported), fallback = "cat (Jitendex)")
                 .glossary(
                     YomitanStyledData(glossaries, css), mapOf("d1" to "Jitendex.org [2025]"),
-                    CardGlossary.RAW_POS,
-                ) { null }
+                    RAW_POS, { null },
+                )
                 .panelHtml(inlineStyler, "Definitions"),
             outputs.definition,
         )
@@ -878,13 +883,29 @@ class AnkiCardTypeMapperTest {
         assertFalse("structured sense replaces its flat text", outputs.definition.contains("cat (flat)"))
     }
 
+    @Test fun `forSentence labels the Definition panel's part of speech with the caller's labels`() {
+        // The word card's field and this one are the same panel, so both
+        // take the app's labels: a description the pack stored whole must
+        // not reach the card as stored.
+        val stored = "noun or participle which takes the aux. verb suru"
+        val packSense = SenseDisplay(pos = listOf("Noun", stored), definition = "study", misc = emptyList())
+
+        val outputs = AnkiCardOutputBuilder.forSentence(
+            sentenceWith(packSense), imageFilename = null,
+            localizePos = { tokens -> tokens.joinToString(" + ") { "L${it.length}" } },
+        )
+
+        assertTrue(outputs.definition, outputs.definition.contains("L4 + L${stored.length}"))
+        assertFalse(outputs.definition, outputs.definition.contains(stored))
+    }
+
     @Test fun `forSentence without transported senses wraps the flat meaning in the panel chrome`() {
         val outputs = AnkiCardOutputBuilder.forSentence(
             sentenceWith(meaning = "1. cat\n2. kitten"), imageFilename = null,
         )
         assertEquals(
             WordCardDefinition(fallback = "1. cat\n2. kitten")
-                .glossary(null, emptyMap(), CardGlossary.RAW_POS) { null }
+                .glossary(null, emptyMap(), RAW_POS, { null })
                 .panelHtml(inlineStyler, "Definitions"),
             outputs.definition,
         )
@@ -918,6 +939,26 @@ class AnkiCardTypeMapperTest {
             ),
             flds,
         )
+    }
+
+    // Mutation: one of the sentence card's four definition sources is
+    // built without the names the send handed over.
+    @Test fun `forSentence draws dictionary images in the definition, the words table and both glossary sources`() {
+        val imported = SenseDisplay(
+            pos = listOf("三省堂"), definition = "cat (flat)", misc = emptyList(),
+            imported = true, scRowid = 7L, dictId = "d1",
+        )
+        val withIcon = """[{"type":"structured-content","content":[{"tag":"img","path":"1-fill.svg"},"cat"]}]"""
+
+        val outputs = AnkiCardOutputBuilder.forSentence(
+            sentenceWith(imported), imageFilename = null,
+            structuredGlossaries = mapOf(7L to withIcon),
+            dictImages = CardDictImages.stored(mapOf(DictImage("d1", "1-fill.svg") to "ptdict_a_1.svg")),
+        )
+
+        for (field in listOf(outputs.definition, outputs.wordsTable, outputs.glossary, outputs.glossaryPrimary)) {
+            assertTrue(field, field.contains("src=\"ptdict_a_1.svg\""))
+        }
     }
 
     // The sentence card's glossary sources are the highlighted word's

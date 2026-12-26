@@ -26,7 +26,9 @@ import org.robolectric.RobolectricTestRunner
  *    auto-repeats do neither, so a hold can't ring-then-expand by itself);
  *  - B while ringed dismisses on that ONE press (the ring is not a rung of
  *    the back ladder);
- *  - dpad while ringed expands outright, as it always did;
+ *  - the dpad, in every direction, rings the strip as a first A does and
+ *    never expands: not as the first press, not held, not on a ringed
+ *    strip; one A after it expands;
  *  - a press during the park animation, before the strip's hint has faded
  *    in, keeps the cursor and paints the ring once the host has a rect.
  * The host's side — dropping the cursor on every exit from the park — lives
@@ -113,7 +115,11 @@ class CaptureSheetControllerNavTest {
             return true
         }
         override fun scrollBy(dy: Int) = Unit
-        override fun ensureVisible(itemOnScreen: Rect) = Unit
+        /** What the nav last asked to bring into view. */
+        var ensured: Rect? = null
+        override fun ensureVisible(itemOnScreen: Rect) {
+            ensured = Rect(itemOnScreen)
+        }
         override fun setRing(itemOnScreen: Rect?, clipOnScreen: Rect?) {
             ring = itemOnScreen?.let(::Rect)
             ringClip = clipOnScreen?.let(::Rect)
@@ -177,15 +183,84 @@ class CaptureSheetControllerNavTest {
         assertEquals(0, host.expandCalls)
     }
 
+    private val dpad = listOf(
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT,
+    )
+
     @Test
-    fun dpadWhileRinged_expands() {
+    fun firstDpad_inAnyDirection_ringsTheStrip_withoutExpanding() {
+        for (code in dpad) {
+            val host = FakeHost()
+            val nav = CaptureSheetControllerNav(ctx, host)
+            press(nav, code)
+            assertEquals("key $code", 0, host.expandCalls)
+            assertEquals("key $code", host.strip, host.ring)
+            assertNull("the strip rings unclipped, like the pill", host.ringClip)
+        }
+    }
+
+    @Test
+    fun dpadWhileRinged_inAnyDirection_neitherExpandsNorDropsTheRing() {
+        for (first in listOf(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_UP)) {
+            val host = FakeHost()
+            val nav = CaptureSheetControllerNav(ctx, host)
+            press(nav, first)
+            for (code in dpad) {
+                press(nav, code)
+                assertEquals("key $code after $first", 0, host.expandCalls)
+                assertEquals("key $code after $first", host.strip, host.ring)
+            }
+        }
+    }
+
+    @Test
+    fun heldDpad_autoRepeats_ringOnce_neverExpand() {
         val host = FakeHost()
         val nav = CaptureSheetControllerNav(ctx, host)
-        host.onExpand = { nav.clearCursor() }
-        press(nav, KeyEvent.KEYCODE_BUTTON_A)
+        nav.handleKey(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
+        repeatDown(nav, KeyEvent.KEYCODE_DPAD_UP, 1)
+        repeatDown(nav, KeyEvent.KEYCODE_DPAD_UP, 2)
+        nav.handleKey(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP))
+        assertEquals(0, host.expandCalls)
+        assertEquals(host.strip, host.ring)
+    }
+
+    @Test
+    fun oneA_afterADpadRing_expands() {
+        for (code in dpad) {
+            val host = FakeHost()
+            val nav = CaptureSheetControllerNav(ctx, host)
+            host.onExpand = { nav.clearCursor() }
+            press(nav, code)
+            press(nav, KeyEvent.KEYCODE_BUTTON_A)
+            assertEquals("key $code", 1, host.expandCalls)
+            assertNull("key $code", host.ring)
+        }
+    }
+
+    @Test
+    fun bAfterADpadRing_dismissesOnOnePress() {
+        val host = FakeHost()
+        val nav = CaptureSheetControllerNav(ctx, host)
         press(nav, KeyEvent.KEYCODE_DPAD_UP)
-        assertEquals(1, host.expandCalls)
-        assertNull(host.ring)
+        press(nav, KeyEvent.KEYCODE_BUTTON_B)
+        assertEquals(1, host.backCalls)
+        assertEquals(0, host.expandCalls)
+    }
+
+    @Test
+    fun dpadDuringParkAnimation_keepsCursor_ringsOnceStripLands() {
+        val host = FakeHost().apply { stripAtRest = false }
+        val nav = CaptureSheetControllerNav(ctx, host)
+        press(nav, KeyEvent.KEYCODE_DPAD_UP)
+        assertNull("no rect yet, so no ring yet", host.ring)
+        assertEquals(0, host.expandCalls)
+        host.stripAtRest = true
+        nav.syncRing()   // the pre-draw hook
+        assertEquals(host.strip, host.ring)
     }
 
     @Test
@@ -286,6 +361,43 @@ class CaptureSheetControllerNavTest {
         }
     }
 
+    /** A target that needs more of the screen than itself to be seen
+     *  ([NavTarget.revealRectOnScreen]): [reveal], as a document's target
+     *  under a pinned word head needs the head's room above it. */
+    private data class CoveredTarget(val spot: Spot, val reveal: Rect) : NavTarget {
+        override fun rectOnScreen(out: Rect): Boolean {
+            out.set(spot.rect)
+            return true
+        }
+
+        override fun revealRectOnScreen(out: Rect): Boolean {
+            out.set(reveal)
+            return true
+        }
+
+        override fun activate() {
+            spot.activations++
+        }
+    }
+
+    /** A target ringed around part of itself ([NavTarget.ringRectOnScreen]),
+     *  as a document's word row is around its word and reading. */
+    private data class LabelledTarget(val spot: Spot, val label: Rect) : NavTarget {
+        override fun rectOnScreen(out: Rect): Boolean {
+            out.set(spot.rect)
+            return true
+        }
+
+        override fun ringRectOnScreen(out: Rect): Boolean {
+            out.set(label)
+            return true
+        }
+
+        override fun activate() {
+            spot.activations++
+        }
+    }
+
     /** A target that names what takes its place when a press of it removes
      *  it ([NavTarget.successor]): [next]'s target, as a document's ✕ of an
      *  explain answer names the row's explain button. */
@@ -370,6 +482,34 @@ class CaptureSheetControllerNavTest {
         assertEquals("DOWN reaches the second target, in the same view", b.second.rect, b.host.ring)
         assertNotEquals("never the view's own rect", rectOf(b.doc), b.host.ring)
         assertEquals("ringed within the scroll viewport", Rect(0, 0, 1000, 1000), b.host.ringClip)
+    }
+
+    @Test
+    fun `moving onto a target brings what it needs into view, and the ring is on the target itself`() {
+        val b = Board()
+        val reveal = Rect(b.second.rect).apply { top -= 40 }
+        b.host.actions = { listOf(b.inDoc(b.first), NavAction(b.doc, target = CoveredTarget(b.second, reveal))) }
+        press(b.nav, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("an ordinary target needs only itself", b.first.rect, b.host.ensured)
+        press(b.nav, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("the room the target needs", reveal, b.host.ensured)
+        assertEquals("ringed at its own rect", b.second.rect, b.host.ring)
+    }
+
+    // Mutation: the ring drawn at the target's whole rect.
+    @Test
+    fun `a target that names its ring is ringed there, and is reached and brought into view by its whole rect`() {
+        val b = Board()
+        val r = b.first.rect
+        val label = Rect(r.left, r.top, r.left + 80, r.top + 20)
+        b.host.actions = { listOf(NavAction(b.doc, target = LabelledTarget(b.first, label)), b.inDoc(b.second)) }
+        press(b.nav, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("ringed around its label", label, b.host.ring)
+        assertEquals("brought into view whole", r, b.host.ensured)
+        press(b.nav, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals(b.second.rect, b.host.ring)
+        press(b.nav, KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("back on it, ringed around its label", label, b.host.ring)
     }
 
     @Test

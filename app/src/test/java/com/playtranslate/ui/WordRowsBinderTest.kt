@@ -12,16 +12,23 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.material.card.MaterialCardView
 import com.playtranslate.Prefs
 import com.playtranslate.R
 import com.playtranslate.ask.AskSentence
+import com.playtranslate.ask.Explanation
 import com.playtranslate.language.InflectedForm
 import com.playtranslate.language.SentenceAnnotation
 import com.playtranslate.language.SourceLangId
 import com.playtranslate.model.ImportedSense
 import com.playtranslate.model.ImportedSenseGroup
 import com.playtranslate.themeColor
+import com.playtranslate.translation.BackendFailure
+import com.playtranslate.translation.BackendFailureKind
+import com.playtranslate.translation.CooldownCause
+import com.playtranslate.translation.CooldownLadder
 import com.playtranslate.translation.FakeCompleterBackend
+import com.playtranslate.translation.StructuralFailureException
 import com.playtranslate.translation.TranslationBackendRegistry
 import com.playtranslate.vocab.HiddenWordsStore
 import kotlinx.coroutines.CompletableDeferred
@@ -107,7 +114,7 @@ class WordRowsBinderTest {
     private lateinit var binder: WordRowsBinder
     private val tapped = mutableListOf<String>()
     /** The answer each row tap in [tapped] handed the host. */
-    private val tappedExplanations = mutableListOf<String?>()
+    private val tappedExplanations = mutableListOf<Explanation?>()
     /** [WordRowsBinder.onRowsWanted] invocations. */
     private var rowsWanted = 0
     /** [WordRowsBinder.Host.onAskNeedsLlm] invocations. */
@@ -143,7 +150,7 @@ class WordRowsBinderTest {
             override val isAlive: Boolean get() = true
             override val scope: CoroutineScope get() = this@WordRowsBinderTest.scope
             override val ttsAlertTarget: TtsAlertTarget get() = TtsAlertTarget.InActivity(activity)
-            override fun onWordTapped(row: RowState, explanation: String?) {
+            override fun onWordTapped(row: RowState, explanation: Explanation?) {
                 tapped += row.displayWord
                 tappedExplanations += explanation
             }
@@ -783,7 +790,7 @@ class WordRowsBinderTest {
     fun `a row tap hands the host the answer standing in the row, and nothing in any other state`() {
         giveLlm()
         binder.render(settledIn(sentence))
-        fun tapRow(word: String): String? {
+        fun tapRow(word: String): Explanation? {
             tapOn(word, DefAction.OPEN)
             assertEquals(word, tapped.last())
             return tappedExplanations.last()
@@ -793,7 +800,9 @@ class WordRowsBinderTest {
         tapOn("猫", DefAction.EXPLAIN)
         assertNull("a question still out", tapRow("猫"))
         answer("  the cat's ")
-        assertEquals("the cat's", tapRow("猫"))
+        // The whole answer, its text trimmed and who gave it, as the word's
+        // page draws it again.
+        assertEquals(Explanation("the cat's", "Test LLM"), tapRow("猫"))
         assertNull("its neighbour's row has none", tapRow("魚"))
 
         tapOn("魚", DefAction.EXPLAIN)
@@ -879,6 +888,30 @@ class WordRowsBinderTest {
         assertEquals("the failure folds away while it asks", DefRow.Explain(busy = true), explainOf("猫"))
         answer("this time")
         assertEquals(answered("this time"), explainOf("猫"))
+    }
+
+    /** A row's Try again over the registry's own pass, as the list asks in
+     *  production: the model fails as Gemini does on a 503 (its cooldown
+     *  recorded, then the throw), and Try again still reaches it. */
+    @Test
+    fun `Try again after a failure that put the model in a cooldown asks it again`() {
+        giveLlm()
+        binder.render(settledIn(sentence))
+        tapOn("猫", DefAction.EXPLAIN)
+        llm.cooldownState.recordLadderFailure(CooldownLadder.RateLimit, "Server error", CooldownCause.SERVER_ERROR)
+        val r = reply
+        reply = CompletableDeferred()
+        r.completeExceptionally(StructuralFailureException("error 503", BackendFailure(BackendFailureKind.SERVER_ERROR, 503)))
+        idle()
+        assertTrue("precondition: failed, with Try again", explainOf("猫")!!.answer!!.retry)
+        assertNotNull("precondition: the model is in a cooldown", llm.unavailableUntil())
+
+        tapOn("猫", DefAction.EXPLAIN_RETRY)
+
+        assertEquals("asked again", DefRow.Explain(busy = true), explainOf("猫"))
+        answer("this time")
+        assertEquals(answered("this time"), explainOf("猫"))
+        assertNull("the answer ended the cooldown", llm.unavailableUntil())
     }
 
     @Test
@@ -996,7 +1029,7 @@ class WordRowsBinderTest {
 
     /** The render process of the card's page dies, as the platform tells it. */
     private fun killRenderer() {
-        val web = (binder.container.getChildAt(0) as ViewGroup).getChildAt(0) as WebView
+        val web = (binder.container.getChildAt(0) as DefinitionDocumentView).pageView as WebView
         shadowOf(web).webViewClient.onRenderProcessGone(web, null)
         idle()
     }
@@ -1187,7 +1220,7 @@ class WordRowsBinderTest {
                 override val isAlive: Boolean get() = true
                 override val scope: CoroutineScope get() = this@WordRowsBinderTest.scope
                 override val ttsAlertTarget: TtsAlertTarget get() = TtsAlertTarget.InActivity(activity)
-                override fun onWordTapped(row: RowState, explanation: String?) {}
+                override fun onWordTapped(row: RowState, explanation: Explanation?) {}
                 override fun onAskNeedsLlm() {}
             },
         )
@@ -1316,7 +1349,7 @@ class WordRowsBinderTest {
      *  theme, the one script queued then: the rows are built off the main
      *  thread and sent only once the main looper runs again. */
     private fun firstScriptRunIn(slot: ViewGroup): String {
-        val web = (slot.getChildAt(0) as DefinitionDocumentView).getChildAt(0) as WebView
+        val web = (slot.getChildAt(0) as DefinitionDocumentView).pageView as WebView
         shadowOf(web).webViewClient.onPageFinished(web, "")
         return shadowOf(web).lastEvaluatedJavascript.orEmpty()
     }
@@ -1350,6 +1383,38 @@ class WordRowsBinderTest {
         assertTrue(otherTheme, otherTheme.contains("cols:false"))
         // Nor does a card's theme, by default.
         assertFalse(cardDocTheme(activity, WordRowList.GLOSS_SP).twoColumnsWhenWide)
+    }
+
+    @Test
+    fun `the card's page sits on the theme's card colour, or on the colour its host gives, which the card is then filled with`() {
+        binder.render(settled())
+        val card = DefinitionsDocument.cssHex(activity.themeColor(R.attr.ptCard))
+        val theme = firstScriptRunIn(binder.container)
+        assertTrue("precondition: the theme is what ran: ${theme.take(40)}", theme.startsWith("ptTheme("))
+        assertTrue(theme, theme.contains("\"--pt-panel\":\"$card\""))
+
+        val seen = 0xFF345678.toInt()
+        val other = LayoutInflater.from(activity).inflate(R.layout.fragment_translation_result, null)
+        val onCard = WordRowsBinder(
+            other, activity, Prefs(activity),
+            object : WordRowsBinder.Host {
+                override val isAlive: Boolean get() = true
+                override val scope: CoroutineScope get() = this@WordRowsBinderTest.scope
+                override val ttsAlertTarget: TtsAlertTarget get() = TtsAlertTarget.InActivity(activity)
+                override fun onWordTapped(row: RowState, explanation: Explanation?) {}
+                override fun onAskNeedsLlm() {}
+            },
+            cardColor = seen,
+        )
+        onCard.render(settled())
+        val seenTheme = firstScriptRunIn(onCard.container)
+        assertTrue(seenTheme, seenTheme.contains("\"--pt-panel\":\"#345678\""))
+        assertEquals(
+            "the card is that colour too",
+            seen, other.findViewById<MaterialCardView>(R.id.cardWords).cardBackgroundColor.defaultColor,
+        )
+        // The row chrome's band behind a pinned head is that colour.
+        assertTrue(DefinitionsDocument.documentShellHtml().contains("background: var(--pt-panel);"))
     }
 
     private fun clearPrefs() {

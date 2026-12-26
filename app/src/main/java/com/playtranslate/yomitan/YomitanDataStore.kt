@@ -176,9 +176,18 @@ object YomitanDataStore {
          *  with this: it is what Yomitan writes, and so what a note type
          *  made for Yomitan styles by ([com.playtranslate.ui.CardGlossary]). */
         val termDictTitles: Map<String, String>,
-        /** User toggle: only the highest-priority TERMS dict with results
-         *  contributes its group (see [TermMerge.merge]). */
+        /** User toggle: only the highest-priority TERMS row with results
+         *  is shown (see [TermMerge.shown]). */
         val termsSingleDictionary: Boolean,
+        /** The Built-in dictionary row's place among THIS language's
+         *  [termDicts]: how many of them the user's TERMS list puts above
+         *  that row ([YomitanRegistry.termsRowIds]). The list is one for
+         *  every language, so the count is over the dictionaries this
+         *  language consults. */
+        val builtInTermsSlot: Int,
+        /** The Built-in dictionary row's switch
+         *  ([YomitanRegistry.builtInTermsEnabled]). */
+        val builtInTermsEnabled: Boolean,
         /** Whether any enabled TERMS dict retained structured glossaries
          *  (`term_sc` rows); with the styling toggle, what makes their
          *  own markup the one drawn. */
@@ -208,12 +217,27 @@ object YomitanDataStore {
     data class TermLookup(
         val groups: List<ImportedSenseGroup>,
         val resolvedReading: String?,
-        /** Single-dictionary mode with an imported group winning: the
-         *  built-in pack counts as the lowest-priority source, so its
-         *  senses must be excluded by the caller. False whenever [groups]
-         *  is empty — the pack is then the dictionary that "has results". */
-        val suppressesPackSenses: Boolean = false,
-    )
+        /** The user's two TERMS switches as they stood for this lookup:
+         *  one-dictionary mode, and the Built-in dictionary row's own
+         *  switch. [groups] is every dictionary that has the word; which of
+         *  them, and whether the built-in dictionary, are shown is
+         *  [TermMerge.shown]'s, applied by the caller that knows whether
+         *  the built-in dictionary has the word. The defaults are the
+         *  settings' own, for a lookup that found no group to decide over. */
+        val singleDictionary: Boolean = false,
+        val builtInEnabled: Boolean = true,
+    ) {
+        /** Which of this lookup's dictionaries the word shows, given
+         *  whether the built-in dictionary has the word
+         *  ([TermMerge.shown], the rule). */
+        fun shown(builtInHasWord: Boolean): ShownTerms =
+            TermMerge.shown(groups, singleDictionary, builtInEnabled, builtInHasWord)
+    }
+
+    /** What [TermLookup.shown] decided for one word: the imported [groups]
+     *  to show, in order, and whether the built-in dictionary's definitions
+     *  are left out ([builtInWithheld]). */
+    data class ShownTerms(val groups: List<ImportedSenseGroup>, val builtInWithheld: Boolean)
 
     private class KanjiDictMeta(
         val id: String,
@@ -359,30 +383,35 @@ object YomitanDataStore {
      * Batched kanji-content lookup. Per character, the first KANJI-section
      * dictionary with an entry wins the WHOLE entry (no per-field mixing
      * across imports — the engine's merge against the built-in KANJIDIC2
-     * floor handles per-field fallback). Returns empty immediately when no
-     * kanji dictionary is installed.
+     * floor handles per-field fallback): every row that dictionary holds
+     * for the character, in the order its bank lists them. A kanji
+     * dictionary holds one row a character; a Chinese one may hold one for
+     * each reading (CC-CEDICT Hanzi: 沙 is Shā, shā and shà). Returns
+     * empty immediately when no kanji dictionary is installed.
      */
     suspend fun kanjiFor(
         ctx: Context,
         sourceLanguage: String,
         chars: Collection<Char>,
-    ): Map<Char, ImportedKanji> = withContext(Dispatchers.IO) {
+    ): Map<Char, List<ImportedKanji>> = withContext(Dispatchers.IO) {
         if (chars.isEmpty()) return@withContext emptyMap()
         val (database, caps) = ready(ctx, sourceLanguage)
         if (caps.kanjiDicts.isEmpty()) return@withContext emptyMap()
 
-        // rows[character] = dictId -> (onyomi, kunyomi, encodedMeanings)
-        val rows = HashMap<String, HashMap<String, Triple<String, String, String>>>()
+        // rows[character] = dictId -> its (onyomi, kunyomi, encodedMeanings)
+        // rows, in the order they were ingested.
+        val rows = HashMap<String, HashMap<String, MutableList<Triple<String, String, String>>>>()
         chars.map { it.toString() }.distinct().chunked(500).forEach { chunk ->
             val placeholders = chunk.joinToString(",") { "?" }
             database.rawQuery(
                 "SELECT character, dict_id, onyomi, kunyomi, meanings FROM kanji " +
-                    "WHERE character IN ($placeholders)",
+                    "WHERE character IN ($placeholders) ORDER BY rowid",
                 chunk.toTypedArray(),
             ).use { c ->
                 while (c.moveToNext()) {
                     rows.getOrPut(c.getString(0)) { HashMap() }
-                        .putIfAbsent(c.getString(1), Triple(c.getString(2), c.getString(3), c.getString(4)))
+                        .getOrPut(c.getString(1)) { mutableListOf() }
+                        .add(Triple(c.getString(2), c.getString(3), c.getString(4)))
                 }
             }
         }
@@ -392,20 +421,21 @@ object YomitanDataStore {
             for (char in chars) {
                 val byDict = rows[char.toString()] ?: continue
                 val winner = caps.kanjiDicts.firstOrNull { byDict.containsKey(it.id) } ?: continue
-                val (onyomi, kunyomi, meanings) = byDict.getValue(winner.id)
-                val on = KanjiData.splitReadings(onyomi)
-                val kun = KanjiData.splitReadings(kunyomi)
                 put(
                     char,
-                    ImportedKanji(
-                        meanings = KanjiData.decodeMeanings(meanings),
-                        onReadings = if (winner.splitsReadings) on else emptyList(),
-                        kunReadings = if (winner.splitsReadings) kun else emptyList(),
-                        meaningsLang = winner.targetLanguage ?: "en",
-                        // Non-splitting dicts get their list back as-is —
-                        // labelling it KUN would be a lie.
-                        combinedReadings = if (winner.splitsReadings) emptyList() else on + kun,
-                    ),
+                    byDict.getValue(winner.id).map { (onyomi, kunyomi, meanings) ->
+                        val on = KanjiData.splitReadings(onyomi)
+                        val kun = KanjiData.splitReadings(kunyomi)
+                        ImportedKanji(
+                            meanings = KanjiData.decodeMeanings(meanings),
+                            onReadings = if (winner.splitsReadings) on else emptyList(),
+                            kunReadings = if (winner.splitsReadings) kun else emptyList(),
+                            meaningsLang = winner.targetLanguage ?: "en",
+                            // Non-splitting dicts get their list back as-is —
+                            // labelling it KUN would be a lie.
+                            combinedReadings = if (winner.splitsReadings) emptyList() else on + kun,
+                        )
+                    },
                 )
             }
         }
@@ -531,6 +561,8 @@ object YomitanDataStore {
             normalizedReadings = readings?.mapTo(mutableSetOf(), Deinflector::katakanaToHiragana),
             normalizedTerm = Deinflector.katakanaToHiragana(term),
             singleDictionary = caps.termsSingleDictionary,
+            builtInSlot = caps.builtInTermsSlot,
+            builtInEnabled = caps.builtInTermsEnabled,
             dictColors = caps.dictColors,
             resolveToFirstReading = resolveToFirstReading,
             readingKey = readingKeyFor(sourceLanguage),
@@ -828,6 +860,11 @@ object YomitanDataStore {
                     termDictTitles = ordered(YomitanCategory.TERMS)
                         .associate { it.id to it.title },
                     termsSingleDictionary = registry.termsSingleDictionary,
+                    builtInTermsSlot = builtInTermsSlot(
+                        registry.termsRowIds(),
+                        ordered(YomitanCategory.TERMS).map { it.id },
+                    ),
+                    builtInTermsEnabled = registry.builtInTermsEnabled,
                     hasStructuredTerms = ordered(YomitanCategory.TERMS)
                         .map { it.id }
                         .let { ids -> ids.isNotEmpty() && hasStructuredRows(database, ids) },
@@ -840,6 +877,15 @@ object YomitanDataStore {
             }
             database to caps
         }
+    }
+
+    /** How many of [languageTermIds] (one language's term dictionaries)
+     *  the TERMS list puts above the Built-in dictionary's row, given the
+     *  list's [rowIds] ([YomitanRegistry.termsRowIds], every language's
+     *  dictionaries and the row). */
+    internal fun builtInTermsSlot(rowIds: List<String>, languageTermIds: List<String>): Int {
+        val ofLanguage = languageTermIds.toSet()
+        return rowIds.takeWhile { it != YomitanRegistry.BUILT_IN_TERMS_ID }.count { it in ofLanguage }
     }
 
     private fun hasStructuredRows(database: SQLiteDatabase, dictIds: List<String>): Boolean {

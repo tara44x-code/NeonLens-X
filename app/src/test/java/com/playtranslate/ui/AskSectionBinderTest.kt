@@ -1,6 +1,8 @@
 package com.playtranslate.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
@@ -16,22 +18,30 @@ import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.graphics.drawable.GradientDrawable
+import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.allViews
 import androidx.test.core.app.ApplicationProvider
 import com.playtranslate.Prefs
 import com.playtranslate.R
+import com.playtranslate.ask.AskPresetEdit
 import com.playtranslate.ask.AskPresets
 import com.playtranslate.ask.AskQuestion
 import com.playtranslate.ask.AskSentence
 import com.playtranslate.ask.AskSession
 import com.playtranslate.ask.AskState
+import com.playtranslate.overlayThemedContext
 import com.playtranslate.themeColor
 import com.playtranslate.translation.BackendFailure
 import com.playtranslate.translation.BackendFailureKind
 import com.playtranslate.translation.CompletionFailedException
+import com.playtranslate.translation.FakeCompleterBackend
+import com.playtranslate.translation.FakeOnlineBackend
 import com.playtranslate.translation.OpenAiRateLimitException
 import com.playtranslate.translation.SentenceAnswer
 import com.playtranslate.translation.TranslationBackend
@@ -55,6 +65,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowToast
 
 /**
  * Pins [AskSectionBinder] on the real results page (fragment_translation_result.xml,
@@ -65,7 +76,10 @@ import org.robolectric.android.controller.ActivityController
  * The visibility table, row by row: the card, which of its groups shows, the
  * eye's icon and the label's colour, and what a tap on the eye does to the pref
  * (whether it is WRITTEN at all, read from a recording preferences store, not
- * just its value) and to the session. A question asked from the collapsed header
+ * just its value) and to the session: the eye over a question shelves it and
+ * never ends it, so the same eye brings the answer back, an answer that
+ * arrives while shelved stays out of sight, and a pill asked over a shelved
+ * question takes its place. A question asked from the collapsed header
  * shows its answer without writing the pref, and X collapses the section again.
  * The header's pills: offered only while collapsed with nothing asked, in
  * [AskPresets.ordered]'s order, never with ⋯, and dropped (the label whole and
@@ -90,6 +104,20 @@ import org.robolectric.android.controller.ActivityController
  * asked. The host hears of every render, every eye tap and the field's focus.
  * The controller's targets in each state, and the chips' order after a preset
  * was asked.
+ *
+ * Who gave an answer is a row with a gear, shown under an answer and under
+ * nothing else, the cut line a line of its own over it. Its tap is an
+ * interaction that hands the host the picker of who answers, listing the
+ * services set up to answer with the accent on the one credited; a pick asks
+ * the same question of that service alone, through the session's seam for a
+ * chosen one, and from there the card is a question's: "Asking <service>…",
+ * its answer credited to it, or its failure with a Try again that asks it
+ * again. A pick made over an answer since put away asks nothing. The row is
+ * no controller target.
+ *
+ * A long press on an answer copies the answer alone, with the "Copied"
+ * toast, as one on the Translation's text does; on "Asking…", the
+ * out-of-scope line and a failure it is not taken and copies nothing.
  */
 @RunWith(RobolectricTestRunner::class)
 class AskSectionBinderTest {
@@ -110,8 +138,18 @@ class AskSectionBinderTest {
 
         override fun onInteraction() { interactions++ }
         override fun onLlmNeeded() { llmNeeded++ }
+        /** Every alert the binder handed over, as what fills its builder. */
+        val alerts = mutableListOf<(OverlayAlert.Builder) -> Unit>()
+        var servicesOpened = 0
+
         override fun onFieldFocusChanged(focused: Boolean) { focusChanges += focused }
         override fun onHeightChanged() { heightChanges++ }
+        override fun showAlert(configure: (OverlayAlert.Builder) -> Unit) { alerts += configure }
+        override fun openTranslationServices() { servicesOpened++ }
+
+        /** Every request for the saved-question editor, as made. */
+        val editorRequests = mutableListOf<AskPresetEdit>()
+        override fun openPresetEditor(request: AskPresetEdit) { editorRequests += request }
     }
 
     /** The app's preferences, with every write made through them recorded by
@@ -158,9 +196,21 @@ class AskSectionBinderTest {
 
     /** One question put to the fake LLM: the prompt it got, the session's
      *  naming of who is asked (through which a test has the pass fall
-     *  through to another service), and the gate the test answers or fails
-     *  it through. It stays in flight until then. */
-    private class Call(val user: String, val attempt: (TranslationBackend) -> Unit) {
+     *  through to another service), whether its pass was to ask past the
+     *  cooldowns (a retry's), and the gate the test answers or fails it
+     *  through. It stays in flight until then. */
+    private class Call(
+        val user: String,
+        val attempt: (TranslationBackend) -> Unit,
+        val pastCooldowns: Boolean,
+    ) {
+        val reply = CompletableDeferred<TranslationBackendRegistry.Completion>()
+    }
+
+    /** One question put to the one service the user picked: the prompt it
+     *  got, that service, and the gate the test answers or fails it
+     *  through. */
+    private class Pick(val user: String, val backend: TranslationBackend) {
         val reply = CompletableDeferred<TranslationBackendRegistry.Completion>()
     }
 
@@ -187,6 +237,9 @@ class AskSectionBinderTest {
     /** Every question the fake LLM was asked, in order. */
     private val calls = mutableListOf<Call>()
 
+    /** Every question put to a service the user picked, in order. */
+    private val picks = mutableListOf<Pick>()
+
     /** Every state the host's collection handed the binder, in order. */
     private val rendered = mutableListOf<AskState>()
 
@@ -206,21 +259,27 @@ class AskSectionBinderTest {
         activity.setContentView(root)
         // As the registry's pass does, the fake names its first pick
         // (Gemini) before it first waits.
-        session = AskSession(scope) { asked, onAttempt ->
-            val call = Call(asked.user, onAttempt)
-            calls += call
-            onAttempt(gemini)
-            call.reply.await()
-        }
+        session = AskSession(
+            scope,
+            complete = { asked, pastCooldowns, onAttempt ->
+                val call = Call(asked.user, onAttempt, pastCooldowns)
+                calls += call
+                onAttempt(gemini)
+                call.reply.await()
+            },
+            completeWith = { asked, backend -> Pick(asked.user, backend).also { picks += it }.reply.await() },
+        )
         session.bind(AskSentence("猫が魚を食べた。", "ja", "en"))
     }
 
     @After
     fun tearDown() {
+        AskPresets.resetForTest()
         scope.cancel()
         controller.pause().stop().destroy()
         idle()
         clearPrefs()
+        TranslationBackendRegistry.close()
     }
 
     /** Build the binder the way a host does, with the session's state
@@ -297,13 +356,21 @@ class AskSectionBinderTest {
     private val title: TextView get() = view(R.id.tvAskTitle)
     private val body: TextView get() = view(R.id.tvAskBody)
     private val footer: TextView get() = view(R.id.tvAskFooter)
+    private val creditRow: View get() = view(R.id.askCreditRow)
+    private val gear: ImageView get() = view(R.id.btnAskService)
+    private val cutLine: TextView get() = view(R.id.tvAskCut)
     private val warning: View get() = view(R.id.tvAskWarning)
 
     /** The card's chips, in order. */
+    /** The saved questions' chips, in order: the row without its "+". */
     private fun chips(): List<TextView> {
         val row = view<ViewGroup>(R.id.askPresetChips)
         return (0 until row.childCount).map { row.getChildAt(it) as TextView }
+            .filter { it.id != R.id.btnAskAddPreset }
     }
+
+    /** The "+" after the saved questions' chips. */
+    private val addChip: TextView get() = view(R.id.btnAskAddPreset)
 
     /** The header's question pills (its worded actions), in order, shown or not. */
     private fun pills(): List<TextView> =
@@ -371,12 +438,13 @@ class AskSectionBinderTest {
     }
 
     @Test
-    fun `row 2, shown with a question on screen, is the answer under an open eye, whose tap writes the pref and closes the session`() {
+    fun `row 2, shown with a question on screen, is the answer under an open eye, whose tap writes the pref and shelves the question`() {
         start()
         tap(chips().first())
         answer("Ga marks the cat as the one who ate.")
         assertFalse("precondition: the pref shows the section", prefs.hideAskSection)
-        assertTrue(session.state.value is AskState.Answered)
+        val answered = session.state.value
+        assertTrue(answered is AskState.Answered)
         assertEquals(View.VISIBLE, card.visibility)
         assertFalse(shown(idleGroup))
         assertTrue(shown(answerGroup))
@@ -387,10 +455,13 @@ class AskSectionBinderTest {
         tap(eye)
         assertTrue(prefs.hideAskSection)
         assertEquals("the tap wrote the pref, once", 1, store.writes.size)
-        assertEquals("the answer is gone", AskState.Idle, session.state.value)
+        assertEquals("the answer stands", answered, session.state.value)
+        assertTrue("shelved", session.shelved)
+        assertTrue(binder.isHidden)
         assertEquals(View.GONE, card.visibility)
         assertEquals(R.drawable.ic_visibility_off, eyeIcon())
         assertEquals(color(R.attr.ptTextHint), label.currentTextColor)
+        assertTrue("nobody was asked again", calls.size == 1)
     }
 
     @Test
@@ -416,13 +487,15 @@ class AskSectionBinderTest {
     }
 
     @Test
-    fun `row 4, collapsed with a question on screen, is the answer under an open eye, whose tap closes the session and writes nothing`() {
+    fun `row 4, collapsed with a question on screen, is the answer under an open eye, whose tap shelves the question and writes nothing`() {
         prefs.hideAskSection = true
         start()
         tap(pills().first())
         answer("Ga marks the cat as the one who ate.")
         assertTrue("precondition: the pref collapses the section", prefs.hideAskSection)
-        assertTrue(session.state.value is AskState.Answered)
+        val answered = session.state.value
+        assertTrue(answered is AskState.Answered)
+        assertFalse("precondition: on show", session.shelved)
         assertEquals(View.VISIBLE, card.visibility)
         assertFalse(shown(idleGroup))
         assertTrue(shown(answerGroup))
@@ -434,10 +507,122 @@ class AskSectionBinderTest {
         tap(eye)
         assertTrue("the pref stays hidden", prefs.hideAskSection)
         assertEquals("and the tap wrote no pref at all", emptyList<String>(), store.writes)
-        assertEquals("the answer is gone", AskState.Idle, session.state.value)
+        assertEquals("the answer stands", answered, session.state.value)
+        assertTrue("shelved", session.shelved)
+        assertTrue(binder.isHidden)
         assertEquals(View.GONE, card.visibility)
         assertEquals(R.drawable.ic_visibility_off, eyeIcon())
         assertEquals(color(R.attr.ptTextHint), label.currentTextColor)
+    }
+
+    @Test
+    fun `row 5, collapsed over a shelved question, is the header alone under a crossed eye, whose tap writes the pref shown and brings the answer back`() {
+        start()
+        tap(chips().first())
+        answer("Ga marks the cat as the one who ate.")
+        val answered = session.state.value
+        tap(eye)
+        assertTrue("precondition: the pref collapses the section", prefs.hideAskSection)
+        assertTrue("precondition: shelved", session.shelved)
+        assertEquals(View.GONE, card.visibility)
+        assertEquals(R.drawable.ic_visibility_off, eyeIcon())
+        assertEquals(color(R.attr.ptTextHint), label.currentTextColor)
+        assertTrue("the pills are offered over it", shown(pills().first()))
+        assertFalse("and no Text size, with no text on screen to size", shown(textSizeButton))
+
+        store.writes.clear()
+        tap(eye)
+        assertFalse(prefs.hideAskSection)
+        assertEquals("the tap wrote the pref, once", 1, store.writes.size)
+        assertEquals("the same answer", answered, session.state.value)
+        assertFalse("on show again", session.shelved)
+        assertEquals(View.VISIBLE, card.visibility)
+        assertFalse(shown(idleGroup))
+        assertTrue(shown(answerGroup))
+        assertEquals("Ga marks the cat as the one who ate.", body.text.toString())
+        assertEquals(R.drawable.ic_visibility, eyeIcon())
+        assertEquals(color(R.attr.ptTextMuted), label.currentTextColor)
+        assertTrue("the Text size is back with the text", shown(textSizeButton))
+        assertTrue("nobody was asked again", calls.size == 1)
+    }
+
+    // ── A shelved question ──────────────────────────────────────────────
+
+    @Test
+    fun `a question hidden while in flight goes on, and its answer arrives out of sight, there when the section is shown`() {
+        start()
+        tap(chips().first())
+        assertTrue("precondition: in flight", session.state.value is AskState.Asking)
+
+        tap(eye)
+        assertTrue("the request goes on", session.state.value is AskState.Asking)
+        assertEquals(View.GONE, card.visibility)
+
+        answer("Ga marks the cat as the one who ate.")
+        assertTrue(session.state.value is AskState.Answered)
+        assertTrue("the user's hide stands", prefs.hideAskSection)
+        assertTrue(session.shelved)
+        assertEquals("the answer did not bring the card back", View.GONE, card.visibility)
+        assertEquals(R.drawable.ic_visibility_off, eyeIcon())
+        assertFalse(shown(textSizeButton))
+
+        tap(eye)
+        assertEquals(View.VISIBLE, card.visibility)
+        assertTrue(shown(answerGroup))
+        assertEquals("Ga marks the cat as the one who ate.", body.text.toString())
+    }
+
+    @Test
+    fun `a failure that arrives out of sight stays there, with Try again when the section is shown`() {
+        start()
+        tap(chips().first())
+        tap(eye)
+
+        fail(CompletionFailedException(null, null))
+        assertTrue(session.state.value is AskState.Failed)
+        assertEquals(View.GONE, card.visibility)
+
+        tap(eye)
+        assertEquals(View.VISIBLE, card.visibility)
+        assertTrue(shown(retry))
+    }
+
+    @Test
+    fun `a pill asked over a shelved question takes its place, on show, without writing the pref`() {
+        start()
+        tap(chips().first())
+        answer("Ga marks the cat as the one who ate.")
+        tap(eye)
+        assertTrue("precondition: shelved", session.shelved)
+
+        store.writes.clear()
+        tap(pills().first(::shown))
+        assertTrue("a new question", session.state.value is AskState.Asking)
+        assertEquals("asked of the LLM", 2, calls.size)
+        assertFalse("on show", session.shelved)
+        assertTrue("the pref still hides the section", prefs.hideAskSection)
+        assertFalse("and was not written", "hide_ask_section" in store.writes)
+        assertEquals(View.VISIBLE, card.visibility)
+        assertTrue(shown(answerGroup))
+
+        answer("A second answer.")
+        assertEquals("A second answer.", body.text.toString())
+        tap(close)
+        assertEquals("X collapses the section again", View.GONE, card.visibility)
+        assertEquals(AskState.Idle, session.state.value)
+    }
+
+    @Test
+    fun `a binder built over a session with a shelved answer starts collapsed, and the eye shows the answer`() {
+        prefs.hideAskSection = true
+        session.restore(session.sentence!!, AskState.Answered(AskQuestion.Custom("Why ga?"), "Because.", "Gemini"), shelved = true)
+        start()
+        assertEquals(View.GONE, card.visibility)
+        assertEquals(R.drawable.ic_visibility_off, eyeIcon())
+
+        tap(eye)
+        assertEquals(View.VISIBLE, card.visibility)
+        assertEquals("Because.", body.text.toString())
     }
 
     // ── A question from the collapsed header ────────────────────────────
@@ -543,6 +728,28 @@ class AskSectionBinderTest {
         settle()
         assertTrue(shown(pill))
         assertEquals(View.GONE, more.visibility)
+    }
+
+    @Test
+    fun `a question asked from a chip is the one on the pill when the section is hidden over its answer`() {
+        AskPresets.save(activity, prefs, null, "Nuance", "What is implied?")
+        start()
+        assertEquals(
+            "precondition: the built-in question leads",
+            activity.getString(R.string.ask_preset_grammar_breakdown), chips().first().text.toString(),
+        )
+
+        // The second question, asked from its chip, then the eye over its
+        // answer: the order changed with no questions on show to redraw.
+        tap(chips().single { it.text.toString() == "Nuance" })
+        answer("It implies reluctance.")
+        tap(eye)
+
+        val pill = pills().single(::shown)
+        assertEquals("the most recently asked", "Nuance", pill.text.toString())
+        // And it asks what it names.
+        tap(pill)
+        assertTrue("asked: ${calls.last().user}", calls.last().user.contains("What is implied?"))
     }
 
     // ── No LLM: the host's alert, and nothing else ──────────────────────
@@ -658,7 +865,7 @@ class AskSectionBinderTest {
         assertEquals(color(R.attr.ptTextHint), title.currentTextColor)
         assertEquals(activity.getString(R.string.ask_status_asking, "Gemini"), body.text.toString())
         assertEquals(color(R.attr.ptText), body.currentTextColor)
-        assertFalse(shown(footer))
+        assertFalse(shown(creditRow))
         assertFalse(shown(retry))
         assertEquals("X is tinted in code", color(R.attr.ptTextMuted), close.imageTintList?.defaultColor)
 
@@ -670,7 +877,7 @@ class AskSectionBinderTest {
         assertEquals(preset.title, title.text.toString())
         assertEquals("Ga marks the cat as the one who ate.", body.text.toString())
         assertEquals(color(R.attr.ptText), body.currentTextColor)
-        assertTrue(shown(footer))
+        assertTrue(shown(creditRow))
         assertEquals(activity.getString(R.string.ask_answered_by, "Gemini"), footer.text.toString())
         assertFalse(shown(retry))
     }
@@ -845,16 +1052,23 @@ class AskSectionBinderTest {
         start()
         tap(chips().first())
         answer("Ga marks the cat as the one who ate.", by = gemini)
-        assertTrue(shown(footer))
+        assertTrue(shown(creditRow))
         // The same page's note, as section_target.xml draws it; italic is
         // TranslationSectionBinder's, set when it says who translated.
         val note = view<TextView>(R.id.tvTranslationNote)
         assertEquals("size", note.textSize, footer.textSize)
         assertEquals("colour", note.currentTextColor, footer.currentTextColor)
+        // Each note's gap is its row's top padding (the row is the tap
+        // target of its picker), and each has its gear beside it.
+        assertEquals("gap above", view<View>(R.id.translationNoteRow).paddingTop, creditRow.paddingTop)
+        assertEquals(0, (footer.layoutParams as ViewGroup.MarginLayoutParams).topMargin)
+        val noteGear = view<ImageView>(R.id.btnTranslationService)
+        assertEquals("the gear's size", noteGear.layoutParams.width, gear.layoutParams.width)
+        assertEquals(noteGear.layoutParams.height, gear.layoutParams.height)
         assertEquals(
-            "gap above",
-            (note.layoutParams as ViewGroup.MarginLayoutParams).topMargin,
-            (footer.layoutParams as ViewGroup.MarginLayoutParams).topMargin,
+            "the gear's gap",
+            (noteGear.layoutParams as ViewGroup.MarginLayoutParams).marginStart,
+            (gear.layoutParams as ViewGroup.MarginLayoutParams).marginStart,
         )
         assertTrue("italic", italic(footer))
     }
@@ -954,7 +1168,250 @@ class AskSectionBinderTest {
         assertEquals(sp(18), body.textSize)
     }
 
+    // ── The credit and its gear ─────────────────────────────────────────
+
+    private val geminiService = FakeCompleterBackend(id = "gemini", priority = 10, displayName = "Gemini")
+    private val claudeService = FakeCompleterBackend(
+        id = "claude", priority = 20, displayName = "Claude", canComplete = false, setUp = true,
+    )
+    private val qwenService = FakeCompleterBackend(
+        id = "qwen", priority = 30, displayName = "Qwen 3.5", requiresInternet = false,
+    )
+
+    /** The user's services: Gemini on, Claude set up and switched off, Qwen
+     *  on the device, and a service that only translates. */
+    private fun registerServices() = TranslationBackendRegistry.init(
+        listOf(FakeOnlineBackend(id = "deepl", priority = 5, displayName = "DeepL"), geminiService, claudeService, qwenService),
+    )
+
+    /** An answer by Gemini on show, and its question. */
+    private fun answeredByGemini(): AskQuestion {
+        registerServices()
+        start()
+        tap(chips().first())
+        val asked = (session.state.value as AskState.Asking).question
+        answer("Ga marks the cat as the one who ate.", by = gemini)
+        return asked
+    }
+
+    /** The alert the binder last handed its host, shown in a host view as a
+     *  surface shows it: every text on it, in order. */
+    private fun shownAlert(): List<TextView> {
+        val parent = FrameLayout(activity)
+        OverlayAlert.Builder(activity).also(host.alerts.last()).showInParent(parent)
+        return parent.allViews.filterIsInstance<TextView>().toList()
+    }
+
+    private fun List<TextView>.button(label: String): Button =
+        filterIsInstance<Button>().single { it.text.toString() == label }
+
+    private fun Button.isAccent(): Boolean =
+        (background as GradientDrawable).color?.defaultColor ==
+            overlayThemedContext(activity).themeColor(R.attr.ptAccent)
+
+    @Test
+    fun `who answered is a row with a gear, under an answer and under nothing else`() {
+        assertNotEquals(color(R.attr.ptTextHint), 0)
+        registerServices()
+        start()
+        assertFalse("nothing asked", creditRow.isShown)
+
+        tap(chips().first())
+        assertFalse("a question in flight credits nobody", shown(creditRow))
+
+        answer("Ga marks the cat as the one who ate.", by = gemini)
+        assertTrue(creditRow.isShown)
+        assertTrue("the gear beside the credit", gear.isShown)
+        assertTrue("to the credit's end", gear.left >= footer.right)
+        assertEquals("tinted in code", color(R.attr.ptTextHint), gear.imageTintList?.defaultColor)
+        assertEquals(activity.getString(R.string.cd_choose_ask_service), gear.contentDescription)
+        assertTrue("the row is the tap target", creditRow.isClickable)
+        assertFalse("the gear is part of it, no target of its own", gear.isClickable)
+        assertTrue("down to the card's edge", creditRow.bottom >= (creditRow.parent as View).height - 1)
+        assertFalse("no controller target", creditRow in navViews() || gear in navViews())
+        assertEquals(listOf(textSizeButton, eye, close), navViews())
+
+        tap(close)
+        tap(chips().first())
+        fail(CompletionFailedException(NamedBackend("OpenAI", online = true), IllegalStateException("x")))
+        assertFalse("a failure credits nobody", shown(creditRow))
+
+        tap(retry)
+        calls.last().reply.complete(
+            TranslationBackendRegistry.Completion(SentenceAnswer.OutOfScope, NamedBackend("PlayTranslate Cloud", online = true)),
+        )
+        settle()
+        assertFalse("nor does a question the service does not take", shown(creditRow))
+        assertEquals("the row never asked anyone anything", 0, picks.size)
+        assertEquals(0, host.alerts.size)
+    }
+
+    @Test
+    fun `a tap on the credit is an interaction that hands the host the picker of who answers`() {
+        val asked = answeredByGemini()
+        val answered = session.state.value
+        val interactions = host.interactions
+
+        tap(creditRow)
+
+        assertEquals("an interaction, as every control of the card", interactions + 1, host.interactions)
+        assertEquals("one alert, the host's to show", 1, host.alerts.size)
+        assertSame("the tap asks nothing by itself", answered, session.state.value)
+        assertEquals(1, calls.size)
+        assertEquals(0, picks.size)
+
+        val alert = shownAlert()
+        val texts = alert.map { it.text.toString() }
+        assertEquals(activity.getString(R.string.ask_picker_title), texts[0])
+        assertEquals(activity.getString(R.string.ask_picker_message), texts[1])
+        assertEquals(
+            "who can answer, set up: the switched-off among them, nothing that only translates",
+            listOf(
+                activity.getString(R.string.ask_picker_header_online), "Gemini", "Claude",
+                activity.getString(R.string.ask_picker_header_offline), "Qwen 3.5",
+                activity.getString(R.string.settings_cell_translation_services),
+                activity.getString(R.string.btn_cancel),
+            ),
+            texts.drop(2),
+        )
+        assertTrue("the accent on who answered", alert.button("Gemini").isAccent())
+        assertFalse(alert.button("Claude").isAccent())
+        assertFalse(alert.button("Qwen 3.5").isAccent())
+
+        alert.button(activity.getString(R.string.settings_cell_translation_services)).performClick()
+        assertEquals("the way to the services is the host's", 1, host.servicesOpened)
+        assertEquals(0, picks.size)
+        assertEquals(AskState.Answered(asked, "Ga marks the cat as the one who ate.", "Gemini"), session.state.value)
+    }
+
+    @Test
+    fun `a pick asks the same question of that service alone, and the card follows it as a question's`() {
+        val asked = answeredByGemini()
+        tap(creditRow)
+
+        shownAlert().button("Claude").performClick()
+        settle()
+
+        val pick = picks.single()
+        assertSame("the service picked, switched off as it is", claudeService, pick.backend)
+        assertEquals("the same question", calls.single().user, pick.user)
+        assertEquals("the services in their order are not asked again", 1, calls.size)
+        assertEquals(AskState.Asking(asked, "Claude"), session.state.value)
+        assertEquals(asked.title, title.text.toString())
+        assertEquals(activity.getString(R.string.ask_status_asking, "Claude"), body.text.toString())
+        assertFalse("the answer it replaces is gone, and its credit", shown(creditRow))
+        assertTrue("X puts the question away, as any", close.isShown)
+
+        pick.reply.complete(TranslationBackendRegistry.Completion(SentenceAnswer.Text("Claude's reading."), claudeService))
+        settle()
+
+        assertEquals(AskState.Answered(asked, "Claude's reading.", "Claude"), session.state.value)
+        assertEquals("Claude's reading.", body.text.toString())
+        assertTrue(creditRow.isShown)
+        assertEquals(activity.getString(R.string.ask_answered_by, "Claude"), footer.text.toString())
+
+        // The picker over the new answer marks who gave it.
+        tap(creditRow)
+        val again = shownAlert()
+        assertTrue(again.button("Claude").isAccent())
+        assertFalse(again.button("Gemini").isAccent())
+
+        // And a pick of the one credited asks it again.
+        again.button("Claude").performClick()
+        settle()
+        assertEquals(2, picks.size)
+        assertSame(claudeService, picks[1].backend)
+        assertEquals(AskState.Asking(asked, "Claude"), session.state.value)
+    }
+
+    @Test
+    fun `a failed pick is the card's failure, and Try again asks the service picked`() {
+        val asked = answeredByGemini()
+        tap(creditRow)
+        shownAlert().button("Claude").performClick()
+        settle()
+        val failure = BackendFailure(BackendFailureKind.RATE_LIMITED, 429)
+
+        picks.single().reply.completeExceptionally(
+            CompletionFailedException(claudeService, OpenAiRateLimitException(failure)),
+        )
+        settle()
+
+        assertEquals(AskState.Failed(asked, "Claude", failure, chosen = claudeService), session.state.value)
+        assertEquals(
+            activity.getString(R.string.ask_failed) + "\n" +
+                activity.getString(R.string.translation_error_rate_limited, "Claude"),
+            body.text.toString(),
+        )
+        assertTrue(shown(retry))
+        assertFalse(shown(creditRow))
+        assertEquals("said in the card: no alert but the picker's", 1, host.alerts.size)
+
+        tap(retry)
+
+        assertEquals("the service picked is asked again", 2, picks.size)
+        assertSame(claudeService, picks[1].backend)
+        assertEquals("and not the services in their order", 1, calls.size)
+        assertEquals(activity.getString(R.string.ask_status_asking, "Claude"), body.text.toString())
+    }
+
+    @Test
+    fun `a pick made over an answer since put away asks nothing`() {
+        answeredByGemini()
+        tap(creditRow)
+        val stale = shownAlert()
+
+        tap(close)
+        stale.button("Claude").performClick()
+        settle()
+
+        assertEquals(AskState.Idle, session.state.value)
+        assertEquals(0, picks.size)
+        assertTrue("the questions are back, untouched", shown(idleGroup))
+    }
+
     // ── Failure ─────────────────────────────────────────────────────────
+
+    // ── Copying an answer ───────────────────────────────────────────────
+
+    private val clipboard: ClipboardManager get() = app.getSystemService(ClipboardManager::class.java)
+
+    private fun clip() = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+
+    @Test
+    fun `a long press on an answer copies it, as one on the Translation's text does, with the Copied toast`() {
+        start()
+        tap(chips().first())
+        answer("The cat ate the fish.")
+        assertTrue("precondition: an answer", session.state.value is AskState.Answered)
+
+        assertTrue("the long press is taken", body.performLongClick())
+        assertEquals("the answer alone, no title or credit", "The cat ate the fish.", clip())
+        assertEquals(activity.getString(R.string.toast_copied), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `a long press on Asking, on the out-of-scope line or on a failure copies nothing`() {
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", "kept"))
+        start()
+        tap(chips().first())
+        assertTrue("precondition: asking", session.state.value is AskState.Asking)
+        assertFalse("Asking", body.performLongClick())
+
+        calls.last().reply.complete(TranslationBackendRegistry.Completion(SentenceAnswer.OutOfScope, gemini))
+        settle()
+        assertTrue("precondition: out of scope", session.state.value is AskState.OutOfScope)
+        assertFalse("the out-of-scope line", body.performLongClick())
+
+        tap(close)
+        tap(chips().first())
+        fail(CompletionFailedException(NamedBackend("Qwen 3.5", online = false), IllegalStateException("engine")))
+        assertTrue("precondition: a failure", session.state.value is AskState.Failed)
+        assertFalse("a failure", body.performLongClick())
+
+        assertEquals("the clipboard is as it was", "kept", clip())
+        assertEquals("no toast", 0, ShadowToast.shownToastCount())
+    }
 
     @Test
     fun `a failure with nothing to say shows the generic line alone, and Try again asks the same question`() {
@@ -969,7 +1426,7 @@ class AskSectionBinderTest {
         assertEquals(activity.getString(R.string.ask_failed), body.text.toString())
         assertEquals(color(R.attr.ptTextMuted), body.currentTextColor)
         assertTrue(shown(retry))
-        assertFalse(shown(footer))
+        assertFalse(shown(creditRow))
 
         val interactions = host.interactions
         tap(retry)
@@ -977,6 +1434,7 @@ class AskSectionBinderTest {
         assertEquals(AskState.Asking(asked, "Gemini"), session.state.value)
         assertEquals(2, calls.size)
         assertEquals("the same question, asked again", calls[0].user, calls[1].user)
+        assertEquals("the retry's pass alone asks past the cooldowns", listOf(false, true), calls.map { it.pastCooldowns })
         assertFalse(shown(retry))
         assertEquals(activity.getString(R.string.ask_status_asking, "Gemini"), body.text.toString())
     }
@@ -997,7 +1455,7 @@ class AskSectionBinderTest {
         )
         assertEquals(color(R.attr.ptTextMuted), body.currentTextColor)
         assertTrue(shown(retry))
-        assertFalse(shown(footer))
+        assertFalse(shown(creditRow))
     }
 
     // ── A cut answer ────────────────────────────────────────────────────
@@ -1021,14 +1479,20 @@ class AskSectionBinderTest {
         )
         assertEquals("the text as it came", "Ga marks the cat as the one who", body.text.toString())
         assertEquals(color(R.attr.ptText), body.currentTextColor)
-        assertTrue(shown(footer))
-        assertEquals(activity.getString(R.string.ask_answer_cut) + "\n" + by, footer.text.toString())
+        assertTrue(shown(creditRow))
+        assertTrue("the cut line is a line of its own", shown(cutLine))
+        assertEquals(activity.getString(R.string.ask_answer_cut), cutLine.text.toString())
+        assertEquals("the credit, and so its gear, stands apart from it", by, footer.text.toString())
+        assertTrue("over the credit", cutLine.bottom <= creditRow.top)
+        assertEquals("styled as the credit", footer.textSize, cutLine.textSize)
+        assertEquals(footer.currentTextColor, cutLine.currentTextColor)
         assertFalse("an answer, so nothing to try again", shown(retry))
 
-        // The same footer view serves the next answer: no note left behind.
+        // The next whole answer: no cut line left behind.
         tap(close)
         tap(chips().first())
         answer("Ga marks the cat as the one who ate.", by = cloud)
+        assertFalse(shown(cutLine))
         assertEquals(by, footer.text.toString())
     }
 
@@ -1054,7 +1518,7 @@ class AskSectionBinderTest {
         assertTrue("the line names who declined: ${body.text}", body.text.contains("PlayTranslate Cloud"))
         assertEquals(color(R.attr.ptTextMuted), body.currentTextColor)
         assertFalse("nothing to try again", shown(retry))
-        assertFalse("not an answer, so no Answered by", shown(footer))
+        assertFalse("not an answer, so no Answered by", shown(creditRow))
         assertEquals("the Text size, the eye and X, and no Try again", listOf(textSizeButton, eye, close), navViews())
         assertEquals("nobody was asked again", 1, calls.size)
 
@@ -1160,12 +1624,12 @@ class AskSectionBinderTest {
         assertTrue("precondition: a pill shows", pills().any(::shown))
         assertEquals(pills().filter(::shown) + eye, navViews())
 
-        // Expanded with nothing asked: the eye, the chips, the field, and
-        // send once there is something to send.
+        // Expanded with nothing asked: the eye, the chips and their "+", the
+        // field, and send once there is something to send.
         tap(eye)
-        assertEquals(listOf<View>(eye) + chips() + field, navViews())
+        assertEquals(listOf<View>(eye) + chips() + addChip + field, navViews())
         field.setText("Why ga?")
-        assertEquals(listOf<View>(eye) + chips() + field + send, navViews())
+        assertEquals(listOf<View>(eye) + chips() + addChip + field + send, navViews())
         field.setText("")
 
         // A question in flight: the Text size, the eye and X.

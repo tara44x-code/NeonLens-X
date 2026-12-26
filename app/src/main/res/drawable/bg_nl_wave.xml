@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NeonLens X design: the purple wave glowing up from the bottom of the
+     Settings home. Decorative only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="400dp"
+    android:height="120dp"
+    android:viewportWidth="400"
+    android:viewportHeight="120">
+    <path android:pathData="M0,120 L0,90 C80,40 140,30 200,30 C270,30 330,50 400,95 L400,120 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="200" android:startY="30"
+                android:endX="200" android:endY="120"
+                android:startColor="#AA6A2CF0"
+                android:endColor="#003A1C9C" />
+        </aapt:attr>
+    </path>
+</vector>

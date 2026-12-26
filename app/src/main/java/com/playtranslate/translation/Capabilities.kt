@@ -147,6 +147,30 @@ interface BatchTranslator {
 }
 
 /**
+ * Backends that can translate one text IN VIEW OF the screen text it was
+ * cut from ([SentenceScreenText]): the online LLMs, whose prompt has a
+ * place for it (`{context}`,
+ * [com.playtranslate.translation.llm.LlmPromptTemplates.onlineContext]),
+ * and DeepL, whose request has a field for it ([DeepLBackend]).
+ * The registry's single-text pass smart-casts to this when the call has a
+ * screen text and makes the plain [TranslationBackend.translate] call
+ * otherwise, so a backend without it translates the sentence alone, as
+ * every backend did before.
+ *
+ * Not for the on-device LLMs: the text would land in the user turn, which
+ * they prefill on every call
+ * ([com.playtranslate.translation.llm.LlmPromptTemplates.TOKEN_CONTEXT]).
+ *
+ * **Contract.** As [TranslationBackend.translate]: the translation of
+ * [text] ALONE comes back ([screenText] holds [text] and is never
+ * translated itself), any failure throws, and a [CancellationException]
+ * is re-thrown unwrapped.
+ */
+interface ScreenTextTranslator {
+    suspend fun translate(text: String, source: String, target: String, screenText: String): String
+}
+
+/**
  * Thrown by [BatchTranslator] implementations when the remote response
  * could not be parsed in the expected shape, when the returned list
  * length does not match the request, or when a structural input
@@ -198,9 +222,10 @@ class StructuralFailureException(
  * Backends that can answer a free-form prompt: a system message and a user
  * message in, the model's reply out, untouched. What the Ask section runs
  * on, beside the services that take a question's parts instead
- * ([SentenceAnswerer]). It is a capability of chat LLMs alone: a
- * machine-translation service does not implement it, and neither does a
- * model fine-tuned for translation only.
+ * ([SentenceAnswerer]). It is a capability of LLMs: a machine-translation
+ * service does not implement it. An LLM fine-tuned for translation has it
+ * too, having been seen to answer a prompt (Hunyuan-MT on the device,
+ * Bilibili's Index-Translate online).
  *
  * A [complete] call differs from a translation in what its failure may do
  * to the service's standing with the translation waterfall. What the
@@ -221,6 +246,17 @@ interface PromptCompleter {
      *  answer (a service in a cooldown still says true): it is what "the
      *  user has an LLM" means. */
     fun canComplete(): Boolean
+
+    /** Whether the model could be put a prompt if asked now, whatever its
+     *  switch says: [canComplete] without the switch, as
+     *  [TranslationBackend.isSetUpFor] is [TranslationBackend.isUsable]
+     *  without it, so a completer with a switch states this and derives
+     *  [canComplete] from it; the default is for one with no switch of its
+     *  own. The gate of a question the user asked this one service
+     *  ([TranslationBackendRegistry.completeWith]) and of the list they
+     *  pick it from ([TranslationBackendRegistry.setUpToAnswer]). A
+     *  cooldown has no say here either. */
+    fun isSetUpToComplete(): Boolean = canComplete()
 
     /** The model's reply to [user] under [system]. Throws as a translation
      *  call does ([ClassifiedFailure] where the failure is understood). */
@@ -279,7 +315,7 @@ sealed interface SentenceAnswer {
 /**
  * Backends that answer a question about a sentence from its parts
  * ([SentenceQuestion]'s pair, sentence and question) and write the prompt
- * themselves: the Ask section's other kind of answerer, beside the chat LLMs
+ * themselves: the Ask section's other kind of answerer, beside the LLMs
  * that are put a prompt ([PromptCompleter]). PlayTranslate Cloud is one
  * (`POST /v1/ask`). Unlike a prompt completer it answers within a scope of
  * its own and can say a question is outside it ([SentenceAnswer.OutOfScope]).
@@ -296,11 +332,18 @@ interface SentenceAnswerer {
      *  [PromptCompleter.canComplete] says of a completer. */
     fun canAnswer(): Boolean
 
+    /** Whether the service could be put a question if asked now, whatever
+     *  its switch says, as [PromptCompleter.isSetUpToComplete] says of a
+     *  completer. The default is [canAnswer]: a service that takes no call
+     *  while it is switched off is set up only while it is on. */
+    fun isSetUpToAnswer(): Boolean = canAnswer()
+
     /** The epoch-ms time until which this service takes no question, for a
      *  reason that is its answers' alone (a cap on how many it gives), or
      *  null when there is none. Apart from [Cooldownable.unavailableUntil],
      *  which says when the service as a whole is down, its translations
-     *  included: this one keeps a question from being put and nothing else. */
+     *  included: this one keeps a question from being put, a retry's apart
+     *  ([TranslationBackendRegistry.complete]), and nothing else. */
     fun answersUnavailableUntil(): Long?
 
     /** The service's answer to [question]. Throws as a translation call
@@ -314,11 +357,28 @@ interface SentenceAnswerer {
  * is the failure worth telling the user about (their first-choice service);
  * both are null when nothing was tried (every one in a cooldown, or none
  * set up).
+ *
+ * Thrown by [TranslationBackendRegistry.completeWith] too, when the one
+ * service the user picked did not answer: [backend] is that service (null
+ * when it is no longer registered) and [cause] what it threw, null when
+ * nothing was sent (the service gone, or no longer set up to answer).
  */
 class CompletionFailedException(
     val backend: TranslationBackend?,
     cause: Throwable?,
 ) : Exception("No backend answered the prompt", cause)
+
+/**
+ * Thrown by [TranslationBackendRegistry.translateWith] when the one service
+ * the user picked did not translate every text. [backend] is that service
+ * (null when it is no longer registered) and [cause] what it threw, the
+ * failure to tell the user about; null when nothing was sent (the service
+ * gone, or not set up for the pair).
+ */
+class ChosenServiceFailedException(
+    val backend: TranslationBackend?,
+    cause: Throwable?,
+) : Exception("The chosen service did not translate", cause)
 
 /**
  * Backends that can return the list of models the configured API key

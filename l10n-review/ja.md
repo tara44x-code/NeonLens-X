@@ -1037,3 +1037,394 @@ Fresh read of all 39 by surface, against the file:
 #### Verdict (round 2)
 
 **PASS.** 0 ❌, 0 ⚠️, 0 💬. All five round-1 changes landed byte-exact, match the Disposition, and broke nothing around them; measured with Android's own fonts, the crop pill now fits in portrait. Nothing is open in the ja translation. Outside it, the cooldown line's English description stays with the developer.
+
+## Delta review 2026-11-16 (Ask and word explain, voice service, imported recordings, PlayTranslate Cloud account, Anki notes, Japanese part-of-speech labels: 206 new keys and 7 changed)
+
+Mechanical layer: `mech_check.py --locale ja --aapt2` -> `ja: 213 keys checked, 0 errors, 1 warnings, aapt2 ok` (the warning is `pt_cloud_email_hint` identical to English, which is correct: the comment says keep example.com, and the file's other example address is Latin); `l10n_diff.py` -> `values-ja missing=0 orphan=0 modified=7`, the 7 being the MODIFIED keys whose ja values already carry the new English (the tag has not moved yet). **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| pt_cloud_display_name_alpha | ⚠️ | <xliff:g id="service" example="PlayTranslate Cloud">PlayTranslate Cloud</xliff:g>（アルファ版） | <xliff:g id="service" example="PlayTranslate Cloud">PlayTranslate Cloud</xliff:g>（α版） | Clipped in the cloud page's toolbar. It is a MaterialToolbar title: one line, ellipsized, 22 sp regular (Widget.Material3.Toolbar sets TitleLarge and contentInsetStartWithNavigation 0dp, AppCompat's 56 dp nav button and 4 dp titleMargin per side), so it gets W − 64 dp: 296 dp on a 360 dp phone, 347 dp on a 411 dp phone. 「…（アルファ版）」 measures 350.0 dp, so the end is cut even at 411 dp. 「…（α版）」 measures 274.5 dp, against 276.0 dp for the English. α版 is the everyday Japanese word for an alpha release. At 15 sp medium (hub cell and Translation services row titles) it is 188.7 dp against 240.2 dp now, and 188.2 dp for the English, so the title no longer wraps in the hub cell (about 216 dp) or crowds the AI chip on the services row. |
+| pt_cloud_terms_title | ⚠️ | 利用規約とプライバシーポリシー | 利用規約とプライバシー | The same one-line toolbar (22 sp, W − 64 dp). The current title is 330.0 dp, so it ellipsizes on a 360 dp phone (296 dp of room) and fits only from about 394 dp up. 「利用規約とプライバシー」 is 242.0 dp (English 181.6 dp) and reads as a page title. Keep `pt_cloud_terms_link` as it is: its comment lets the link take the form its sentence needs, and 「利用規約とプライバシーポリシーに同意します」 is the standard wording beside a checkbox. |
+| local_audio_loaded_digest | ⚠️ | android.dbファイルを読み込み済み | android.db読み込み済み | This is the start of the Text-to-speech hub cell's summary (`ttsCellSummary`; `settings_row_hub.xml`: 13 sp, `singleLine`, ellipsized, about 216 dp on a 360 dp phone), and the engine and voice follow after " · ". The current text plus the separator is 218.1 dp, so nothing of the engine or voice shows, and the separator itself is cut. The English takes 135.2 dp and leaves about 81 dp. 「android.db読み込み済み · 」 is about 153 dp and leaves about 63 dp. In a status digest a bare android.db is clear; the cell and the picker keep the full name 「android.dbファイル」. |
+| anki_added_voice_fell_back | 💬 | <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>に追加しました（音声サービスを利用できないため、端末の音声を使用しました） | <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>に追加しました（音声サービスを利用できず、端末の音声を使用） | Every caller shows a text toast (`Toast.makeText`, in `TranslationResultFragment`, `AnkiOneTapDispatch`, `WordAnkiReviewBinder`, `WordDetailBinder` and others). On Android 12+ that is 2 lines at 14 sp, screen width − 64 dp. The current text is 545.4 dp: it fits in 2 × 296 dp at the default font size but needs a third line from font scale 1.15, and the toast drops it, which is where 「端末の音声を使用しました」 sits. The suggestion is 447.4 dp, 2 lines up to about 1.3. The English is 371.6 dp. The noun ending in parentheses is ordinary in a toast. Optional. |
+| pos_taru_adjective | 💬 | たる形容詞 | タルト型形容動詞 | The comment's own term. Japanese dictionaries and grammars file 堂々 under 形容動詞, the トタル or タリ class, and たる形容詞 is not a term I know any of them to print. タルト型形容動詞 names the use the comment describes (たる before a noun, と as an adverb), and it sits beside the file's ナリ活用形容動詞, which is also a 形容動詞 class. タリ活用形容動詞 is the classical-grammar alternative if a pair with ナリ活用 is preferred. Width is not a concern: the POS line wraps. See the appendix for the rulings on the other labels. |
+
+### Clean areas (checked, no findings)
+
+Delta set: `git diff` of values-ja touches the 213 delta keys and nothing else besides four deletions (`lens_also_matches`, `pt_cloud_key_label`, `pt_cloud_key_hint`, `tts_voice_picker_title`), all four gone from English too. The 7 MODIFIED values carry the new English: the four AI keys only swap LLM for AI, and the three cloud feature rows are new wording, with 「端末の処理能力をすべてゲームに回せます」 gone. A scripted pass over the 213 values found no あなた, no half-width punctuation in Japanese text, no space between Japanese and Latin runs other than the English's own (「⚠ 」, 「 · 」, 「1.2 GB」), no em dash, NBSP or zero-width character, all values NFC, and every `{token}` and brand (Android System WebView, android.db, Ko-fi, OCR, GPU, JSON, URL, HTTP, the four audio formats) byte-identical to the English.
+
+**Ask section and the word page's group.** The header 質問 joins 原文 / 翻訳 / 単語 as a noun. The eye toggle 「質問の表示・非表示を切り替え」 follows `cd_toggle_words_visibility`. 「Geminiに質問中…」 / 「質問中…」 / 「Geminiによる回答」 mirror `translation_source_label`. 再試行 is `update_error_retry`'s word. The cut-off, spoiler and out-of-scope lines are short です/ます sentences. The alert reads as one: title 「質問にはAIモデルが必要です」, a body that sends the user to 「翻訳サービス」, and a button 翻訳サービス. Both byte-match `settings_cell_translation_services`, and AI is one word across the chip (AI), the header (AIの詳細設定), both subtitles (AI翻訳サービス) and the alert (AIモデル, AIサービス). The word side, 「この文での用法」 / 「この文での用法を解説」 / 「この単語の用法を解説」, shares 用法 and 解説, and the preset 「文法の解説」 shares 解説 without colliding. Widths: `section_ask` is 32 dp at its maxLines-1 header. `ask_question_hint` is 144.0 dp at 16 sp, in a field of about 276 dp after the 36 dp send button. The preset chip is 60.0 dp at 12 sp medium.
+
+**Word list and definitions.** 「単語 · 6」 keeps the English's separator, as `anki_group_words_count` does. 内蔵辞書 is the file's existing name for the built-in dictionary (`yomitan_single_dict_subtitle`), and here it stands as a dictionary title beside imported dictionaries' names. 「定義の表示にはAndroid System WebViewが必要です。」 keeps the app's name as Android shows it. The POS labels have no separator character and use full-width （）. They read beside 名詞 / 動詞 / 助動詞 in the same register (rulings in the appendix).
+
+**Anki.** メモ is the box's header, the picker option, and the 「メモ」 the alert's body quotes (byte-match). It stays apart from the Anki note, which the file calls ノート (`anki_first_field_unmapped`). The alert reads as one: title 「メモを入れるフィールドがありません」, a body ending in a question, and buttons このまま保存 (`llm_prompt_save_anyway`) and キャンセル. The new picker rows 「定義（Yomitan形式）」 and 「メイン辞書（Yomitan形式）」 follow 「頻度リスト（JPMN形式）」, and their descriptions end in 〜用です。 like their neighbours. The voice-fallback toast takes its siblings' 「Ankiに追加しました（…）」 frame (width under Findings).
+
+**Capture overlay and icon actions.** 定義 and なし fit the four-segment control beside 翻訳 / ふりがな. 「オーバーレイ：翻訳。タップして変更します。」 uses the file's full-width colon. 「単語のタップ検索を有効にする」 avoids the Hotkeys page's 「タップで…」 frame, where タップ means a key press. Its action column is the TableLayout's shrinking column (`dialog_settings.xml` shrinkColumns 2), so it wraps rather than clips.
+
+**PlayTranslate Cloud, read as state families.** Trial ended: pill 「無料トライアルが終了しました」, digest トライアル終了, card 「トライアル終了（11月3日）」. Inactive: 「メンバーシップが無効です」 / メンバーシップ無効 / 「メンバーシップ終了（11月3日）」 or 「有効なメンバーシップがありません」, the same split the English makes between "inactive" and "No active membership". Terms: 「規約に未同意」 in the pill and digest, 「規約に同意していません」 on the notice card, 「規約に同意するまで一時停止しています。」 under the switches. Closed: 「提供を終了しました」 / 提供終了 / 「PlayTranslate Cloudは提供を終了しました」. Each state keeps its own subject (トライアル, メンバーシップ, 規約, 提供), so the three uses of 終了 never merge two states, and none reuses 停止中 or 現在オフライン. Widths: the longest new pill is 334.8 dp at 14 sp, the same as the reviewed `translation_error_monthly_quota`, inside the pill's 2 lines. The digests are at most 180.6 dp at 13 sp in about 216 dp (「無料トライアル（11月 3まで）」, see Source-side notes for the date). The email hint is 110.6 dp in its 13 sp field. On the page: 「…を無料で試す」, 無料トライアルを開始, 新しいコードを送信 and 別のメールアドレスを使用 are stacked full-width or text buttons. Every "send a new code" sentence ends 「新しいコードを送信してください」, the button's words plus してください. 加入 covers both Join and Subscribe, as one Ko-fi action, and 「加入済みですか？」 picks it up. The intro and the three feature lines share 高性能 and 端末の負荷 with the last sync's subtitles. 「{terms}に同意します」 reads whole with the link filled in. All the sign-in notices are です/ます, and the retry advice keeps two fixed forms: 「1分ほど待ってからもう一度お試しください」 for "in a minute" and 「しばらくしてから…」 for "later".
+
+**Voice service.** 音声サービス heads the group on the voice page and in the Anki audio picker, and 端末の音声 is the device voice in the toast, the remove message and the voices alert alike. The failure lines all start サービス… and end in a past-tense です/ます or a 〜てください instruction, with HTTP codes in full-width （）. The cross-references byte-match: 「サービスの設定」 (`voice_service_settings_row`) and 「モデル」 (`voice_service_row_model`) twice. 未選択 as the Model row's empty value follows `anki_deck_not_selected_subtitle`. 互換 is the README's 「OpenAI互換」. The remove row, its confirm button and the title share 削除, the file's one word for removing a service (`tr_service_delete_cd` サービスを削除). The token legend keeps all eight tokens.
+
+**Imported recordings.** 「インポートした録音」 heads the group. Rows and progress use 読み込む / 読み込み中, distinct from the dictionary's インポート flow. The subtitle 「このファイルは各自でご用意ください」 says the user sources it, and no string names a language, the file's community name or a website. The progress line 「5.8 GB中1.2 GBをコピー済み」 has `yomitan_importing_progress`'s Y中X order. The remove alert (title, message, red 「android.dbファイルを削除」) and the failure messages read as a set, with the database's English cause after a full-width colon or inside （）.
+
+### Source-side notes
+
+- `settings_pt_cloud_summary_trial` gets its date from `CooldownTimeLabel.format`, which uses a fixed `SimpleDateFormat("MMM d", Locale.getDefault())`. In Japanese that gives 「11月 3」, with no 日 and a stray space (JDK with CLDR data prints `11月 3`), so the digest reads 「無料トライアル（11月 3まで）」. The account card's dates go through `formatSkeleton` (`getBestDateTimePattern`) and come out as 「11月3日」. The fixed pattern also feeds the existing cooldown "Retry at" date lines. This is from the code and a desktop JVM; it was not seen on a device. No string can fix it: the fix is to build the date the way `formatSkeleton` does.
+- The banner comment above the prompt-template section still says "ADVANCED LLM CONFIGURATION" in values-ja, as it does in all 13 locales, while English now says AI. It is a comment only, with no effect on the build.
+- The POS comments give the native terms 形容詞 and 形容動詞 for I- and Na-adjective. The task message lists only の形容詞, たる形容詞 and と副詞 as the translator's departures, but い形容詞 and な形容詞 depart from the comments too. They are ruled on below.
+
+### Japanese appendix
+
+**Correction to the mechanical line above:** `you@example.com` is the only example address in values-ja, so there is no "other example address". The warning is still correct to accept: the comment says keep example.com, and an address is Latin in Japanese UIs.
+
+**Part-of-speech rulings** (judged against what Japanese dictionaries and grammars print, from memory: no dictionary was opened in this run):
+- い形容詞 / な形容詞 (the comments give 形容詞 / 形容動詞): **keep.** These are the established names in 日本語教育 grammars and textbooks, written in hiragana as the textbooks write them, and widely known in Japan. The comments' 形容詞 / 形容動詞, which 国語辞典 print (〔形〕 / 〔形動〕), would be equally right, but nothing on screen needs the change, and the hiragana pair anchors the の形容詞 below.
+- の形容詞 (comment: ノ形容詞): **keep.** It is the same term. Katakana ノ is the linguistics spelling, and hiragana matches い/な形容詞 here. 国語辞典 print no class for these words (they are 名詞 there), so there is no dictionary term to match. After the " · " separator 「の形容詞」 reads as one label, not as a dangling の.
+- たる形容詞 (comment: タルト型形容動詞): **change, 💬 above.** Unlike の-adjectives, this class has a name every tradition prints (形容動詞 of the タリ / トタル type), and たる形容詞 is not it.
+- と副詞 (no native term in the comment): **keep.** Dictionaries print 副詞 and show the と in the entry; neither tradition has a class name. The coinage follows the い/な/の series, is the shortest clear option, and reads as one label in 「副詞 · と副詞 · サ変動詞」 (ゆっくり).
+- ザ変動詞 (no native term in the comment): **keep.** Dictionaries file 論ずる under サ変 (動サ変), and ザ行変格活用 is the name some grammars give the 〜ずる verbs. ザ変 is transparent beside サ変 / カ変 / ナ変 / ラ変, and it keeps JMdict's class (an alternative form of the 〜じる verbs) apart from サ変動詞 on the same screen.
+- コピュラ (comment: 繋辞 or コピュラ): **keep.** School grammar's 断定の助動詞 would blur JMdict's line between `cop` and the separate 助動詞 label, which is already in the file, and would run longer. 繋辞 is rarer than コピュラ, which is the term 日本語学 and 日本語教育 references use.
+- The rest are the standard terms: 他動詞 / 自動詞 / 未分類 / サ変動詞 / 文語サ変動詞 (dictionaries' [文]サ変) / カ変動詞 / 一段動詞 / 五段動詞, with （特殊） and （不規則） marking the exceptions / 二段動詞 / 四段動詞 / ナ変動詞 / ラ変動詞 / ク活用形容詞 / シク活用形容詞 (dictionaries' 形ク / 形シク) / ナリ活用形容動詞 / 連体詞. 連体詞 also labels JMdict's "noun or verb acting prenominally", where it is looser, but the English comment assigns that use to this label and gives 連体詞.
+
+**Placeholder contact points**, read with real values: 「Geminiに質問中…」, 「Geminiによる回答」, 「PlayTranslate Cloudは、この文に関する質問（…）にのみ回答します。」, 「Ankiに追加しました（…）」, 「オーバーレイ：定義。タップして変更します。」, 「単語 · 6」, 「PlayTranslate Cloud：規約に未同意」, 「無料トライアル（15:42まで）」, 「無料トライアル（11月3日 15:42まで）」 and 「メンバー（12月5日 15:42まで）」 (`getBestDateTimePattern` ja), 「トライアル終了（2025年11月3日）」, 「メンバーシップ終了（11月3日）」, 「you@example.comにコードを送信しました。有効期間は10分です。」 (`other` only, correct for ja), 「you@example.comで加入すると…」, 「PlayTranslate Cloudからサインアウトしますか？」, 「利用規約とプライバシーポリシーに同意します」, 「リクエストでは音声にCoral、モデルにgpt-4o-mini-ttsを指定しました。」, 「サービスでエラーが発生しました（HTTP 503）。」, 「サービスのモデル一覧にtts-1-hdが含まれていません。」, 「モデルtts-1では以下の音声を使用できません。」, 「5.8 GB中1.2 GBをコピー済み」, 「このファイルは不完全です（5.8 GB中2.1 GB）。」, 「このファイルの読み取りに失敗しました：database disk image is malformed」, 「…ではありません（no such table: android）。」. Each particle attaches to the value it follows, and Latin values sit flush against the Japanese, as in the rest of the file.
+
+**Register:** です/ます in every body and notice, noun or plain-form endings on buttons, titles, headers, rows and digests (同意する, 新しいコードを送信, android.dbファイルを読み込む), and お持ちの / 各自でご用意ください where English says "your own" / "you must", with no あなた.
+
+### Verdict (round 1)
+
+0 🛑, 0 ❌, 3 ⚠️, 2 💬. The ⚠️ are all widths measured against the render code: the two cloud toolbar titles and the Text-to-speech digest. The translation reads as native, and its cross-references, state families and AI term hold across screens.
+
+### Disposition (2026-11-16)
+
+All 5 findings in the table applied byte-exact (1 applied: `⚠️`; 2 ⚠️: `pt_cloud_terms_title`, `local_audio_loaded_digest`; 2 💬: `anki_added_voice_fell_back`, `pos_taru_adjective`). The CooldownTimeLabel.format date order is a code finding reported to the developer. After applying: `ja: 213 keys checked, 0 errors, 1 warnings, aapt2 ok`; only delta keys changed (scope check).
+
+### Round 2 (2026-11-16), final review after applying round 1
+
+Mechanical layer: `mech_check.py --locale ja --aapt2` -> `ja: 213 keys checked, 0 errors, 1 warnings, aapt2 ok` (the warning is `pt_cloud_email_hint` identical to English, accepted in round 1: the comment says keep example.com); `l10n_diff.py --english-base en-base-final.xml` -> `values-ja missing=0 orphan=0 modified=7` (the 7 changed keys, each value carrying the new English); README `readme_l10n_check.py ja` -> `[PASS] ja -> readme/README.ja.md`.
+
+
+Round-1 changes checked (all 5 applied byte-exact; `scope_check.py ja` -> `ja OK; 213 delta keys differ from HEAD`, so nothing outside the delta moved):
+- `pt_cloud_display_name_alpha`: landed (「PlayTranslate Cloud（α版）」, re-measured 274.5 dp at 22 sp against 296 dp of toolbar room on a 360 dp phone). No other string quotes the old 「アルファ版」. The Disposition line names this key only as "1 applied: `⚠️`", a slip in the record, not in the file.
+- `pt_cloud_terms_title`: landed (「利用規約とプライバシー」, re-measured 242.0 dp at 22 sp). `pt_cloud_terms_link` keeps 「利用規約とプライバシーポリシー」 as round 1 said it should, and no other string quotes the page title.
+- `local_audio_loaded_digest`: landed (「android.db読み込み済み · 」 re-measured 153.1 dp at 13 sp in about 216 dp). The cell, the picker header and every alert still say 「android.dbファイル」, as round 1 intended.
+- `anki_added_voice_fell_back`: landed (re-measured 447.4 dp at 14 sp, 2 toast lines of 296 dp). Its siblings end their parentheses in 〜ません / 〜ました and this one in a noun (〜を使用). Round 1 chose that for width, and it reads naturally in a toast.
+- `pos_taru_adjective`: landed (「タルト型形容動詞」). No other string quoted 「たる形容詞」. It now sits beside 「ナリ活用形容動詞」 as a second 形容動詞 class, next to い / な / の形容詞. Round 1 ruled on that mix of traditions, and ナリ活用形容動詞 was already in the file, so nothing new breaks. 「と副詞」 still reads as one label (「タルト型形容動詞 · と副詞」 for 堂々).
+
+#### Findings (round 2)
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| local_audio_load_subtitle | 💬 | 録音音声のandroid.dbファイルをお持ちの場合は、ここで読み込めます。このファイルは各自でご用意ください。単語にのみ対応し、android.dbファイルに登録のない単語は、他のテキスト読み上げ設定で読み上げられます。 | 録音音声のandroid.dbファイルをお持ちの場合は、ここで読み込めます。このファイルは各自でご用意ください。単語にのみ対応し、android.dbファイルに登録のない単語には、他のテキスト読み上げ設定が使われます。 | 「テキスト読み上げ設定で読み上げられます」 says 読み上げ twice in one short phrase. 「…単語には、他のテキスト読み上げ設定が使われます」 removes the repeat and is closer to the English "will fall back to your other TTS settings". The reviewed `tts_no_engine_dialog_message` repeats the word the same way (読み上げるための…読み上げエンジン), so this is polish. Optional. |
+| local_audio_remove_confirm_message | 💬 | ファイルがアプリから削除され、すべての単語が再びテキスト読み上げで読み上げられます。 | ファイルがアプリから削除され、すべての単語の音声がテキスト読み上げに戻ります。 | The same repeat (テキスト読み上げで読み上げられます). The suggestion takes 「…に戻ります」 from `voice_service_remove_confirm_message` (「端末の音声に戻ります」), the removal alert for the other audio source on the same Text-to-speech page. 単語の音声 is `anki_content_word_audio`'s term, and 戻ります already says "again". Optional. |
+
+Fresh read of the 213 keys by screen, against the neighbours already on each screen (a scripted pass again found no あなた, no half-width punctuation touching Japanese, no stray space, dash or NBSP; 「加入済みですか？反映まで…」 runs on after ？ with no space, as `crash_dialog_message` already does):
+- **Ask and the word page group.** The header 質問 is a noun, like 原文 / 翻訳 / 単語. The alert reads as one: the title, a body quoting 「翻訳サービス」, and a 翻訳サービス button, both byte-matching `settings_cell_translation_services`. 「Geminiに質問中…」, 「Geminiによる回答」 and 再試行 (also on the word row and the word page) are correct. `cd_ask_close` 「回答を閉じる」 fits all three of its call sites. 用法 / 解説 are used consistently in `cd_word_explain`, `word_explain_title` and `word_explain_ask`, and the row correctly drops 「この文で」 under the group title that already says it. The spoiler line (11 sp) and the answer body wrap (`section_ask.xml`).
+- **Word list and definitions.** 「単語 · 6」, 内蔵辞書, and the WebView line, which wraps in a 14 sp match-parent TextView (`DefinitionDocument.showNotice`). The 25 POS labels have no separator character. Checked against `PosVocabulary`: no Japanese token maps to the generic `pos_adjective`, so no line can show 「形容詞 · い形容詞」.
+- **Anki.** The 「メモ」 cross-reference byte-matches `anki_content_notes` = `anki_group_notes`, and メモ stays apart from the Anki ノート. このまま保存 = `llm_prompt_save_anyway`. The Yomitan rows follow 「頻度リスト（JPMN形式）」, and their descriptions end 〜用です。 like `anki_content_word_audio_desc`. 「内蔵辞書は最後になります」 agrees with `yomitan_single_dict_subtitle`.
+- **Capture overlay and icon actions.** 定義 / なし sit in the four-segment control. 「単語のタップ検索を有効にする」 stands apart from 「単語にかざして定義を表示」 in the same action list, and its rows wrap.
+- **PlayTranslate Cloud.** Each state family reads as one state on every surface: trial / trial ended / 「メンバーシップが無効です」 · メンバーシップ無効 · 「メンバーシップ終了（…）」 / 「規約に未同意」 · 「規約に同意していません」 / 「提供を終了しました」 · 提供終了. 「新しいコードを送信」 is quoted with してください in all three notices. 「無料トライアル（…まで）」 is identical in the digest and on the card. The page's buttons and hint lines wrap (`activity_pt_cloud_settings.xml`: the Show terms button sits beside a weight-1 subtitle, and the Check again chip is an icon). The 「…（11月 3まで）」 date stays the round-1 source-side note.
+- **Voice service.** 「サービスの設定」 and 「モデル」 (twice) byte-match their rows, and キャンセル is the standard button. The failure lines form a family (サービス… with past-tense です/ます, HTTP in （）). All eight `{tokens}` are byte-identical in the legend and the two issue lines. 端末の音声 is one term in the toast and both "goes back" messages.
+- **Imported recordings.** No language, community name or site is named. The progress line uses Y中X order, the remove set reads as one, and the English causes follow a full-width colon or sit in （）.
+- **7 changed keys.** Each carries the new English. AI is one word across the chip, AIの詳細設定, both AI翻訳サービス subtitles and the alert's AIモデル / AIサービス. LLM is left only in banner comments and in the debug row `settings_debug_force_mmap_weights`, where English keeps it.
+
+#### Verdict (round 2)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 2 💬 (both optional, the repeated 読み上げ in the two imported-recordings lines).
+
+**Correction to the round-1 Disposition (2026-11-16):** its list names the first applied finding as "1 applied: `⚠️`", a slip of the coordinator's script; that finding is ⚠️ `pt_cloud_display_name_alpha`, applied byte-exact like the others.
+
+#### Disposition (round 2, 2026-11-16)
+
+Both optional 💬 applied byte-exact at the developer's request: `local_audio_load_subtitle` and `local_audio_remove_confirm_message` (no repeated 読み上げ). After applying: mech_check 0 errors, aapt2 ok, only delta keys changed, `:app:processDebugResources` green.
+
+## Delta review 2026-11-23 (translation service picker, detached window, Auto Copy to Clipboard, text-to-speech auto-play, AI Voice Service: 27 new keys, 1 changed, 1 orphan removed)
+
+Mechanical layer: `python3 mech_check.py ja` -> `ja: 28 keys checked, 0 problems, 0 warnings`; `python3 scripts/l10n_diff.py --locale app/src/main/res/values-ja/strings.xml --english-base en-base.xml` -> `values-ja   missing=0  orphan=0  modified=1`, the one being `audio_source_voice_service_name` (base "Voice service", now "AI Voice Service", ja 「AI音声サービス」), listed by design. `git diff --stat` of values-ja: 55 insertions, 2 deletions, which is the 27 new keys with their blank lines, the changed value, the old value and the orphan `tts_voices_section_header`; no other line moved, and the 27 sit in English order (mech_check reports no placement warning). A scripted pass over the 28 values: all NFC, no space, no あなた, no half-width punctuation, no em dash; the only character outside kana, kanji and full-width punctuation is the hint's ⋯, U+22EF, the same code point as the English. The one `<xliff:g id="service">` span is byte-identical. **No 🛑 issues.**
+
+### Findings
+
+None. (`review1/ja.json` is an empty array.)
+
+### Clean areas (checked, no findings)
+
+**Translation service picker, read as one alert.** Title 「翻訳サービスを選択」 mirrors `ocr_picker_title` 「OCRツールを選択」, and the gear's label `cd_choose_translation_service` is the same text, as `cd_choose_ocr` = `ocr_picker_title` in this file; TalkBack reads it after 「DeepLによる翻訳」. The message 「選択したサービスで、このテキストのみを再翻訳します。設定は変更されません。」 states both facts of the comment (のみ for "only the text on screen"; 設定は変更されません for "your settings stay"). 選択した is the file's form, and 再翻訳 is `translate_button_prefix_reload`'s word. It names no button, so it cannot be taken as describing the footer's 翻訳サービス (`settings_cell_translation_services`) beside キャンセル. Under it the existing headers オンライン翻訳 / オフライン翻訳 sit over service names. The failure alert reads as one: title 「翻訳できませんでした」, byte-identical to `anki_translation_error` and `hold_translation_failed`; message 「Firefox Translationsでこのテキストを翻訳できませんでした。」 (likewise DeepL, Gemini, ML Kit, Hunyuan-MT 7B, a user-typed 「My Server」: で attaches to any proper noun); button OK. The title's verb repeats in the message, as the English repeats "couldn't translate". When a specific reason replaces the generic message, it is a pill line such as 「Gemini：APIキーが無効です」, a fragment beside this one full sentence; the English pairs them the same way.
+
+**Detached window.**
+- Entry points. `icon_action_pull_out_window` 「結果ウィンドウを引き出す」 sits in the Drag list beside 「単語にかざして定義を表示」, both plain-form commands like the other `icon_action_*` values (クイックメニューを開く, 画面をキャプチャ). 引き出す is the verb Japanese uses for drawers and edge panels. 結果ウィンドウ is the window's one name; the window's own strings call it このウィンドウ. The gestures page's row titles wrap (`IconGesturesSettingsActivity` sets a row title with no line cap), so its 180 dp at 15 sp is no issue. `floating_menu_panel_detach` 「ウィンドウで表示」 is a command beside 「PlayTranslateを開く」, and the row's icon (`ic_window_detach`) carries "detach". The quick-settings row is one line, ellipsized (`QuickSettingsRows.populate`). Its room, from `FloatingIconMenu` (300 dp card, 22 dp padding, 48 dp secondary lane, 11 dp gap: 219 dp) and `settings_row_link.xml` (24 dp padding, 16 dp margin, 20 dp icon), is 159 dp. The label is 120.0 dp, 156.0 dp at font scale 1.3. A literal 「ウィンドウに切り離す」 would ellipsize just above scale 1.0, as the translator measured. The existing neighbour 「PlayTranslateを開く」 already ellipsizes at 1.3 (178.7 dp).
+- Bar. 「キャプチャ」 is the file's capture word (42 uses, never キャプチャー; `floating_menu_capture_screen` 「キャプチャ\n全画面」). The pill is 11 + 18 + 6 + 70.0 + 14 = 119 dp against the English 98.1 dp. Beside 自動 / 停止 (28.0 dp each, pill 77 dp), the two pills take 196 dp against the English 176.5 dp (Auto) or 185.9 dp (Pause). The bar only drops the names about 20 dp sooner (`DetachedWindowBar.applyFit`), and the default window is 420 dp wide. No shorter word is the app's capture term, and the idle text must quote it. 最小化 is Android's word for the window control.
+- Idle text. 「「キャプチャ」をタップしてゲーム画面を翻訳」 quotes the pill's label byte-exact and takes `status_idle`'s frame (「「翻訳」をタップしてゲーム画面をキャプチャ」), with no 。 as there. The hint keeps three sentences, two of them a parallel 〜をドラッグすると、〜できます, and その他の操作 is `cd_more_actions`. 下の角 covers both bottom corners.
+- Menu. Headings この結果 (48.0 dp), テキスト (48.0 dp) and キャプチャ (60.0 dp), with PlayTranslate (74.0 dp) as the fourth, at 12 sp medium in a one-line, ellipsized heading (`ActionOverflowMenu`: maxLines 1, END) with up to 248 dp: all fit. The heading キャプチャ and the bar's キャプチャ are one word: a katakana する-noun serves as the noun and, 体言止め, as the button, which is how the file writes its buttons. A heading such as キャプチャ設定 would misname the folded Auto and Capture rows under it. Rows at 15 sp medium, room 208 dp: 原文を非表示 90.0, 原文を表示 75.0, 翻訳を非表示 90.0, 翻訳を表示 75.0 dp (117.0 dp at 1.3), beside 文字サイズ, 範囲を編集, Ankiに追加 (75.0 dp each) and 読み上げ (60.0 dp). The eye rows use one verb pair, 非表示 / 表示, identically in both pairs, as `hidden_word_hide_content_description` / `_show_` (単語を非表示 / 単語を表示) and `history_hide_translations_toggle_title` (翻訳を非表示) already do, and the eye buttons' labels say 表示・非表示.
+
+**Auto Copy to Clipboard.** 「クリップボードに自動コピー」 uses Android's クリップボード (the file had no clipboard string before; its copy verb is コピー, as in `toast_copied`) and needs no title case. It closes the Overlay group under 「画面端のインジケーター」, whose subtitle is a です/ます sentence ending in 。. The subtitle 「キャプチャ後に原文をコピーします。自動翻訳中はコピーしません。」 mirrors `tts_auto_play_original_subtitle` 「キャプチャ後に読み上げます。自動翻訳中は読み上げません。」 frame for frame. 原文 is `tts_auto_play_original_title` / `section_original`, and 自動翻訳 is `settings_header_auto_translate`. The verbless English is not calqued.
+
+**Text-to-speech page.** オンライン / オフライン are standalone status words, as ダウンロードが必要 is after them. The header 自動再生 is the plain Japanese for "play automatically" and covers recordings as well as speech. Under it, 単語 (`section_words`) / 「単語を調べたときに読み上げます。」 and 原文 / 「キャプチャ後に読み上げます。自動翻訳中は読み上げません。」 read as a set: noun titles for the thing played, です/ます subtitles with one verb. 読み上げ is the file's speaking verb (`header_action_read_aloud`, `cd_read_original_aloud`). A word that plays from a recording (`PronunciationPlayer` through `LensSpeech`) makes 読み上げ slightly loose, as the file's other word strings already are. 「AI音声サービス」 uses the file's one AI word (`service_llm_badge` AI, AIの詳細設定, AIモデル). It reads as a header beside テキスト読み上げ on the voice page, and beside ゲーム音声 / Wikimedia Commons / android.dbファイル in the Anki picker. As the toolbar title (`OnlineTtsServiceActivity`: 22 sp, one line) it is 152.3 dp, 198.0 dp at 1.3, against 296 dp (English 157.7 dp). The `voice_service_*` strings and `anki_added_voice_fell_back` keep 音声サービス, as English keeps "voice service", and no string quotes the name in 「」.
+
+**Outside the delta (no finding, for the coordinator).** `ocr_picker_message`, the twin dialog's body, ends without 。 (「…正確に読み取れることがあります」), while its first sentence and the new `translation_picker_message` end with one. The translator flagged it too. Changing it would touch a line outside this sync's scope, so it is not in the JSON.
+
+### Source-side notes
+
+- `detached_bar_minimize`: the English comment says the string is also the button's "name in the bar's overflow menu", but `DetachedWindowBar` pins Minimize (`val pinned = listOf(actions.minimize)…`, line 185; class doc: "Minimize and the menu button always stand"), so from the code it is only ever the screen-reader label. This confirms the translator's note. Harmless for every locale.
+- A voice row's subtitle starts with a quality that `TtsVoiceLabels.subtitle` hard-codes in English (lines 67 to 72: "High quality" and the rest), so a Japanese user reads 「High quality · オンライン · ダウンロードが必要」. CONTEXT already knows this; no string can fix it.
+
+### Japanese appendix
+
+Placeholder contact points, read with real values: 「Firefox Translationsでこのテキストを翻訳できませんでした。」, 「DeepLでこのテキストを…」, 「Hunyuan-MT 7Bでこのテキストを…」, and a custom name 「My Serverでこのテキストを…」. A Latin name sits flush against で, as in `translation_source_label` 「DeepLによる翻訳」. No other delta key has a placeholder.
+
+Register: dialog bodies, subtitles and the hint are short です/ます sentences ending in 。 (the picker message, the failure message, both auto-play subtitles, the auto-copy subtitle, the hint). The idle status has no 。, as `status_idle` has none. Buttons, rows, headings and titles end in a noun or 体言止め (翻訳サービスを選択, ウィンドウで表示, 原文を非表示, 最小化, 自動再生), or in a plain-form verb on the gestures list (結果ウィンドウを引き出す), matching each list's neighbours. No あなた.
+
+Widths (Measure.java, `--lang ja`):
+
+| widget | text | width | room |
+|---|---|---|---|
+| ⋯ menu heading, 12 sp medium, 1 line | この結果 / テキスト / キャプチャ / PlayTranslate | 48.0 / 48.0 / 60.0 / 74.0 dp | 248 dp |
+| ⋯ menu row, 15 sp medium, 1 line | 原文を非表示 / 原文を表示 / 翻訳を非表示 / 翻訳を表示 | 90.0 / 75.0 / 90.0 / 75.0 dp (117.0 at 1.3) | 208 dp |
+| Bar pill, 14 sp regular | キャプチャ (Capture 49.1); 自動 / 停止 (Auto 29.4, Pause 38.8) | 70.0; 28.0 / 28.0 dp, so pills 119 + 77 dp | names drop about 20 dp sooner, never clip |
+| Toolbar title, 22 sp regular, 1 line | AI音声サービス (AI Voice Service 157.7) | 152.3 dp (198.0 at 1.3) | 296 dp on a 360 dp phone |
+| Quick-settings row, 15 sp medium, 1 line | ウィンドウで表示 | 120.0 dp (156.0 at 1.3) | 159 dp |
+| Group header, 11 sp medium (wraps; CJK not uppercased) | 自動再生 / AI音声サービス | 44.0 / 76.4 dp, plus 1.32 dp a character of letter spacing | wraps |
+
+### Verdict (round 1)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. The 28 values read as native Japanese and use the file's own terms (キャプチャ, 原文, 自動翻訳, 再翻訳, 翻訳サービス, AI). Every cross-reference byte-matches its label (「キャプチャ」, the failure title's shared 翻訳できませんでした). Every one-line widget fits with room, measured against its render code. The one open item is outside the delta: `ocr_picker_message` lacks its final 。, the coordinator's call.
+
+### Disposition (round 1, 2026-11-23)
+
+No findings in the delta. Applied by the coordinator, outside the delta, on the reviewer's note: `ocr_picker_message` gets the final 。 its English has, so it matches its new twin `translation_picker_message` in the same family of dialogs. Mechanical check after the fix: `ja: 28 keys checked, 0 problems, 0 warnings`.
+
+### Round 2 (2026-11-23), final review after applying round 1
+
+Mechanical layer: `python3 mech_check.py ja` -> `ja: 28 keys checked, 0 problems, 0 warnings`; `python3 scripts/l10n_diff.py --locale app/src/main/res/values-ja/strings.xml --english-base en-base.xml` -> `values-ja   missing=0  orphan=0  modified=1`, the one being `audio_source_voice_service_name` (now 「AI音声サービス」), listed by design. `git diff --stat` of values-ja: 56 insertions, 3 deletions, which is the 27 new keys with their blank lines, the changed voice-service value, the orphan `tts_voices_section_header` and the coordinator's `ocr_picker_message` fix; nothing else moved. A scripted pass over the 28 values and `ocr_picker_message`: all NFC, no space, no half-width punctuation, no あなた, no dash; the only character outside kana, kanji and full-width punctuation is the hint's ⋯, U+22EF, the English code point. The `<xliff:g id="service">` span is byte-identical. **No 🛑 issues.**
+
+Round-1 change checked: `ocr_picker_message` now ends 「…正確に読み取れることがあります。」, as its English ends with a period and as its first sentence and its new twin `translation_picker_message` end. It is a wrapping alert body, so the added 。 costs no width, and no other string quotes it. Nothing else was applied, so no neighbour could break.
+
+#### Findings (round 2)
+
+None. (`review2/ja.json` is an empty array.)
+
+#### Clean areas (round 2)
+
+Read fresh, screen by screen, against the strings already on each screen and the render code.
+
+- **Picker, as one alert.** 「翻訳サービスを選択」 over 「選択したサービスで、このテキストのみを再翻訳します。設定は変更されません。」, then オンライン翻訳 / オフライン翻訳 over service names, then 翻訳サービス and キャンセル (`TranslationPicker.populate`). The title mirrors 「OCRツールを選択」, and the gear's label is the same text, as `cd_choose_ocr` is. The body gives both facts of the comment and names no button, so it cannot be taken for the footer's 翻訳サービス. 選択した reads as the pick about to be made, as in 選択したファイルを削除します.
+- **Failure alert.** 「翻訳できませんでした」 (byte-identical to `anki_translation_error`, `hold_translation_failed`) over 「Firefox Translationsでこのテキストを翻訳できませんでした。」 and OK (`ChosenServiceTranslation.failureAlert`). で takes any service name, a typed one included. When an online service's reason replaces the generic message, it comes from `TranslationErrorMessages`, as the error pill says it.
+- **Bar.** Re-measured at the corrected style, 14 sp sans-serif-medium (`DetachedWindowBar` line 309): キャプチャ 70.0 dp, 自動 / 停止 28.0 dp (CJK glyphs have the same advance in medium as in regular, so round 1's figures stand), against Capture 49.5, Auto 29.7, Pause 39.1. The label is measured unconstrained (`widthOf`), so a long one only drops the pills' names sooner and never clips. 最小化 is Android's window word.
+- **Idle text.** 「「キャプチャ」をタップしてゲーム画面を翻訳」 quotes `detached_bar_capture` byte-exact and takes `status_idle`'s frame, without 。 as there. The hint reads as three natural sentences; その他の操作 is `cd_more_actions`, and 下の角 covers both resize corners.
+- **Menu, as a set** (`DetachedWindow.Menu.menuGroups`). Headings この結果 / テキスト / キャプチャ / PlayTranslate (48.0 / 48.0 / 60.0 / 74.0 dp at 12 sp medium). この結果 is a noun phrase here, as in Google's 「この検索結果について」, not the connective. Under テキスト the rows ふりがな, 原文を非表示 / 原文を表示, 翻訳を非表示 / 翻訳を表示 (90.0 / 75.0 dp at 15 sp medium), 文字サイズ: one verb pair, 非表示 / 表示, used the same way in both pairs and matching `history_hide_translations_toggle_title`. The heading キャプチャ over the folded 自動 / キャプチャ rows: a katakana する-noun is both the noun and the 体言止め button, so Japanese has no noun/command split to make here.
+- **Entry points.** 「結果ウィンドウを引き出す」 sits among the `icon_action_*` values (開く, 有効にする are dictionary-form verbs too) and names the window once; the window's own strings say このウィンドウ. 「ウィンドウで表示」 beside 「PlayTranslateを開く」 says what the tap gives. Its one-line, ellipsized row (`QuickSettingsRows.populate`: 12 dp padding a side, 16 dp margin, 20 dp icon, in the 300 dp card's 219 dp panel) leaves 159 dp; the label is 120.0 dp, 156.0 dp at font scale 1.3.
+- **Overlay group.** 「クリップボードに自動コピー」 closes the group under 「画面端のインジケーター」 as a noun-ending row title like the screen's others (キャプチャ間隔, オーバーレイモード). Its subtitle 「キャプチャ後に原文をコピーします。自動翻訳中はコピーしません。」 and `tts_auto_play_original_subtitle` 「キャプチャ後に読み上げます。自動翻訳中は読み上げません。」 share キャプチャ後に and 自動翻訳中は…ません; 原文 and 自動翻訳 are the file's terms.
+- **Text-to-speech page.** Headers インポートした録音 / AI音声サービス / テキスト読み上げ / 速度 / 自動再生 read as one set of noun headers. Under 自動再生, 単語 / 「単語を調べたときに読み上げます。」 and 原文 / the subtitle above are noun titles with です/ます subtitles. 「High quality · オンライン · ダウンロードが必要」: オンライン / オフライン stand alone as status words. 「AI音声サービス」 uses the file's AI and is 152.3 dp as the 22 sp toolbar title against 296 dp; the `voice_service_*` strings keep 音声サービス or サービス, as English keeps "voice service", and none quotes the page's name.
+
+Not re-opened: ウィンドウで表示 for "Detach", the shared キャプチャ for heading and button, and 読み上げ under 自動再生, each settled in round 1 with reasons I agree with and no new evidence against.
+
+#### Verdict (round 2)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. The coordinator's `ocr_picker_message` fix is correct. Nothing for the coordinator to decide.
+
+### Disposition (round 2, 2026-11-23)
+
+Round 2 found nothing; nothing applied.
+
+## Feature-time review 2026-11-23 (voice quality levels, the detached Capture button's spoken name: 7 keys localized with the code change)
+
+Mechanical: `scripts/l10n_diff.py` missing=0 orphan=0; the 5 `tts_voice_quality_*` keys sit between `tts_voice_needs_download` and `tts_voice_online`, and the 2 `cd_detached_capture_*` keys between `detached_bar_capture` and `detached_bar_minimize`, as in English; no raw quote or apostrophe, no em dash, no leading or trailing space, no line break; each spoken name contains `detached_bar_capture` (case-insensitive, as `DetachedCaptureSpokenNameTest` checks). **No 🛑.**
+
+### Findings
+
+None.
+
+### Clean areas
+
+- **Scale.** 非常に高品質 / 高品質 / 標準品質 / 低品質 / 非常に低品質: one noun, 品質, the file's word for quality (`note_mlkit_*` 「品質は低下します」, `offline_backend_quality_label` 品質, `degraded_warning_*` 翻訳品質). Five distinct values, symmetric around 標準品質, which says the comment's "a standard voice". 非常に matches `tr_service_speed_very_slow` 非常に遅い; 高品質 takes 非常に as a な-adjective (非常に高品質な). As the subtitle reads: 「非常に高品質 · オンライン · ダウンロードが必要」, noun-ending parts throughout, no あなた, no punctuation to add.
+- **Spoken names.** 画面をキャプチャ is byte-identical to `icon_action_capture_screen`; 範囲をキャプチャ uses 範囲, the word of `floating_menu_btn_capture_region` キャプチャ\n範囲. Both hold キャプチャ (`detached_bar_capture`) whole, are one line, and form a pair that differs only in its object. The menu label キャプチャ\n全画面 says 全画面, but the brief and the English comment tie the spoken name to `icon_action_capture_screen`, and 画面 against 範囲 tells the two states apart.
+- **Render.** Both surfaces put the subtitle in `settings_row_choice`'s `tvRowSubtitle` (13 sp, no maxLines, no ellipsize: `TtsVoiceActivity.addChoiceRow`, `AudioSourcePickerView`), so a long level wraps and never clips; no width finding is possible here.
+
+### Verdict
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. Nothing for the coordinator to decide.
+
+## Delta review 2026-12-08 (Ask answer picker, saved questions and the Ask settings page, the Anki page for any Anki app, the audio recording alert, the built-in dictionary row: 46 new keys, 11 changed, 8 orphans removed)
+
+Mechanical layer: `mech.py values-ja` -> `values-ja: 0 problems, 0 notes` (57 keys). `widths.py values-ja` -> `HARD rows over budget: 0`, with one SOFT row marked `wide`: `ask_prompt_system_editor_title`, 220 of 216 dp, ruled on below. `git diff` of values-ja: 70 insertions, 20 deletions. 54 names appear once: the 46 new keys, and the 8 orphans `anki_not_installed_title` / `_message` / `_get`, `anki_permission_rationale_title` / `_message`, `btn_continue`, `settings_anki_get_app_summary` and `settings_anki_grant_summary`. 11 appear twice: the reworded keys. Nothing else moved, and `audio_source_voice_service_name` is untouched. No string left in the file quotes a retired one: 「続ける」 is now only `onboarding_welcome_continue`, its own button. A scripted pass over the 57 values: all NFC, no あなた, no half-width punctuation or space touching Japanese, no em dash or NBSP. `{word}` is bare Latin, as its siblings write `{strings}`. Every reworded Anki key carries `brand_anki`, and `anki_send_failed_message` has one span. **No 🛑 issues.**
+
+### Findings
+
+None. (`fixes/values-ja-r1.json` is an empty array.)
+
+### Clean areas (checked, no findings)
+
+**1. Ask answer picker** (`AskPicker.populate`, in the translation picker's card).
+- Title. 「回答するAIを選択」 is built like 「翻訳サービスを選択」. Its AI covers both lists: the online services (PlayTranslate Cloud among them) and the on-device models. It does not say サービス or モデル alone. The gear's label is the same text, read after 「Geminiによる回答」.
+- Message. 「選択したAIに、この質問のみをもう一度尋ねます。設定は変更されません。」 mirrors 「選択したサービスで、このテキストのみを再翻訳します。設定は変更されません。」 sentence for sentence. The second sentence is byte-identical, and のみ says "only the question on show". 尋ねる with 質問 is ordinary Japanese (よく尋ねられる質問).
+- Headers. オンラインのAIサービス and 端末内のモデル are `ask_no_llm_message`'s own words, byte for byte (136 and 86 of 232 dp). They do not reuse オンライン翻訳 / オフライン翻訳.
+
+**2. Saved questions.**
+- The term. I tested the translator's 保存した質問. It is one phrase in all nine keys that have it: `cd_ask_add_question`, both editor titles, the delete message, `ask_settings_header_saved`, `ask_settings_add_title`, `settings_ask_summary` and `ask_prompt_system_row_subtitle`. 保存した〜 is an ordinary Japanese UI category name (Chrome's 保存したパスワード, from memory), and 質問 is `section_ask`'s word.
+- The add row. 「保存した質問を追加」 is the row, the + button's label and the new page's title, and it leans on that category name the way "Add a saved question" does. 「新しい保存した質問」 would be clumsy. 「質問を追加」 alone would no longer say the question is kept, which the row's comment asks for.
+- The editor titles. 保存した質問を追加 and 保存した質問を編集 pair as 追加 / 編集. Both fit: 198 dp against 296 / 232 dp, and against 228 dp with Save in the bar. In the 16 sp bold header over a game they are 144 dp.
+- The fields. タイトル is the word the delete alert quotes back. 「キャプチャしたテキストについて尋ねる質問」 uses the file's キャプチャしたテキスト (`tr_service_order_footer`, `llm_backend_index_translate_note`), not 文. It wraps in its four-line field (`ask_preset_editor.xml`, minLines 4).
+- The delete set reads as one. The trash icon's label is 削除. The title is 「「文法の解説」を削除しますか？」 (「「Grammar breakdown」を削除しますか？」 alike), with 「」 around a user-typed title as in `yomitan_delete_title`. The body 「この保存した質問を「質問」セクションから削除します。」 quotes `section_ask`. Then the red 削除 beside キャンセル. 削除 is `history_action_delete` / `yomitan_delete_confirm`.
+
+**3. Ask settings page.**
+- 語学学習 is the plain noun for the group between 各種設定 and ツール. The cell and its toolbar title are 質問, exactly `section_ask` (44 of 296 dp).
+- 「保存した質問：3件」 keeps the noun phrase, with the file's full-width colon and its 件 (`settings_yomitan_count_summary` 「3件の辞書をインポート済み」). Counts 0 through 21 all read correctly, from 「保存した質問：0件」 up (`other` only). 「保存した質問：12件」 is 119 of 216 dp. 詳細設定 = `voice_service_advanced_header`.
+- 「全質問共通のシステムプロンプト」 keeps the term of `llm_prompt_row_system_title` and gives "for all questions" to the prompt (225 of 264 dp, one line).
+- Its subtitle starts like `llm_prompt_row_system_subtitle`, with a noun ending, 「…送られる指示。」. It then names the three kinds: 保存した質問; 自由に入力した質問 (`ask_question_hint` 「質問を自由に入力…」); and 単語の用法を解説するボタン, which takes `cd_word_explain`'s 用法を解説.
+- 「単語についての質問」 is a question about a word, not 質問の単語 and not a spoken question. Its subtitle 「…タップしたときに尋ねる内容。すべての質問と同様に、上のシステムプロンプトも一緒に送られます。」 points at the row above.
+
+The editor titles, the brief's main point:
+- `ask_prompt_word_editor_title` 単語についての質問 is 198 of 216 dp, whole on a 360 dp phone. It names the question about a word. The Translation services page has no word prompt, so the section's name would tell nothing apart, and 「質問：単語についての質問」 would say 質問 twice.
+- `ask_prompt_system_editor_title` 「質問の共通プロンプト」 names the section and echoes the row's 全質問共通. It cannot be taken for the Translation services editor, whose title is システムプロンプト (198 dp), and it does not read as an order to ask.
+- Its width: 220 dp against 216 dp beside リセット on a 360 dp phone. It loses about its last character there, 「質問の共通プロンプ…」 at 212.7 dp with the ellipsis (measured, not seen on a device). It is whole from about a 364 dp phone.
+- The alternatives are worse on the brief's terms. 「質問のシステムプロンプト」 is 264.0 dp, whole only from about 408 dp, so it would be cut on most phones under 411 dp. 「質問共通プロンプト」 (198.0 dp) fits, but 共通 without a scope word such as 全 reads clipped. No natural nine-character title keeps both 質問 and システムプロンプト. Keep it.
+- For scale, the file's own 翻訳プロンプト is 154 dp in that toolbar.
+
+**4. Prompt editor.**
+- 「このプロンプトをリセットしますか？」 takes `llm_prompt_reset`'s リセット and is shaped like 「変更を破棄しますか？」. 「編集内容がデフォルトのプロンプトに置き換えられます。」 shares 編集内容 with `llm_prompt_discard_message`.
+- I tested デフォルトのプロンプト. 内蔵 is the file's word for bundled components (内蔵辞書, `settings_ocr_note_builtin` 内蔵) and does not fit a text template. デフォルト is the file's Default (`settings_anki_default`, `anki_card_type_section_default`), and nothing else on this screen says デフォルト.
+- 「直近の行（コンテキストが有効な場合）と、調べた文の周りの画面テキスト」 starts with `llm_prompt_kw_context_desc` byte for byte. 周り fits the text around a sentence on a manga page as well as on a visual novel's screen.
+- 「回答に使う言語（英語名、その言語での名称、言語コード）」 is a head noun with parentheses, like 「翻訳先の言語の英語名（例：English）」. It lists the parts in the order `AskPrompts.answerLanguage` writes them: "Japanese (日本語, ja)".
+- 「質問した単語（読みと、文中での活用形を含む）」: 読み is the pronunciation reading of `anki_content_reading` 「単語の読み（かな）」. 活用形 is the brief's "inflected forms", and it matches the word page's 活用 (`word_detail_group_conjugation`).
+- 「プロンプトには{word}が必要です。これがないと、質問した単語がモデルに伝わりません。」 is built like the {strings} line. It ends like `llm_prompt_advisory_missing_source` (…がモデルに伝わりません).
+
+**5. Anki page and its errors.**
+- The description introduces Anki to someone who has never heard of it: 「Ankiは、…人気の無料フラッシュカードアプリです。」. Then it names 間隔反復 (the retired, reviewed term, and the one Japanese Anki users use) and explains it in the same sentence: 忘れかけた頃に表示するため、難しい内容は頻繁に、簡単な内容はたまに.
+- Ankiアプリ heads the row (value AnkiDroid or kuma3 Anki) and the alert, with 「PlayTranslateがカードを保存するアプリを選択してください。」 under it. The button reads 「AnkiDroidをダウンロード」 or 「kuma3 Ankiをダウンロード」 (196 of 284 dp).
+- Android wording, checked: AOSP PermissionController (android13-release, values-ja) has `grant_dialog_button_allow` 「許可」 and `app_permissions` 「アプリの権限」. So アクセスを許可 uses the prompt's own verb, and the toast's 「アプリの権限」 is the title of the page that App info's 権限 row opens.
+- "Your Anki app" is お使いのAnkiアプリ in all four keys: the polite Japanese "your", with no あなた.
+- The two brand-only keys changed only the span (…大きすぎてAnkiに送信できません / Ankiが受け付けられません). The particles read the same after Anki.
+- The two shortened toasts. I measured the fuller wordings at 14 sp in 296 dp, and each needs a third line, which a toast drops:
+  - 「起動していることを確認して、もう一度お試しください」: 713.4 dp.
+  - 「起動中か確認して、もう一度…」: 643.4 dp.
+  - 「取得できませんでした。しばらくしてからもう一度お試しください」: 755.4 dp.
+
+  Both current texts are 587.4 dp, two lines. 再度お試しください and 後ほどお試しください are standard Japanese error closings. Each toast still says what failed, what to check and to try again; only words went, not facts.
+- The alert. 「ゲーム音声を録音しますか？」 is the question form of 「ゲーム音声を録音」, over 音声を録音 / キャンセル. The message reuses 直近数分間 and 実際のセリフの音声 from the switch's subtitle, then says 「設定からいつでも変更できます。」.
+- 「単語や文をフラッシュカードに保存」 is 208 of 216 dp, whole.
+
+**6. Audio recording alert.** 音声の録音エラー names PlayTranslate's audio recording (`audio_recording_row_failed` 音声の録音に失敗しました), not a screen recording. The body gives the fix first (ゲームを完全に終了してから … もう一度開いてください). PlayTranslate running is a state the reader is in (起動している状態で), not a step. Then comes one plain why, with no audio terms. `\n\n` appears once. The text is as short as the English.
+
+**7. Yomitan page.** 内蔵辞書 = `dictionary_title_builtin` (60 of 182 dp). 「オフにすると、他の辞書にない単語にのみ使用します」 fits two lines of 182 dp. It speaks in the app's voice, as `yomitan_styling_subtitle` 「オフにすると常にプレーンテキストで表示します」 does on the same page. Each reworded key lost only its clause: 「。内蔵辞書が最後の代替となります」 and 「内蔵辞書は最後になります。」. The rest is byte-identical, and `yomitan_single_dict_subtitle` still has no final 。, like its English.
+
+**8. Translation services.** `settings_llm_context_subtitle` adds only 「とDeepL」. `llm_backend_index_translate_note` adds only 「このテキストについての質問も送信される場合があります。」. Its も carries "there too" after the sentence that names Bilibili.
+
+**9. Voice page.** 「サービスの一覧に、このアカウントの音声がありません。」 says サービスの一覧 as `voice_service_model_not_listed_title` does. 音声ID = `voice_service_manual_voices_label`. 「サービスの設定」 byte-matches `voice_service_settings_row` inside 「」, as `voice_service_failure_rejected_asked` quotes it.
+
+**10. One label.** アプリで開く is the ordinary Japanese label for this action.
+
+### Source-side notes
+
+None.
+
+### Japanese appendix
+
+Placeholder contact points, read with real values: 「「Grammar breakdown」を削除しますか？」, 「「文法の解説」を削除しますか？」, 「AnkiDroidをダウンロード」, 「kuma3 Ankiをダウンロード」, 「PlayTranslateがカードを保存するアプリを…」, 「PlayTranslateの「アプリの権限」で許可できます。」, 「PlayTranslateが起動している状態で」, 「Ankiは、…」, 「Ankiアプリ」, 「お使いのAnkiアプリに / が…」, 「…大きすぎてAnkiに送信できません」, 「…Ankiが受け付けられません」, and 「保存した質問：0件」 through 「21件」. Latin values sit flush against the particle, as in the rest of the file.
+
+Register:
+- です/ます in alert bodies, toast sentences and subtitle sentences.
+- A noun or 体言止め on titles, rows, headers and buttons (回答するAIを選択, 保存した質問を追加, アクセスを許可, アプリで開く).
+- Legend lines are noun phrases with （）.
+- お使いの for "your", and no あなた.
+
+### Verdict (round 1)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬.
+
+The 57 values read as native Japanese and keep the file's terms: 質問, キャプチャしたテキスト, 削除, システムプロンプト, 内蔵辞書, 端末内のモデル, AI. Every cross-reference byte-matches its label: 「サービスの設定」, 「質問」, and the picker twin's second sentence.
+
+Not checked:
+- Nothing was seen on a device. All widths are the tool's font measurements at font scale 1.
+- The two shortened toasts (`anki_send_failed_message`, `anki_models_unavailable`) fill 587.4 of 592 dp. At any font scale above 1.0, their closing お試しください。 moves to a third line, which a toast drops. The English has room up to about 1.27. I found no natural Japanese that keeps all three facts in fewer dp. This is not a finding under the brief's scale-1 rule.
+
+### Disposition (round 1, 2026-12-08)
+
+Applied by the coordinator. Round 1 found nothing, so nothing was applied. Afterwards the analyzer reads missing=0 orphan=0 for the locale, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+### Round 2 (2026-12-08), final review after applying round 1
+
+Mechanical layer: `mech.py values-ja` -> `values-ja: 0 problems, 0 notes` (57 keys). `widths.py values-ja` -> `HARD rows over budget: 0`, with the one SOFT row `wide` that round 1 ruled on (`ask_prompt_system_editor_title`, 220 of 216 dp). `git diff --stat` of values-ja: 70 insertions, 20 deletions, the figures round 1 gave, and every value round 1 quoted is the value in the file. Round 1 applied nothing, so there is no change to check and nothing beside one that could break. A scan of the 57 added values (tags and spans stripped): no あなた, no em or en dash, no half-width punctuation or space touching Japanese. **No 🛑 issues.**
+
+#### Findings
+
+None. (`fixes/values-ja-r2.json` is an empty array.)
+
+#### Checked
+
+All 57 values, read by screen beside each screen's existing strings and its render code.
+
+- **Ask answer picker** (`AskPicker.populate`). 回答するAIを選択, and the gear's identical label read after 「Geminiによる回答」. The message keeps the twin's second sentence 設定は変更されません。 byte for byte. Its AI covers both lists: the online services, PlayTranslate Cloud included, and the on-device models. The headers オンラインのAIサービス / 端末内のモデル are `ask_no_llm_message`'s own words.
+- **Saved questions.** 保存した質問 in all nine keys. The delete alert read as one (`AskPresetEditorView.confirmDelete`): trash label 削除, 「「文法の解説」を削除しますか？」 (「「Grammar breakdown」を…」 alike), 「この保存した質問を「質問」セクションから削除します。」 with 「質問」 byte-matching `section_ask`, then the red 削除 beside キャンセル. The question hint says キャプチャしたテキスト, not 文.
+- **Ask settings page** (`AskSettingsActivity`). The header 保存した質問 sits over the subtitle-less row 保存した質問を追加, which by itself says the question is kept, then one row per question. 詳細設定 = `voice_service_advanced_header`. 全質問共通のシステムプロンプト keeps the term. Its subtitle names the three kinds with `ask_question_hint`'s 自由に入力 and `cd_word_explain`'s 用法を解説. The word row's 上のシステムプロンプト points at that row. 語学学習 over 質問 with 「保存した質問：0件」 to 「21件」.
+- **The four editor titles, judged afresh.**
+  - 保存した質問を追加 / 保存した質問を編集: an ordinary 追加 / 編集 pair, nothing dropped, whole everywhere (198 of 296 / 232 dp, 228 dp with Save in the bar; 144 dp in the 16 sp bold header over a game).
+  - 単語についての質問 (198 of 216 dp): names the question asked about a word. One reason beyond round 1's: the Japanese `section_ask` is 質問 itself, so the title already carries the section's word. "Ask word question" folds into it with nothing lost.
+  - 質問の共通プロンプト: not an order to ask. It names the section, echoes the row's 全質問共通, and cannot be taken for the Translation services editor's システムプロンプト. On a 360 dp phone it loses its last character (「質問の共通プロンプ…」, 212.7 dp) and is whole from about 364 dp. The title that keeps the term, 「質問のシステムプロンプト」, is 264.0 dp: below about 408 dp it shows 「質問のシステムプロ…」. システムプロンプト alone already takes 198 dp, so no natural nine-character title keeps both words. Kept, as round 1 did.
+- **Prompt editor** (`LlmPromptEditorActivity.onReset`). The title takes リセット; the message shares 編集内容 with the discard alert and uses the file's デフォルト; the buttons are リセット / キャンセル. In the legend, 調べた文 matches `llm_prompt_row_translation_subtitle` 「調べるフレーズごとに…」, 読み is `anki_content_reading`'s reading, and the {word} line is built like the {strings} line.
+- **Anki page.** 間隔反復 is explained in its own sentence. The Ankiアプリ row and alert, 「kuma3 Ankiをダウンロード」, アクセスを許可 and 「アプリの権限」 (round 1's AOSP check). お使いのAnkiアプリ in all four keys. The brand-only keys changed only the span. The offer alert reuses 直近数分間 and 実際のセリフの音声.
+  - Toasts, measured again at 14 sp in 296 dp. `anki_send_failed_message` and `anki_models_unavailable` take 294.0 dp on their second line; that is round 1's call, kept. Round 1 did not mention that `anki_permission_denied` is as tight: its first line 「アクセスが許可されていません。PlayTranslate」 is 295.2 dp, and at font scale 1.15 it needs a third line (the English stays on two lines up to 1.3). A shorter opening such as 「アクセス許可がありません。」 does not help: at 1.15 the unbreakable PlayTranslate still drops to line 2 and pushes the end to line 3. No change proposed; it fits at scale 1.
+- **Audio recording alert.** The fix comes first, PlayTranslate running is a state (起動している状態で), then one plain why. `\n\n` appears once.
+- **Yomitan.** 内蔵辞書; the subtitle fills its two lines of 182 dp; the two reworded keys lost only their clause.
+- **Translation services.** Only とDeepL, and only the last sentence, were added.
+- **Voice page.** 「サービスの設定」 byte-matches the row; 音声ID is the file's word.
+- **アプリで開く**, the ordinary label for this action.
+
+#### Verdict
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. I would ship the 57 values as they are. Not checked: nothing was seen on a device, and all widths are font measurements. The Android 13 wording (許可, アプリの権限) rests on round 1's AOSP check; I did not re-read AOSP (no browser this round).
+
+## Delta review 2026-12-15 (the Anki editor's Sentence header, the Yomitan page's Hanzi headers: 2 new keys, 1 existing key on a new screen)
+
+Mechanical layer: a scratch script given `values-ja` parses the file and finds `anki_group_sentence`, `yomitan_category_hanzi_frequency` and `word_detail_group_hanzi` once each. `git diff --stat` of values-ja: 3 insertions (the two new lines and one blank line), so `word_detail_group_hanzi` and everything else is unchanged. Each new key sits between its English neighbours: `anki_group_notes` / `anki_notes_hint`, and `yomitan_category_kanji_frequency` / `yomitan_category_pitch_accent`. None of the three values has a placeholder, `<xliff:g>`, markup, quote, apostrophe, Latin letter, dash, NBSP or stray space, and all are NFC. `scripts/l10n_diff.py --all` reports `values-ja missing=0 orphan=0 modified=0`. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Clean areas (checked, no findings)
+
+**`anki_group_sentence` 文.** `WordAnkiReviewBinder` builds it with `ankiGroupHeader` (`settings_group_header`, 11 sp `Text.PT.GroupHeader`, whose textAllCaps does nothing to kanji). Under it is one example row: the game sentence, its translation and an ×. The group is gone when the editor has no sentence.
+- The comment's rule holds. 文 is byte-identical to `anki_mode_sentence`, which is the chip at the top of the same editor (文 | 単語) and the workspace Sentence page's title. It is also the file's word for this idea everywhere else: 文カード (`anki_added_sentence_success`, `anki_content_flag_sentence`), 文モード, 文の音声.
+- The Word tab now reads 定義 / メモ / 文 / その他の例文 / スクリーンショット. 文 then その他の例文 relate the way "Sentence" then "More examples" do in English: the sentence the word was found in, then other examples. 例文 would lead into その他の例文 a little more smoothly, but it breaks the same-word rule, and 元の文 is `anki_content_sentence`, a field-content name on another page. It is the file's only one-character group header, which follows from the one-character chip it must match.
+
+**`yomitan_category_hanzi_frequency` 漢字の頻度.** It takes `word_detail_group_hanzi`'s 漢字, as the comment asks, in the 「Xの頻度」 shape of `yomitan_category_kanji_frequency`, so the two are byte-identical. That is correct, not a lost distinction. English borrows two words (kanji from Japanese, hanzi from Chinese); Japanese has one, 漢字, for Chinese characters in either language and either script. (From general knowledge: Japanese material on Chinese says 漢字, 簡体字, 繁体字, never a katakana ハンジ. Not checked against a source this round.) It reads as the character-level partner of 頻度 (`yomitan_category_frequency`) one row above.
+
+**`word_detail_group_hanzi` 漢字, on both screens.**
+- Word page (`WordDetailBinder`, character breakdown): 漢字 with the `word_detail_chars_count` badge 「3字」, the same as `word_detail_group_kanji` for Japanese. Unchanged and still right.
+- Yomitan page (`yomitanCategoryTitle`): with a Chinese source the sections read 単語 / 漢字 / 頻度 / 漢字の頻度 / 高低アクセント / 発音. Under every other source they read the same, since `yomitan_category_kanji` is also 漢字. The code names the section after the word-page group its dictionaries fill, and in ja that group is 漢字 under every source, so the two screens always agree. It also pairs with 漢字の頻度 two rows below.
+- Width: two to five characters at 11 sp in a full-width header; nothing to measure.
+
+### Source-side notes
+
+- 💬 `yomitan_category_kanji_frequency`'s comment does not say that a Chinese source swaps it for `yomitan_category_hanzi_frequency`, while `yomitan_category_kanji`'s comment names its swap. The new key's comment, directly below, covers it, so a translator reading in order is not misled. Optional, for symmetry: add "While the source language is Chinese the header is yomitan_category_hanzi_frequency."
+
+### Japanese appendix
+
+- All three are noun headers. The only particle is the の of 漢字の頻度, as in its sibling. No あなた, no punctuation, no Latin.
+- In ja the Chinese-source swap changes no visible text on either screen: `word_detail_group_kanji`, `word_detail_group_hanzi` and `yomitan_category_kanji` are all 漢字, and both frequency headers are 漢字の頻度. That is expected for Japanese.
+- Not checked: nothing was seen on a device.
+
+### Verdict
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬 in the translation, plus one 💬 source-side note on an English comment. `anki_group_sentence` 文: keep. `yomitan_category_hanzi_frequency` 漢字の頻度: keep. `word_detail_group_hanzi` 漢字: keep, on the word page and the Yomitan page.
+
+### Round 2 (2026-12-15), final review after applying round 1
+
+Mechanical layer: a scratch script given `values-ja` parses the file and the English one: no duplicate names, missing=0, extras=0, no `translatable="false"` entry in the locale. For the three keys and the two whose comments changed, neither side has a placeholder, `<xliff:g>`, `<b>`, `\n`, quote, apostrophe or stray space. `git diff` of values-ja is the two new lines (plus one blank line), each between its English neighbours (`anki_group_notes` / `anki_notes_hint`, `yomitan_category_kanji_frequency` / `yomitan_category_pitch_accent`). `scripts/l10n_diff.py --all`: `values-ja missing=0 orphan=0 modified=0`. **No 🛑 issues.**
+
+#### Findings
+
+None.
+
+#### Checked
+
+- **`anki_group_sentence` 文.** Rendered once, by `ankiGroupHeader` in `WordAnkiReviewBinder`; textAllCaps does nothing to kanji. The Word side reads 定義 / メモ / 文 / その他の例文 / スクリーンショット. It is byte-identical to the Sentence side's chip `anki_mode_sentence` (文 | 単語), as its comment asks, and 文 is the file's word for a sentence throughout (文カード, 文モード, 文の音声, キャプチャした文). 文 then その他の例文 relate as "Sentence" then "More examples" do. 例文 would lead into その他の例文 a little more smoothly, but it would break the same-word rule, so it is not a finding.
+- **`yomitan_category_hanzi_frequency` 漢字の頻度.** Takes `word_detail_group_hanzi`'s 漢字, as its comment asks, in the shape of its twin. Japanese has one word for Chinese characters, so the two headers being identical is correct. It reads as the character partner of 頻度 one row above.
+- **`word_detail_group_hanzi` 漢字.** The word page (`WordDetailBinder:1421`): the same header as `word_detail_group_kanji`, right for a Chinese word's character breakdown. The Yomitan page with a Chinese source (`yomitanCategoryTitle`): 単語 / 漢字 / 頻度 / 漢字の頻度 / 高低アクセント / 発音. That is the same text as under any other source, because `yomitan_category_kanji` is also 漢字, and it pairs with 漢字の頻度 two rows below. Grep: these three keys are used nowhere else.
+- **English comment of `anki_mode_sentence`** (now also the workspace Sentence page's title and the word of `anki_group_sentence`). `WorkspaceSentencePage.title` returns it, so the page is titled 文. That matches the 文 chip on the lookup page (文 | the word) that leads to that view, and `anki_group_sentence` is the same 文. The locale agrees.
+- **English comment of `yomitan_category_kanji_frequency`** (now names `yomitan_category_hanzi_frequency` as its Chinese-source twin). Both are 漢字の頻度, so the twins agree. This is round 1's source-side 💬 note, now applied in English.
+- **Round 1.** I agree with all of it: the three verdicts, the reasoning on 例文, and the reading of 漢字 for hanzi. I differ on nothing. Its one source-side note is now resolved. I did not re-check its claim about the × in the example row, which does not bear on the header.
+- Not checked: nothing was seen on a device.
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. `anki_group_sentence` 文, `yomitan_category_hanzi_frequency` 漢字の頻度 and `word_detail_group_hanzi` 漢字: keep.

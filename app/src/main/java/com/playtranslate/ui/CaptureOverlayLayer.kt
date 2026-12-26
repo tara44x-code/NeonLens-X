@@ -45,8 +45,9 @@ import kotlinx.coroutines.withContext
  * data has chips, as skeletons or with text); readings and word boxes are
  * built off the main thread ([pending] until they land, then
  * [onBoxesSettled] says whether anything was drawn). [expectsBoxes] says
- * before any paint whether [mode] has something to build from, which is
- * what a parked sheet stands on. Main thread only.
+ * before any paint whether [mode] has something to build from. What the
+ * capture's text takes of the layer is the same in every mode
+ * ([textRects]), which is what a host keeps clear of. Main thread only.
  */
 internal class CaptureOverlayLayer(
     ctx: Context,
@@ -100,9 +101,11 @@ internal class CaptureOverlayLayer(
     val pending: Boolean
         get() = if (mode == OverlayMode.DEFINITIONS) words?.pending == true else readingBuild != null
 
-    /** Every layout of the drawn boxes (a rebuild, a fill): the host
-     *  re-places anything it keeps clear of them. */
-    var onBoxesLaidOut: (() -> Unit)? = null
+    /** [textRects] may have changed: data was bound or dropped, or the
+     *  layer took a new size. Never a change of mode or a fill, which
+     *  leave the read text where it is. The host re-places anything it
+     *  keeps clear of the text. */
+    var onTextChanged: (() -> Unit)? = null
 
     /** An asynchronous build landed, with whether it drew anything. */
     var onBoxesSettled: ((hasBoxes: Boolean) -> Unit)? = null
@@ -110,6 +113,20 @@ internal class CaptureOverlayLayer(
     /** The Definitions card ended by its own means: the host closes as the
      *  user would ([WordLookupSession]'s class doc). */
     var onSessionEnded: (() -> Unit)? = null
+
+    /** The Definitions card opened a page of the floating workspace and
+     *  went for it: the host steps aside for the page and keeps the
+     *  presentation ([WordLookupSession]'s onPageOpened). Null (the
+     *  two-screen window) ends the presentation with the card, as
+     *  [onSessionEnded] does for any other end of the card's own. */
+    var onPageOpened: (() -> Unit)? = null
+
+    /** L1 or R1 on a Definitions card that holds the controller, with the
+     *  side it points to: the host steps its mode pill
+     *  ([WordLookupSession]'s onShoulderKey). Null (the two-screen window)
+     *  leaves those keys unhandled on the card. Set before the first paint;
+     *  a session takes it when it is built. */
+    var onShoulderKey: ((toRight: Boolean) -> Unit)? = null
 
     /** Where Definitions' dimming ([WordBoxesView.spotlight]) goes when the
      *  host keeps it apart from the boxes: the sheet keeps it beneath its
@@ -168,11 +185,12 @@ internal class CaptureOverlayLayer(
         this.capturedAtMs = capturedAtMs
         this.mode = mode
         repaint()
+        onTextChanged?.invoke()
     }
 
     /** More of the same capture translated: the chips fill in place. The
      *  reading hint and the word boxes are built from the groups, which a
-     *  fill never changes. */
+     *  fill never changes, and the read text stays where it is. */
     fun update(data: OneShotOverlayData) {
         this.data = data
         if (mode == OverlayMode.TRANSLATION) repaint()
@@ -195,10 +213,12 @@ internal class CaptureOverlayLayer(
     /** Nothing to paint any more (a status replaced the result, an edit
      *  orphaned the boxes): the boxes fade and the data goes. */
     fun clear() {
+        val held = data != null
         data = null
         cancelReadingBuild()
         releaseWords()
         hideChipsView(animated = true)
+        if (held) onTextChanged?.invoke()
     }
 
     /** The host's window is going. */
@@ -215,6 +235,26 @@ internal class CaptureOverlayLayer(
         !hasBoxes -> emptyList()
         mode == OverlayMode.DEFINITIONS -> words?.drawnRects().orEmpty()
         else -> chipsView?.getChildScreenRects().orEmpty()
+    }
+
+    /** What the capture's text takes of this layer, whatever [mode] paints
+     *  it and in None: the drawn rect of every group read
+     *  ([OneShotOverlayData.text]), where a translation chip rests, its
+     *  lines and the words boxed on them inside it. In this layer's
+     *  coordinates, the frame mapped onto its size as [screenLines] maps
+     *  it. Empty with no data bound, and while the layer has no size. (Its
+     *  size, not [isLaidOut]: a host that re-adds the layer keeps its size
+     *  and drops that flag until the next layout.) */
+    fun textRects(): List<Rect> {
+        val d = data ?: return emptyList()
+        if (width <= 0 || height <= 0) return emptyList()
+        val project = frameToLayer(d)
+        return d.text.map(project)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        onTextChanged?.invoke()
     }
 
     // ── Definitions: touches and keys ────────────────────────────────────
@@ -324,9 +364,10 @@ internal class CaptureOverlayLayer(
      *  re-show; it dies with the host. */
     private fun hideChipsView(animated: Boolean) {
         chipsPaint = null
-        val v = chipsView ?: return
-        v.animate().cancel()
-        if (animated) v.animate().alpha(0f).setDuration(FADE_MS).start() else v.alpha = 0f
+        chipsView?.let { v ->
+            v.animate().cancel()
+            if (animated) v.animate().alpha(0f).setDuration(FADE_MS).start() else v.alpha = 0f
+        }
     }
 
     /** The chips view for [config]. Built once, but its render config is
@@ -340,7 +381,6 @@ internal class CaptureOverlayLayer(
         }
         return chipsView ?: TranslationOverlayView(chipsCtx, oneShot = true, renderConfig = config).also {
             chipsView = it
-            it.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> onBoxesLaidOut?.invoke() }
             addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
     }
@@ -365,23 +405,30 @@ internal class CaptureOverlayLayer(
         val session = words ?: WordLookupSession(
             // The card acts in the app's context, as the drag lens's acts in
             // its service's: a page or Anki activity it starts is not tied
-            // to the game display. Its windows are the display's.
-            context = host.displayCtx.applicationContext,
-            displayCtx = host.displayCtx,
-            wm = host.wm,
-            overlayHost = host.overlayHost,
-            displayId = host.displayId,
+            // to the game display. Its windows are the display's. While it
+            // is up it takes the controller from the boxes, as the sheet's
+            // word lens takes it from the sheet, and B hands it back.
+            kit = LookupLensKit.overGame(
+                context = host.displayCtx.applicationContext,
+                displayCtx = host.displayCtx,
+                wm = host.wm,
+                overlayHost = host.overlayHost,
+                displayId = host.displayId,
+            ),
             density = density,
             view = view,
             scope = scope,
             tokenize = { text -> tokenizeLine(text, src) },
             onEnded = { onSessionEnded?.invoke() },
-            onBoxesSettled = { has -> onBoxesLaidOut?.invoke(); onBoxesSettled?.invoke(has) },
+            onPageOpened = { onPageOpened?.let { it(); true } ?: false },
+            onBoxesSettled = { has -> onBoxesSettled?.invoke(has) },
+            onShoulderKey = onShoulderKey,
         ).also { words = it }
         val load = { if (words === session) session.load(screenLines(d), screenshotPath, capturedAtMs) }
         if (isLaidOut && width > 0 && height > 0) load() else doOnNextLayout { load() }
     }
 
+    /** The words go, their card with them. */
     private fun releaseWords() {
         words?.release()
         words = null
@@ -403,12 +450,9 @@ internal class CaptureOverlayLayer(
      *  to an upright line, as the camera's projection does). Needs the
      *  layer laid out ([buildWords]). */
     private fun screenLines(d: OneShotOverlayData): List<OcrManager.OcrLine> {
-        val sx = if (d.screenshotW > 0) width.toFloat() / d.screenshotW else 1f
-        val sy = if (d.screenshotH > 0) height.toFloat() / d.screenshotH else 1f
-        fun project(r: Rect) = Rect(
-            Math.round((r.left + d.cropLeft) * sx), Math.round((r.top + d.cropTop) * sy),
-            Math.round((r.right + d.cropLeft) * sx), Math.round((r.bottom + d.cropTop) * sy),
-        )
+        val sx = frameScaleX(d)
+        val sy = frameScaleY(d)
+        val project = frameToLayer(d)
         val similar = kotlin.math.abs(sx - sy) <= 0.04f * maxOf(sx, sy)
         return d.groups.flatMapIndexed { gi, group ->
             group.lines.map { line ->
@@ -428,6 +472,26 @@ internal class CaptureOverlayLayer(
         }
     }
 
+    private fun frameScaleX(d: OneShotOverlayData): Float =
+        if (d.screenshotW > 0) width.toFloat() / d.screenshotW else 1f
+
+    private fun frameScaleY(d: OneShotOverlayData): Float =
+        if (d.screenshotH > 0) height.toFloat() / d.screenshotH else 1f
+
+    /** A rect of [d]'s crop in this layer's coordinates: offset by the crop
+     *  and scaled from the frame onto the layer's size, the one mapping
+     *  [screenLines] and [textRects] share. Needs the layer's size. */
+    private fun frameToLayer(d: OneShotOverlayData): (Rect) -> Rect {
+        val sx = frameScaleX(d)
+        val sy = frameScaleY(d)
+        return { r ->
+            Rect(
+                Math.round((r.left + d.cropLeft) * sx), Math.round((r.top + d.cropTop) * sy),
+                Math.round((r.right + d.cropLeft) * sx), Math.round((r.bottom + d.cropTop) * sy),
+            )
+        }
+    }
+
     companion object {
         private const val TAG = "CaptureOverlayLayer"
         const val FADE_MS = 150L
@@ -435,10 +499,5 @@ internal class CaptureOverlayLayer(
         /** The modes every layer paints; Definitions joins with a [LookupHost]. */
         val SUPPORTED_MODES: Set<OverlayMode> =
             setOf(OverlayMode.TRANSLATION, OverlayMode.FURIGANA, OverlayMode.NONE)
-
-        /** The modes a layer with a [LookupHost] paints: the game-display
-         *  hosts (the sheet, the dual-screen window), so what their controls
-         *  offer. */
-        val HOSTED_MODES: Set<OverlayMode> = SUPPORTED_MODES + OverlayMode.DEFINITIONS
     }
 }

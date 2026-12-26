@@ -1,16 +1,21 @@
 package com.playtranslate.ui
 
+import android.graphics.Rect
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContextWrapper
 import android.content.res.Resources
 import android.os.Bundle
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.webkit.WebView
 import android.widget.FrameLayout
 import com.playtranslate.R
 import com.playtranslate.model.ImportedSense
 import com.playtranslate.model.ImportedSenseGroup
+import com.playtranslate.model.ReadingRow
 import com.playtranslate.yomitan.YomitanDataStore
 import com.playtranslate.yomitan.YomitanDictionaryStore
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -29,6 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 import java.io.File
 
 /**
@@ -43,8 +50,9 @@ import java.io.File
  * death is recovered once per content and the notice shows the second
  * time; a document with nothing to draw takes no shell; the view is a
  * focus stop only while a row offers something to act on; a dictionary
- * store that fails costs a chunk its styling, never its rows; and a row that
- * gains dictionary content under its id is fed again, not patched.
+ * store that fails costs a chunk its styling, never its rows; a row that
+ * gains dictionary content under its id is fed again, not patched; and a
+ * hold on a row's word or on a reading copies it here, for every host.
  */
 @RunWith(RobolectricTestRunner::class)
 class DefinitionDocumentTest {
@@ -61,6 +69,10 @@ class DefinitionDocumentTest {
     private lateinit var doc: DefinitionDocument
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val actions = mutableListOf<Pair<String, String>>()
+    /** The taps on a row's text the host was told of, each with its row. */
+    private val texts = mutableListOf<Pair<String, DefinitionDocument.TextTap>>()
+    /** What the host was told of its marks: the tap, and the box or null. */
+    private val marks = mutableListOf<Pair<Int, DefinitionDocument.MarkBox?>>()
     /** The host's `onLayout` calls. */
     private var layouts = 0
 
@@ -80,7 +92,9 @@ class DefinitionDocumentTest {
             onLayout = { layouts++ },
             // Inline, so a step's sends have happened when it returns.
             buildOn = Dispatchers.Main.immediate,
+            onTextTap = { row, tap -> texts += row.id to tap },
         )
+        doc.onMark = { tapId, box -> marks += tapId to box }
     }
 
     @After fun tearDown() {
@@ -103,7 +117,7 @@ class DefinitionDocumentTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     private val view: DefinitionDocumentView get() = slot.getChildAt(0) as DefinitionDocumentView
-    private val web: WebView get() = view.getChildAt(0) as WebView
+    private val web: WebView get() = view.pageView as WebView
 
     /** The shell's page finished loading: what was queued for it runs. */
     private fun pageReady() {
@@ -125,11 +139,23 @@ class DefinitionDocumentTest {
         }
     }
 
-    /** The page reports a layout of row set [gen]. */
-    private fun layout(gen: Int, heightCssPx: Int, targets: String = "[]") {
+    /** The page reports a layout of row set [gen], with the word heads that
+     *  pin [heads] (rowId, top, height for each, as the page sends them),
+     *  the rows it replaced since its last report [redrawn] and the word
+     *  rows' labels [labels] (rowId, then the word's box and the readings'
+     *  box, four numbers each). */
+    private fun layout(
+        gen: Int,
+        heightCssPx: Int,
+        targets: String = "[]",
+        heads: String = "[]",
+        redrawn: String = "[]",
+        labels: String = "[]",
+    ) {
         val bridge = shadowOf(web).getJavascriptInterface("PTBridge")
-        bridge.javaClass.getMethod("onLayout", Int::class.java, Int::class.java, String::class.java)
-            .invoke(bridge, gen, heightCssPx, targets)
+        val s = String::class.java
+        bridge.javaClass.getMethod("onLayout", Int::class.java, Int::class.java, s, s, s, s)
+            .invoke(bridge, gen, heightCssPx, targets, heads, redrawn, labels)
         idle()
     }
 
@@ -137,6 +163,86 @@ class DefinitionDocumentTest {
         val bridge = shadowOf(web).getJavascriptInterface("PTBridge")
         bridge.javaClass.getMethod("onAction", String::class.java, String::class.java).invoke(bridge, domId, act)
         idle()
+    }
+
+    /** The page reports a tap on a row's text. */
+    private fun text(gen: Int, domId: String, tapId: Int, lang: String, dictId: String, text: String, offset: Int) {
+        val bridge = shadowOf(web).getJavascriptInterface("PTBridge")
+        val s = String::class.java
+        val i = Int::class.java
+        bridge.javaClass.getMethod("onText", i, s, i, s, s, s, i)
+            .invoke(bridge, gen, domId, tapId, lang, dictId, text, offset)
+        idle()
+    }
+
+    /** The page answers a mark. */
+    private fun marked(tapId: Int, left: Int, top: Int, width: Int, height: Int) {
+        val bridge = shadowOf(web).getJavascriptInterface("PTBridge")
+        val i = Int::class.java
+        bridge.javaClass.getMethod("onMark", i, i, i, i, i).invoke(bridge, tapId, left, top, width, height)
+        idle()
+    }
+
+    private fun wordSense(id: String) = DefRow.Sense(
+        id, number = null, pos = "", gloss = "gloss of $id",
+        examples = listOf(DefRow.Example("例文です", "", italic = false)), words = true,
+    )
+
+    // Mutations: a tap from a row set since replaced is taken; a row is
+    // named by its element's id; a tap outside its own text is taken.
+    @Test fun `a tap on a row's text reaches the host with its row, and one of another row set or of no row does not`() {
+        doc.setRows(listOf(wordSense("s0"), wordSense("s1")), "ja")
+        pageReady()
+
+        text(1, "k1", 7, "ja", "jt", "例文です", 2)
+
+        val (row, tap) = texts.single()
+        assertEquals("s1", row)
+        assertEquals(listOf<Any>(7, "例文です", 2, "ja", "jt"), listOf(tap.id, tap.text, tap.offset, tap.lang, tap.dictId))
+        // Another row set's tap, a row the document does not hold, and an
+        // offset that is in no text.
+        text(0, "k1", 8, "ja", "", "例文です", 2)
+        text(1, "k9", 9, "ja", "", "例文です", 2)
+        text(1, "k1", 10, "", "", "abc", 3)
+        text(1, "k1", 11, "", "", "abc", -1)
+        assertEquals(1, texts.size)
+    }
+
+    // Mutations: the page is told to paint when only asked to measure; a
+    // mark's loss is told as a box; the clear is not sent.
+    @Test fun `the page is asked for a mark and to clear it, and its answer or the mark's loss reaches the host`() {
+        doc.setRows(listOf(wordSense("s0")), "ja")
+        pageReady()
+
+        doc.mark(7, 2, 4, draw = false)
+        assertEquals("ptMark(7,2,4,false)", sent())
+        doc.mark(7, 2, 4, draw = true)
+        assertEquals("ptMark(7,2,4,true)", sent())
+        marked(7, 10, 20, 30, 16)
+        marked(7, 0, 0, 0, 0)
+        doc.unmark()
+        assertEquals("ptUnmark()", sent())
+
+        assertEquals(listOf(7, 7), marks.map { it.first })
+        val box = marks[0].second!!
+        assertEquals(listOf(10, 20, 30, 16), listOf(box.left, box.top, box.width, box.height))
+        assertNull("a box of no width is the mark gone", marks[1].second)
+    }
+
+    // Mutations: the box is placed by the screen alone; one out of sight is
+    // placed all the same.
+    @Test fun `a mark is on screen where the page drew it, and nowhere once none of it shows`() {
+        doc.setRows(rows(2), "ja")
+        pageReady()
+        layout(1, 400)
+        idle()
+
+        val out = Rect()
+        assertTrue(doc.markRectOnScreen(DefinitionDocument.MarkBox(10, 20, 30, 16), out))
+        val at = IntArray(2).also { view.getLocationOnScreen(it) }
+        // A JVM test's density is 1: CSS px are px.
+        assertEquals(Rect(at[0] + 10, at[1] + 20, at[0] + 40, at[1] + 36), out)
+        assertFalse(doc.markRectOnScreen(DefinitionDocument.MarkBox(10, 100_000, 30, 16), out))
     }
 
     private fun killRenderer() {
@@ -230,6 +336,96 @@ class DefinitionDocumentTest {
         assertEquals("a row the document does not hold is no tap", 1, actions.size)
     }
 
+    private fun clip(): String? =
+        activity.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+
+    // Mutations: the copy handed to the host, in place of the document's own
+    // or as well; a reading's hold copying the word, or another reading; a
+    // reading the row does not draw copying something, or raising the toast.
+    @Test fun `a hold on a row's word or on a reading copies it, with the Copied toast and the long press's haptic, and no host hears of it`() {
+        val today = DefRow.Word(
+            "today",
+            WordDefinitionData(
+                word = "今日", reading = null, senses = listOf(SenseDisplay(emptyList(), "today", emptyList())),
+                freqScore = 0, isCommon = false,
+            ).copy(
+                readingRows = listOf(
+                    ReadingRow("今日", "きょう", listOf(1), true),
+                    ReadingRow("今日", "こんにち", listOf(0), false),
+                ),
+            ),
+            speak = DefRow.Speak.IDLE, trailing = DefRow.Trailing.HIDE,
+        )
+        doc.setRows(listOf(today, row("w1")), "ja")
+        pageReady()
+        assertEquals("precondition: no haptic yet", -1, shadowOf(view).lastHapticFeedbackPerformed())
+
+        tap("k0", DefAction.COPY_WORD)
+        assertEquals("今日", clip())
+        assertEquals(activity.getString(R.string.toast_copied), ShadowToast.getTextOfLatestToast())
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, shadowOf(view).lastHapticFeedbackPerformed())
+
+        tap("k0", DefAction.copyReading(1))
+        assertEquals("the reading alone, without its accent's numbers", "こんにち", clip())
+        tap("k0", DefAction.copyReading(0))
+        assertEquals("きょう", clip())
+        tap("k1", DefAction.COPY_WORD)
+        assertEquals("the row the hold was on", "w1", clip())
+        assertEquals(4, ShadowToast.shownToastCount())
+
+        // A reading the row does not draw, and a copy that names none.
+        activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("test", "kept"))
+        tap("k0", DefAction.copyReading(2))
+        tap("k1", DefAction.copyReading(0))
+        tap("k0", "copy:r:x")
+        tap("k99", DefAction.COPY_WORD)
+        assertEquals("the clipboard is as it was", "kept", clip())
+        assertEquals("no toast", 4, ShadowToast.shownToastCount())
+
+        assertTrue("none of it was the host's: $actions", actions.isEmpty())
+    }
+
+    // Mutations: the label's box is the ring's; a row with no label, or a
+    // button, rings its own rect; the readings box joins the word's.
+    @Test fun `a row's ring is around its label, a button's and an unlabelled row's around themselves`() {
+        doc.setRows(rows(3), "ja")
+        pageReady()
+        layout(
+            1, 300,
+            """["k0","open",0,0,300,100,"k0","speak",200,5,40,40,"k1","open",0,100,300,100,"k2","open",0,200,300,100]""",
+            labels = """["k0",16,9,96,22,0,0,0,0,"k1",16,109,80,22,16,142,120,20,"k9",1,1,1,1,0,0,0,0]""",
+        )
+        assertEquals(
+            "the readings box of none is no box; a row the document does not hold has no label",
+            mapOf(
+                "w0" to DocLabel("w0", DocBox(16, 9, 96, 22), null),
+                "w1" to DocLabel("w1", DocBox(16, 109, 80, 22), DocBox(16, 142, 120, 20)),
+            ),
+            doc.labels,
+        )
+        val at = IntArray(2).also { view.getLocationOnScreen(it) }
+        fun ring(rowId: String, act: String) = Rect().also { assertTrue(doc.ringRectOnScreen(rowId, act, it)) }
+        fun rect(rowId: String, act: String) = Rect().also { assertTrue(doc.rectOnScreen(rowId, act, it)) }
+        // A JVM test's density is 1: CSS px are px.
+        assertEquals(Rect(at[0] + 16, at[1] + 9, at[0] + 112, at[1] + 31), ring("w0", DefAction.OPEN))
+        assertEquals("the word and the readings under it", Rect(at[0] + 16, at[1] + 109, at[0] + 136, at[1] + 162), ring("w1", DefAction.OPEN))
+        assertEquals("a button is ringed whole", rect("w0", DefAction.SPEAK), ring("w0", DefAction.SPEAK))
+        assertEquals("a row with no label is ringed whole", rect("w2", DefAction.OPEN), ring("w2", DefAction.OPEN))
+        assertEquals("moving on still goes by the whole row", Rect(at[0], at[1], at[0] + 300, at[1] + 100), rect("w0", DefAction.OPEN))
+
+        doc.setRows(listOf(row("other")), "ja")
+        assertEquals("a new row set starts with none", emptyMap<String, DocLabel>(), doc.labels)
+    }
+
+    @Test fun `the heads a report names are kept by their rows' own ids, and a new row set starts with none`() {
+        doc.setRows(rows(2), "ja")
+        pageReady()
+        layout(1, 200, """["k0","open",0,0,300,100,"k1","open",0,100,300,100]""", """["k0",10,40,"k1",110,44,"k9",0,40]""")
+        assertEquals(mapOf("w0" to DocHead("w0", 10, 40), "w1" to DocHead("w1", 110, 44)), doc.heads)
+        doc.setRows(listOf(row("other")), "ja")
+        assertEquals(emptyMap<String, DocHead>(), doc.heads)
+    }
+
     @Test fun `a cursor on an answer's X moves to the row's explain button when the X goes, and the page is told`() {
         doc.setRows(rows(2), "ja")
         pageReady()
@@ -316,6 +512,24 @@ class DefinitionDocumentTest {
         assertTrue(view.isFocusable)
         doc.setRows(listOf(DefRow.Word("u", data.copy(importedGroups = emptyList()), opens = false)), "ja")
         assertFalse(view.isFocusable)
+    }
+
+    // Mutations: the block is a stop whatever it holds; it is one only by
+    // its curation; a block not told to follow links is a stop for one.
+    @Test fun `a page's imported block is a focus stop once the page lays out a link in it, and the link's tap reaches the host`() {
+        val groups = listOf(ImportedSenseGroup("Dict", listOf(ImportedSense("one")), dictId = "d"))
+        val ref = DefAction.reference(0, "猫", "ねこ")
+        doc.setRows(listOf(DefRow.Imported("imp", groups, links = true)), "ja")
+        pageReady()
+        assertFalse("nothing is known of its content yet", view.isFocusable)
+        // Its definitions hold no link: the block alone, which takes no tap.
+        layout(1, 100, """["k0","",0,0,300,100]""")
+        assertFalse(view.isFocusable)
+        layout(1, 100, """["k0","",0,0,300,100,"k0","$ref",40,30,60,20]""")
+        assertTrue(view.isFocusable)
+        assertEquals(listOf<NavTarget?>(DocNavTarget(doc, "imp", ref)), doc.navActions().map { it.target })
+        tap("k0", ref)
+        assertEquals(listOf("imp" to ref), actions)
     }
 
     @Test fun `emptying keeps the shell at one pixel for the rows that follow`() {

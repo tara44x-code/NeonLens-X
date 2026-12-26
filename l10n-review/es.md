@@ -1029,3 +1029,600 @@ Round-1 changes checked. Nothing moved beyond the Disposition: the file's hash e
 - **Widths, in Roboto.** Everything fits: hub summaries (180 dp at most, of 216), status values, the key hint (DroidSansMono, 211 of about 280 dp), the level segments, Load more, and the toast (2 lines through 1.3× text size).
 
 Left open: the optional 💬, and the code finding round 1 recorded (the cloud page's cooldown line takes an English description from `PtCloudErrors`), which no string can fix.
+
+## Delta review 2026-11-16 (Ask and word explain, voice service, imported recordings, PlayTranslate Cloud account, Anki notes, Japanese part-of-speech labels: 206 new keys and 7 changed)
+
+Mechanical layer: `mech_check.py --locale es --aapt2` -> `es: 213 keys checked, 0 errors, 1 warnings, aapt2 ok` (the warning: `pos_prenominal` identical to English, judged below); `l10n_diff.py --english-base <l10n-sync English>` -> `values-es missing=0 orphan=0 modified=7`, the 7 MODIFIED being exactly the 7 changed keys of this delta, each already carrying the new English meaning. **No 🛑 issues.**
+
+Also checked: `git diff` of the locale file adds exactly the 213 delta keys (206 new, 7 replaced in place) and deletes four keys English no longer has (`lens_also_matches`, `pt_cloud_key_label`, `pt_cloud_key_hint`, `tts_voice_picker_title`: present in the `l10n-sync` English, absent from HEAD), so the analyzer's `orphan=0` is right. No other value moved. The mechanical warning is judged correct: `pos_prenominal` «Prenominal» is the Spanish linguistic term itself (posición prenominal), not an untranslated string.
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| anki_content_notes_desc | ⚠️ | La nota que escribes en la tarjeta antes de guardarla. Queda vacío si no escribes ninguna. | La nota que escribes en la tarjeta antes de guardarla. El campo queda vacío si no escribes ninguna. | The second sentence has no subject, and the only noun before it is «La nota», which «vacío» does not agree with, so it reads as an agreement slip. Naming the field fixes it, as `anki_content_none_desc` does («el campo de Anki permanece vacío»). |
+| pt_cloud_trial_until | 💬 | Prueba gratuita hasta <xliff:g id="end" example="Nov 3, 3:42 PM">%1$s</xliff:g> | Prueba gratuita hasta el <xliff:g id="end" example="Nov 3, 3:42 PM">%1$s</xliff:g> | The bare «hasta» is right for the hub digest, whose value can be a time. On the page, though, the value always starts with the day: `PtCloudSettingsActivity` fills it through `CooldownTimeLabel.formatDateTime`, the locale's date-then-time pattern («3 nov, 15:42»). «hasta el 3 nov, 15:42» is the natural form, and it matches the page's own «Prueba finalizada el» and «desde el». |
+| pt_cloud_member_until | 💬 | Miembro hasta <xliff:g id="end" example="Dec 5, 3:42 PM">%1$s</xliff:g> | Miembro hasta el <xliff:g id="end" example="Dec 5, 3:42 PM">%1$s</xliff:g> | Same as the row above: the same formatter, and always a date first. |
+| voice_service_failure_rate_limited | 💬 | Se agotó el límite de solicitudes o la cuota del servicio. | Se alcanzó el límite de solicitudes del servicio o se agotó su cuota. | «agotar» fits a quota but not a limit. A limit is reached, and that is the file's own word pairing: «límite diario alcanzado» beside «cuota mensual agotada». |
+| voice_service_failure_server_error | 💬 | El servicio tuvo un error (HTTP <xliff:g id="status" example="503">%1$d</xliff:g>). | El servicio devolvió un error (HTTP <xliff:g id="status" example="503">%1$d</xliff:g>). | «tuvo un error» follows the English "had an error" word for word. For a service answering with an HTTP status, «devolvió un error» is the usual technical phrase, and it pairs with «rechazó la solicitud (HTTP 400)» in the next string. |
+
+### Clean areas (checked, no findings)
+
+**Open question from the translator: `overlay_mode_option_definitions` «Definiciones» in the four-segment control. It fits; keep it.** The control is the capture's floating mode pill (`OverlayModePill`, built by `buildPillToggle`). A capture on Japanese offers four segments: Traducción, Furigana, Definiciones, Ninguno. The camera and import tools, live mode and the Settings toggle offer only Translation and the hint mode, so «Definiciones» never shares their two-segment controls.
+- Labels are 13 sp, autosize down to 10 sp, then ellipsize. Four segments get 8 dp side padding each.
+- The selected segment is sans-serif-medium plus BOLD, which Android serves from Roboto Black (weight 800 rounds up to Black). Measured with Robolectric's Roboto: «Definiciones» is 73.4 dp in Black at 13 sp and 72.4 dp in Medium. English "Translation" is 67.2 dp in Black.
+- The pill sizes each segment to its widest label: max(78 dp, ceil(73.4) + 16) = 90 dp. With the 6 dp track inset, the 8 dp capsule inset, the 4 dp gap and the 38 dp X, the whole pill is 416 dp. Its window parent leaves the display width minus a 16 dp end margin, so every label shows at the full 13 sp on any display at least 432 dp wide. That covers every phone in landscape and the Thor (English needs 408 dp).
+- Narrower displays (phones in portrait) shrink the toggle (`OverlayModePillWidthTest`, "the X stays on screen"), so each label gets (W − 16 − 50 − 6) / 4 − 16 dp:
+  - 411 dp: 68.8 dp, «Definiciones» at 12 sp (67.8 Black).
+  - 393 dp: 64.3 dp, 11 sp (62.1).
+  - 360 dp: 56.0 dp, 10 sp. Unselected it fits (Medium 55.7). Selected, Black is 56.5 dp, 0.5 dp over. That is inside this tool's error (Java2D against Skia), and the pill fits from 362 dp up. English also drops to 10 sp at 360 dp.
+- No shorter Spanish word means the same thing. «Definición» reads as a single definition. «Consulta» names the gesture (`icon_action_tap_to_lookup`), not the mode. «Definiciones» also matches `word_detail_group_definitions` and `anki_group_definitions`.
+- The other host is the two-screen capture-mode row (`fragment_translation_result.xml` `captureModeRow`, 14 dp paddings, the plain `buildPillToggle`). It shows «Definiciones» at 13 sp from a 392 dp wide row up, and it reaches its ellipsis only below 324 dp.
+
+**Ask section and the word page's "In this sentence" group.**
+- **Header and cards.** «Preguntar» stands as the section name. It is an infinitive among noun headers, a normal Spanish choice for an action section. The alert avoids it as a subject. The eye's label says «la sección Preguntar», since «Mostrar u ocultar preguntar» would not parse. Its siblings «Mostrar u ocultar la traducción / las palabras / el original» keep the same frame.
+- **Status lines.** «Preguntando a Gemini…» has the personal «a». «Preguntando…», «Respuesta de Gemini» (also natural with an on-device model's name), «Esta respuesta alcanzó el límite de longitud y quedó cortada.», «⚠ Las respuestas pueden revelar la traducción oculta.» and the out-of-scope line all read natively. Its three nouns («su significado, su gramática o su vocabulario») are idiomatic.
+- **Failure.** «No se pudo obtener una respuesta.» is followed by the pill wording on a second line. «Reintentar» is the file's Try again (`update_error_retry`).
+- **The alert, read as title, body and button.**
+  - Title: «Para preguntar necesitas un modelo de IA». It avoids the calque «Preguntar necesita…».
+  - Body: «Tu pregunta sobre esta frase se envía a un modelo de IA. En Servicios de traducción, añade un servicio de IA en línea o activa un modelo en el dispositivo.»
+  - Button: «Servicios de traducción».
+  - Both references byte-match `settings_cell_translation_services`. «en línea» and «en el dispositivo» are the page's own words (`settings_header_online_translations`, `llm_prompt_advisory_too_long`).
+- **Preset chip.** «Análisis gramatical» is the standard Spanish term for a point-by-point grammar breakdown. At 12 sp medium it is 103 dp, against 113 for English, in a wrap-content chip.
+- **Hint.** «Haz tu propia pregunta…» is 173.3 dp at 16 sp, against 172.1 for English, so it needs nothing more than the English already does.
+- **Word explain.** `cd_word_explain` «Explicar su uso en esta frase» («su» is the row's word), `word_explain_title` «En esta frase» (a few words, uppercased by the style) and `word_explain_ask` «Explicar cómo se usa esta palabra». «frase» is the file's sentence word (31 uses, against 0 of «oración» for "sentence").
+
+**Word list and definitions.**
+- «Palabras · 6».
+- «Las definiciones requieren Android System WebView.»: Android shows the WebView app under that English name in Spanish too.
+- «Integrado» is masculine for «diccionario», the file's «diccionario integrado» (Settings, `anki_content_glossary_primary_desc`). It is drawn as an HTML title (`DefRowHtml`), so its width is no issue.
+- **POS labels.** They follow the file's sentence case («Verbo auxiliar»).
+  - «Verbo godan / ichidan / suru / kuru …» keep the romanized class, as Spanish learner grammars do. «Adjetivo -i / -na / -no …» and «Adverbio -to» use the «adjetivos -i / -na» convention of Spanish Japanese textbooks.
+  - «Transitivo» and «Intransitivo» agree with the verb they stand beside («Verbo godan · Transitivo»), and with «Sustantivo» before «Verbo suru».
+  - «Cópula», «Sin clasificar», «(especial)» and «(irregular)» are all right.
+  - No label holds «·», «・» or «/». The hyphen of «-i» matches the English "I-adjective" and splits nothing (`localizePos` joins on " · ").
+
+**Anki.**
+- **The notes alert, read as a set.** Title «No hay ningún campo para tu nota». Body: «…ningún campo asignado a “Notas”… ¿Guardar la tarjeta sin ella?». Buttons «Guardar de todos modos» (the file's `llm_prompt_save_anyway`) and Cancel. «asignado a» is the picker's verb (`anki_content_source_pick_title` «Asignar …»), and «Notas» byte-matches `anki_content_notes` and `anki_group_notes`.
+- **Editor box.** «Añade una nota a esta tarjeta» and «Borrar la nota» («Borrar» is the file's Clear).
+- **Yomitan rows.** «Definiciones (formato de Yomitan)» and «Diccionario principal (formato de Yomitan)». The two descriptions keep the Lapis field names verbatim in the `\"…\"` style of their `anki_content_*` siblings («Para \"MainDefinition\" de Lapis»).
+- **Toast.** «Añadido a Anki (servicio de voz no disponible, se usó la voz del dispositivo)» keeps the family's «Añadido a Anki (… no disponible)» frame. It wraps to 2 lines at 296 dp (283.7 + 179.0 dp), the toast's limit.
+
+**Capture overlay and icon actions.**
+- «Activar la consulta al tocar» uses the file's lookup noun («consultas de palabras», `settings_yomitan_empty_summary`). It is verb-led like its neighbours («Capturar pantalla», «Cambiar el idioma del juego»).
+- «Superposiciones: Traducción. Toca para cambiar.» reuses `floating_menu_panel_overlays`. «Ocultar las opciones de superposición» is the X's label.
+- «Ninguno» agrees with «modo» and is the file's None (`settings_digest_none`).
+
+**PlayTranslate Cloud, read by state family.**
+- **Each state reads the same in the pill, the hub and the page.**
+  - Trial ended: «prueba gratuita finalizada» / «Prueba finalizada» / «Prueba finalizada el 3 nov».
+  - Membership inactive: «membresía inactiva» / «Membresía inactiva» / «Membresía inactiva desde el 3 nov» and «Sin membresía activa».
+  - Terms not accepted: «términos no aceptados» / «Términos no aceptados» / the notice card «Términos no aceptados» and «En pausa hasta que se acepten los términos.»
+  - Closed: «servicio cerrado» / status «Cerrado» / «PlayTranslate Cloud ha cerrado» and «El servicio ya no está disponible.»
+  - The four stay distinct. Pills are lowercase after the colon, as in the existing family («…: detenido»).
+- **Widths.**
+  - The pill text column on a 360 dp phone is 176 dp (328 dp pill less logo, paddings and two 48 dp buttons). All four pills take 2 lines; the longest first line, «PlayTranslate Cloud: prueba», is 174.8 dp.
+  - Hub digests at 13 sp, of 216 dp: «Prueba gratuita hasta 15:42» 160 dp, with a 12-hour clock 185 dp; «Términos no aceptados» 137.
+  - Toolbar titles: «PlayTranslate Cloud (alfa)» is 233 dp at 20 sp medium (English 251); «Términos y privacidad» 198.
+  - «tu@example.com» is shorter than the English hint.
+  - «IA» is shorter than «LLM».
+- **Sign-in.**
+  - «Prueba PlayTranslate Cloud gratis» and «Iniciar prueba gratuita».
+  - The plural «Te enviamos un código a you@example.com. Es válido durante 10 minutos.», with «1 minuto» in `one`.
+  - «Enviar un código nuevo», and the strings that refer to it say «envía un código nuevo» / «envía uno nuevo».
+  - «Usar otro correo electrónico», and «introdúcelo», the file's verb (`llm_backend_invalid_key_alert_message_fmt`).
+  - The error notices use the file's «No se pudo …» and «Inténtalo de nuevo …».
+- **Terms.** «Acepto los» + «términos y la política de privacidad» reads «Acepto los términos y la política de privacidad». The page is titled «Términos y privacidad», which the link comment allows. «Aceptar», «Ver términos» and «Acepta los términos para continuar.» complete the set.
+- **Join.** «¿Ya te uniste? El pago puede tardar unos segundos en procesarse.» «Únete a PlayTranslate Cloud» (Ko-fi's own Spanish says «membresía»). «Añade una membresía de Ko-fi para…», with Ko-fi as written. «Suscríbete con you@example.com para que se vincule automáticamente a esta cuenta.»
+- **Sign-out.** Title «¿Cerrar sesión en PlayTranslate Cloud?», a body that names the device, the key and the account, and the button «Cerrar sesión».
+- **Page copy.** The headline, the intro (with no "instead" calque), «Funciones» and the privacy footnote are fine. «Fuera de línea ahora mismo» keeps the server's offline state apart from the device's «sin conexión», and the two sign-in notices say the same.
+
+**The 7 changed keys.** Each carries the new English and none keeps the old meaning:
+- «Configuración avanzada de IA».
+- «…Envía a los traductores de IA…»: «en línea» stays in the opening «Solo en línea.», as before.
+- «…se envían a los traductores de IA…».
+- «IA».
+- «Procesamiento de imágenes potente»: number agreement ties «potente» to «procesamiento», not «imágenes».
+- «OCR más potente en una GPU del servidor, sin consumir los recursos de tu dispositivo.»
+- «Traducciones premium».
+
+"AI" is «IA» everywhere: the chip, «de IA» in the header and both subtitles, «modelo de IA» / «servicio de IA» in the alert, «voz de IA» on the voice page. «LLM» is left only in `settings_debug_force_mmap_weights` and in banner comments, as the glossary says.
+
+**Voice service.**
+- **Rows.** «Servicio de voz», which stays clear of the device rows' «En línea» / «Sin conexión». «Conectar un servicio de voz» / «Usa una voz de IA en línea con tu propia clave de API». «Ajustes del servicio», «Sin voces», «Sin motor de texto a voz» (`tts_no_engine_dialog_title` «Sin texto a voz»).
+- **Service page.** «Servicio», «Compatible con OpenAI», «URL de la solicitud», «Clave de API» (= `llm_backend_api_key_label`), «Modelo», «Elegir», «Instrucciones de voz», «Avanzado», «Solicitud», «ID de voz, uno por línea», «Quitar servicio» (Quitar = the file's Remove).
+- **Literal tokens.** The legend keeps all eight tokens intact.
+- **Cross-references.** All byte-match: «Toca Modelo» ×2 = `voice_service_row_model`; «otro modelo en Ajustes del servicio» = `voice_service_settings_row`.
+- **Alerts, read as sets.**
+  - Remove: «¿Quitar el servicio de voz?», the body, «Quitar servicio».
+  - «Aún no se puede guardar», over each issue line.
+  - «No se pudo comprobar la clave» and «Este modelo no está en la lista del servicio», over «Guardar de todos modos» / Cancel.
+  - «No se ha introducido ninguna clave de API.» stands as a statement above both of its follow-ups.
+  - «no se pudieron comprobar la URL ni la clave de API» agrees in the plural.
+- **Failure lines.** They read as one family, apart from the two 💬 above.
+
+**Imported recordings.**
+- **Group.** «Grabaciones importadas», «Archivo android.db», «Cargar archivo android.db». The subtitle says the user gets the file («Tendrás que conseguir este archivo por tu cuenta») and names no language, community name or website. It uses the file's «ajustes de texto a voz».
+- **Progress.** «Cargando archivo android.db», «1,2 GB de 5,8 GB copiados» («copiados» agrees with gigabytes), «Comprobando el archivo…».
+- **Remove alert.** «¿Quitar el archivo android.db?», «El archivo se elimina de la app…», with the button «Quitar archivo android.db». Remove and Delete stay apart, as in English.
+- **Failures.** «No se pudo cargar el archivo» over the four reasons. The English causes sit after a colon or in parentheses.
+- **Digest.** «Archivo android.db cargado» is 159.5 dp at 13 sp in the 216 dp single-line summary. That leaves about 47 dp for « · engine · voice» on a 360 dp phone, where English leaves 81. The engine name clips in both, and the digest leads, as the comment orders. Noted, not a finding.
+
+### Spanish appendix
+
+- **Placeholder grammar, read with real values.**
+  - «Preguntando a Gemini…», «Respuesta de Qwen 3.5 2B».
+  - «PlayTranslate Cloud solo responde…», «PlayTranslate Cloud: membresía inactiva».
+  - «Prueba gratuita hasta 15:42» (hub).
+  - «Prueba finalizada el 3 nov 2025», «Membresía inactiva desde el 3 nov».
+  - «Te enviamos un código a you@example.com. Es válido durante 1 minuto / 10 minutos.»
+  - «Suscríbete con you@example.com para que…», «Acepto los términos y la política de privacidad».
+  - «La solicitud indicaba la voz Coral y el modelo gpt-4o-mini-tts.», «El modelo tts-1 no puede usar…», «no incluye tts-1-hd».
+  - «(HTTP 503)».
+  - «Este archivo está incompleto: tiene 2,1 GB de 5,8 GB.»
+  - «Error al leer este archivo: database disk image is malformed».
+  - «Superposiciones: Definiciones.», «Añadido a Anki (…)», «Compatible con ElevenLabs».
+  - The `<plurals>` covers one/other, the set this doc gives for es.
+- **Agreement with implied nouns.** «Transitivo» / «Intransitivo» (verbo), «Integrado» (diccionario), «Ninguno» (modo), «Cerrado» (servicio), «Archivo android.db cargado», «ID … uno por línea». The one slip is `anki_content_notes_desc` (finding).
+- **¿ ¡.** Every question opens with ¿: «¿Ya te uniste?», «¿Cerrar sesión en …?», «¿Quitar el servicio de voz?», «¿Quitar el archivo android.db?», «¿Guardar la tarjeta sin ella?». No string exclaims.
+- **Register and neutral vocabulary.**
+  - tú throughout, no vosotros.
+  - «correo electrónico», «introducir» (the file's verb), «membresía» (accepted by the RAE and used by Ko-fi), «caducado», «contacta con», «app».
+  - Preterites («Te enviamos», «¿Ya te uniste?», «se usó») read naturally on both sides of the Atlantic.
+
+### Source-side notes
+
+- `CooldownTimeLabel.format` writes a date more than a day out with the fixed pattern `SimpleDateFormat("MMM d", Locale.getDefault())`, not the locale's best pattern. So the hub digest `settings_pt_cloud_summary_trial` reads «Prueba gratuita hasta nov 3» in Spanish, where Spanish writes «3 nov», and the cooldown labels that share `format` do the same. The page's dates go through `getBestDateTimePattern` and come out in Spanish order. No string can fix it (from the code; the Spanish month abbreviation's exact form was not checked on a device).
+- Correction to this section: the two mentions of Ko-fi's own Spanish using «membresía» (Join, and the appendix) are not checked; no web source was read. «membresía» stands on the RAE's dictionary and on its use across Latin American and Spanish subscription UIs, not on Ko-fi.
+
+### Disposition (2026-11-16)
+
+All 5 findings in the table applied byte-exact (1 applied: `⚠️`; 4 💬: `pt_cloud_trial_until`, `pt_cloud_member_until`, `voice_service_failure_rate_limited`, `voice_service_failure_server_error`). The CooldownTimeLabel.format date order (fixed "MMM d") is a code finding reported to the developer. After applying: `es: 213 keys checked, 0 errors, 1 warnings, aapt2 ok`; only delta keys changed (scope check).
+
+### Round 2 (2026-11-16), final review after applying round 1
+
+Mechanical layer: `mech_check.py --locale es --aapt2` -> `es: 213 keys checked, 0 errors, 1 warnings, aapt2 ok` (the warning is `pos_prenominal` identical to English, already judged correct in round 1); `l10n_diff.py --english-base <l10n-sync English>` -> `values-es missing=0 orphan=0 modified=7`, the 7 being the changed keys, each now carrying the new English; README `readme_l10n_check.py es` -> `[PASS] es -> readme/README.es.md`.
+
+Round-1 changes checked (each compared byte for byte with the table's `suggested` cell; `scope_check.py es` -> `OK; 213 delta keys differ from HEAD`, nothing outside the delta moved):
+- `anki_content_notes_desc`: landed. «El campo queda vacío…» now names its subject, the same noun as `anki_content_none_desc`.
+- `pt_cloud_trial_until`: landed. Read through the code: `PtCloudSettingsActivity.accountLine` fills it with `CooldownTimeLabel.formatDateTime` (the best pattern for `MMMdHm` / `MMMdhm`), so it shows «Prueba gratuita hasta el 3 nov, 15:42». The title is `Text.PT.RowTitle` with no `maxLines`, so the extra «el» wraps and clips nothing. The hub digest `settings_pt_cloud_summary_trial` keeps the bare «hasta», as round 1 ruled.
+- `pt_cloud_member_until`: landed, same formatter and the same widget: «Miembro hasta el 5 dic, 15:42».
+- `voice_service_failure_rate_limited`: landed. It reads well beside its family under «El servicio de voz no respondió», and «alcanzar el límite» now matches the pill's «límite diario alcanzado».
+- `voice_service_failure_server_error`: landed. «devolvió un error (HTTP 503)» pairs with the next line, «rechazó la solicitud (HTTP 400)». No other string quotes either line.
+
+#### Findings (round 2)
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| anki_content_glossary_primary_desc | 💬 | Solo las definiciones del primer diccionario de tu orden que tenga la palabra resaltada, escritas tal como las escribe <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>. El diccionario integrado va al final. Para \"MainDefinition\" de <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>. | Solo las definiciones del diccionario de mayor prioridad que tenga la palabra resaltada, escritas tal como las escribe <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>. El diccionario integrado va al final. Para \"MainDefinition\" de <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>. | «el primer diccionario de tu orden» follows "the first dictionary in your order" word for word, and «de tu orden» is not how Spanish names a user's ordering. The file already names this concept on the Yomitan page: `yomitan_single_dict_subtitle` «el diccionario de mayor prioridad que tenga resultados; el diccionario integrado es la alternativa final». The suggestion reuses that phrase, and «va al final» still follows from it. Optional. |
+
+**Fresh read, by screen.** I read all 213 keys against their comments and their neighbours in the file.
+- **Ask section and "In this sentence".** The header «Preguntar» sits among «Original / Traducción / Palabras», and the eye's label keeps the «Mostrar u ocultar la …» frame of its three siblings. «Preguntando a Gemini…» has the personal «a». «Respuesta de Qwen 3.5 2B» works for an on-device model too. The alert reads as one set: title «Para preguntar necesitas un modelo de IA», a body that names «Servicios de traducción», and a button with the same words, both byte-matching `settings_cell_translation_services`. «Reintentar» is the file's Try again. «frase» is the file's sentence word; «oración» is not used anywhere.
+- **Word list, definitions, POS.** They are in sentence case like the existing `pos_*` labels («Verbo auxiliar»). «Transitivo» / «Intransitivo» agree with «Verbo …» and still read correctly after «Sustantivo · Verbo suru». No label holds a separator character. «Integrado» agrees with «diccionario». «Android System WebView» is the name Android uses in Spanish.
+- **Anki.** The notes alert reads as one set: title, body (with “Notas” byte-matching `anki_content_notes` and `anki_group_notes`), «Guardar de todos modos» and Cancel. The Yomitan rows keep the `\"…\"` field-name style of their `anki_content_*` siblings. The new toast keeps the «Añadido a Anki (… no disponible)» frame. I measured it with Robolectric's Roboto at 14 sp and it takes two lines at 296 dp: 283.7 dp, then 179.0 dp, which is the toast's limit.
+- **Capture overlay and icon actions.** «Activar la consulta al tocar» is verb-led like «Capturar pantalla» and «Cambiar el idioma del juego». «Superposiciones: Traducción. Toca para cambiar.» reuses `floating_menu_panel_overlays`. «Definiciones» and «Ninguno» were settled in round 1.
+- **PlayTranslate Cloud.** I read each state as a set across the pill, the hub and the page:
+  - Trial: «prueba gratuita finalizada» / «Prueba finalizada» / «Prueba finalizada el 3 nov».
+  - Membership: «membresía inactiva» / «Membresía inactiva desde el 3 nov» / «Sin membresía activa».
+  - Terms: «términos no aceptados» in all three places.
+  - Closed: «servicio cerrado» / «Cerrado» / «PlayTranslate Cloud ha cerrado».
+
+  The four states stay apart, and the pills are lowercased after the colon like `translation_error_not_running` «detenido». The server's «Fuera de línea ahora mismo» stays separate from «No se puede conectar». Cross-references byte-match: «envía un código nuevo» against «Enviar un código nuevo», and «Acepto los» + «términos y la política de privacidad». The sign-in notices use the file's «No se pudo …» and «Inténtalo de nuevo …», and «introducir» is the file's verb for typing in a code.
+- **Voice service.** «Quitar» means Remove and «eliminar» means Delete, as in English: the key and the file «se elimina[n]», the service is «quitado». «Toca Modelo» ×2 byte-matches `voice_service_row_model`, and «Ajustes del servicio» matches `voice_service_settings_row`. The legend keeps all eight `{tokens}`. The service row's value «Compatible con ElevenLabs» is a wrap-content `settings_row_value` beside the short title «Servicio», so nothing clips. «No se ha introducido ninguna clave de API.» stays a statement, as the comment asks.
+- **Imported recordings.** No string names a language, the file's community name or a website. «1,2 GB de 5,8 GB copiados» agrees in gender and number. Remove and delete stay apart in the confirmation.
+- **The 7 changed keys and "AI".** All seven carry the new English. «IA» is the one word for "AI" across the chip, the header, both subtitles, the Ask alert and the voice subtitle. «LLM» survives only in `settings_debug_force_mmap_weights` and in banner comments.
+- **Mechanics of form.** Every question opens with ¿ (5 of 5), and no string exclaims. Raw apostrophes and dashes: none. Register: tú throughout, no vosotros.
+
+#### Verdict (round 2)
+
+**PASS.** 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 1 (`anki_content_glossary_primary_desc`, optional).
+
+**Correction to the round-1 Disposition (2026-11-16):** its list names the first applied finding as "1 applied: `⚠️`", a slip of the coordinator's script; that finding is ⚠️ `anki_content_notes_desc`, applied byte-exact like the others.
+
+#### Disposition (round 2, 2026-11-16)
+
+The optional 💬 applied byte-exact at the developer's request: `anki_content_glossary_primary_desc` («el diccionario de mayor prioridad»). After applying: mech_check 0 errors, aapt2 ok, only delta keys changed, `:app:processDebugResources` green.
+
+## Delta review 2026-11-23 (translation service picker, detached window, Auto Copy to Clipboard, text-to-speech auto-play, AI Voice Service: 27 new keys, 1 changed, 1 orphan removed)
+
+Mechanical layer: `mech_check.py es` -> `es: 28 keys checked, 0 problems, 0 warnings`; `l10n_diff.py --english-base <l10n-sync English>` -> `values-es   missing=0  orphan=0  modified=1`, the 1 being `audio_source_voice_service_name` (by design), which now reads «Servicio de voz de IA», the new English meaning. `git diff` of the locale file: exactly the 27 new keys added at English order, `audio_source_voice_service_name` replaced in place, and `tts_voices_section_header` deleted; no other line moved. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| floating_menu_panel_detach | 💬 | Separar en ventana | Convertir en ventana | «separar en» is the "split into" construction («separar en grupos»), so «Separar en ventana» reads as a word-for-word "Detach to window". «Convertir en ventana» says what the row does, in the English comment's own terms ("turns the floating icon into a floating window"), and keeps the «ventana» of the gesture and the window's hint. Width: 138.8 dp at 15 sp medium against 159 dp of room (fits; the current value is 129.6). Cost, stated: at font scale 1.15 it is 159.6 dp and ellipsizes by under 1 dp (inside the tool's error), where the current value (149.1) still fits; at 1.3 both ellipsize, as the sibling «Abrir PlayTranslate» does. Optional. |
+
+### Clean areas (checked, no findings)
+
+**Translation service picker, read as one dialog.** Title «Elegir servicio de traducción» has the structure of `ocr_picker_title` «Elegir herramienta de OCR», and `cd_choose_translation_service` is the same text, as `cd_choose_ocr` is to its title (read after «Traducido por DeepL»). The message «El servicio que elijas volverá a traducir solo este texto. Tus ajustes no cambian.» carries both facts of the comment (only this text; no setting changes). Its subject is the service the user picks, so above the service buttons, the existing headers «Traducciones en línea» / «Traducciones sin conexión» and the footer «Servicios de traducción» / «Cancelar» it cannot be read as describing the footer button. «solo» without accent is the file's spelling (20 uses, 0 of «sólo»).
+
+**Failure alert, read as title + message + button.** «No se pudo traducir» is byte-identical to `anki_translation_error` and `hold_translation_failed` and works as a title. «%1$s no pudo traducir este texto.» puts the name as a bare subject, so no article or agreement depends on it: «Firefox Translations no pudo…», «DeepL no pudo…», «Gemini no pudo…», «Hunyuan-MT 7B no pudo…», and a typed name («Mi servidor no pudo…»). Then «OK».
+
+**Detached window.**
+- Gesture row: «Arrastrar» + «Sacar la ventana de resultados», an infinitive with article like its siblings («Abrir el menú rápido», «Cambiar el idioma del juego»); «sacar» carries the drawer sense. The window keeps one name: «ventana de resultados» here, «esta ventana» in the hint.
+- Bar: «Minimizar» is Android's word for the window control. Pills (11 + 18 + 6 + label + 14 dp, label at 14 sp regular): «Auto» 29.4 dp (pill 78.4), «Pausar» 43.8 (92.8), «Capturar» 54.0 (103.0) against English "Capture" 49.1 (98.1). The bar drops the pills' names about 5 dp sooner than English; nothing clips (the fold rule in CONTEXT, which I did not re-derive from the bar code).
+- Idle text «Toca Capturar para traducir la pantalla del juego»: «Capturar» byte-matches `detached_bar_capture`; unquoted after «Toca», the file's form («Toca Modelo», «cuando tocas Traducir»); «la pantalla del juego» is the file's phrase (`accessibility_dialog_message`). The hint's three sentences are natural, tú, «⋯» kept as is; «su tamaño» refers back to «esta ventana».
+- Menu headings (`ActionOverflowMenu`: 12 sp sans-serif-medium, `maxLines = 1`, ellipsized; room 248 dp): «Este resultado» 77.1, «Texto» 30.6, «Captura» 42.5, «PlayTranslate» 74.0. «Captura» is the noun and the bar's «Capturar» the command, as the comments ask; a folded «Capturar» row under the «Captura» heading reads correctly.
+- Menu rows (15 sp sans-serif-medium, one line, room 208 dp): «Ocultar el original» 118.4, «Mostrar el original» 122.7, «Ocultar la traducción» 139.8, «Mostrar la traducción» 144.2, «Minimizar» 67.0, beside «Leer en voz alta» 105.7 and «Tamaño del texto» 117.3. One verb pair, Ocultar/Mostrar, used identically in both pairs, with the articles of the eye labels «Mostrar u ocultar el original / la traducción». Read with the groups' other rows: «Añadir a Anki», «Leer en voz alta» / furigana switch, the two eyes, «Tamaño del texto» / «Editar región», the language rows, OCR, Superposiciones / «Abrir PlayTranslate», «Desactivar» or «Ocultar».
+- Panel row room re-derived from the code (`FloatingIconMenu`: card 300 dp less 2 × 11 padding, 48 secondary lane, 11 lane gap = 219; `QuickSettingsRows.populate` with `settings_row_link`: less 2 × 12 row padding, 16 title margin, 20 icon = 159 dp, `maxLines = 1`, ellipsized). The translator's derivation is right; the finding above is wording only.
+
+**Auto Copy to Clipboard.** Title «Copia automática en el portapapeles»: sentence case like its group («Indicador de bordes», «Tamaño mínimo del texto»; the group mixes noun and verb titles, so the noun phrase fits); «portapapeles» with «en el» is Android's Spanish construction («copiado en el portapapeles»; from the translator's AOSP check and my own knowledge of AOSP's es strings, not fetched by me); «en el portapapeles» keeps «copia automática» from reading as a backup. 246.0 dp at 15 sp medium, so one or two lines, which the row allows. Subtitle «Copia el texto original al hacer una captura, pero no durante la traducción automática.»: third-person present like the edge indicator's «Muestra…» above it; «texto original» = `tts_auto_play_original_title`; «traducción automática» = `settings_header_auto_translate`; «al hacer una captura» and «no durante la traducción automática» are word for word those of `tts_auto_play_original_subtitle`. The translator joined English's two sentences into one in both subtitles, against the comment's "keep the two short sentences". I agree: the comment's purpose is that the two subtitles mirror each other, which they do, and a standalone «No durante la traducción automática.» is the verbless fragment CONTEXT warns about.
+
+**Text-to-speech page.** «En línea» / «Sin conexión» are the file's online/offline terms (`settings_header_online_translations` / `_offline_translations`) and read as standalone status words: «High quality · Sin conexión · Requiere descarga». Header «Reproducción automática» (the standard Spanish UI term, and «reproducir» is the file's audio verb), 154.6 dp + 23 × 1.32 letter spacing ≈ 185 dp uppercased, wraps if ever needed. Rows as a set: «Palabras» = `section_words` / «Al consultar una palabra» («consultar» is the file's lookup verb); «Texto original» (as in `cd_read_original_aloud`) / «Al hacer una captura, pero no durante la traducción automática.» The two subtitles open in parallel («Al consultar… / Al hacer…»); the period pattern follows English (none on the first, one on the second).
+
+**AI Voice Service (changed key).** «Servicio de voz de IA»: keeps the generic «Servicio de voz» of the other `voice_service_*` strings (which correctly stay unchanged) and adds the file's «de IA» («modelo de IA», «servicio de IA», «voz de IA» in `voice_service_connect_subtitle`); «IA» = `service_llm_badge`; not «en línea». Toolbar title (`OnlineTtsServiceActivity`, 22 sp regular, one line): 202.0 dp against 296 dp room on a 360 dp phone (English 157.7). Group header on the voice page: 117.4 + 21 × 1.32 ≈ 145 dp uppercased, one line. The Anki audio picker's header (`AudioSourcePickerView`, `source.label`) shows the same text.
+
+**Form.** tú throughout, no vosotros, no regionalisms; no question or exclamation in the delta; no raw apostrophe, quote or em dash; the one placeholder keeps its `<xliff:g>` span byte-identical.
+
+### Source-side notes
+
+- `settings_auto_copy_title` "Auto Copy to Clipboard" is the only Title Case row title in its group (English neighbours: "Edge indicator", "Filter furigana from OCR", "Minimum text size"). English-only; harmless to the locales. Confirmed from the translator's note.
+- `TtsVoiceLabels.subtitle` still writes the voice quality in English («High quality · Sin conexión»), already known in CONTEXT.
+- Outside this delta, noticed and not a finding of this review: `ocr_picker_message` in es has no final period («…distintos tipos de fuente»), where English ends with one and the new `translation_picker_message` of its twin dialog does too. Fixing it means touching a key outside the delta, which is the coordinator's call. Full value with the fix: `El OCR es lo que extrae el texto de una captura de pantalla. Distintas herramientas pueden funcionar mejor con distintos tipos de fuente.`
+
+### Spanish appendix: placeholder and agreement read-through
+
+- «Firefox Translations / DeepL / Gemini / ML Kit / Hunyuan-MT 7B / Mi servidor no pudo traducir este texto.»: singular verb, no article, fine for a brand that looks plural.
+- «Traducido por DeepL», then the gear: «Elegir servicio de traducción».
+- Agreement: «ventana de resultados» … «esta ventana» … «su tamaño» (feminine antecedent, «su» neutral); «Este resultado» (masculine); «Copia automática» (feminine); «Reproducción automática» (feminine); «Texto original» (masculine).
+
+### Verdict (round 1)
+
+**PASS.** 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 1 (`floating_menu_panel_detach`, optional, with a stated width cost at font scale 1.15). One out-of-delta note for the coordinator (`ocr_picker_message` final period).
+
+### Disposition (round 1, 2026-11-23)
+
+Applied by the coordinator: `floating_menu_panel_detach` «Separar en ventana» → «Convertir en ventana» (💬; the reviewer's width cost at font scale 1.15 is under 1 dp, inside the tool's error, and the sibling row already ellipsizes at 1.3). Also applied, outside the delta: `ocr_picker_message` gets the final period the English has (the reviewer's out-of-delta note). Mechanical check after the fixes: `es: 28 keys checked, 0 problems, 0 warnings`.
+
+### Round 2 (2026-11-23), final review after applying round 1
+
+Mechanical layer: `mech_check.py es` -> `es: 28 keys checked, 0 problems, 0 warnings`; `l10n_diff.py --english-base <l10n-sync English>` -> `values-es   missing=0  orphan=0  modified=1`, the 1 being `audio_source_voice_service_name` (by design; `loc: Servicio de voz de IA`). `git diff` of the locale file (read-only): the 27 new keys at English order, `audio_source_voice_service_name` replaced in place, `tts_voices_section_header` deleted (absent from HEAD English, no code reference left), and the coordinator's final period on `ocr_picker_message`; nothing else moved. **No 🛑 issues.**
+
+Round-1 changes checked:
+- `floating_menu_panel_detach` «Convertir en ventana»: landed byte-exact. Room re-derived from the code, not taken from round 1: `FloatingIconMenu` widens the right stack to 300 dp − (2 × 11 + 48 + 11) = 219 dp; `QuickSettingsRows.populate` gives `settings_row_link` 12 dp padding a side, `maxLines = 1`, ellipsized, and the layout takes a 16 dp end margin and the 20 dp icon: 159 dp for the title, 15 sp sans-serif-medium (`Text.PT.RowTitle`). Measured 138.8 dp at scale 1, 159.6 at 1.15 (the round-1 cost, under 1 dp, which the coordinator accepted; no new evidence, so not re-opened). It reads well beside «Abrir PlayTranslate» (129.0 dp), and it stays clear of the gesture row's «Sacar la ventana de resultados» and the hint's «esta ventana»: one window, one noun.
+- `ocr_picker_message` (outside the delta): «…con distintos tipos de fuente.» now ends with the period the English has, as its twin `translation_picker_message` does. Nothing else in the string moved.
+
+#### Findings (round 2)
+
+None.
+
+#### Clean areas (round 2)
+
+**A correction to the measurements, not to any value.** CONTEXT now gives the bar pill's label as 14 sp sans-serif-medium (`DetachedWindowBar.iconAndLabel`, `Typeface.create("sans-serif-medium")`, `maxLines = 1`), where round 1 measured it regular. Measured again in medium: «Capturar» 54.5 dp (pill 11 + 18 + 6 + 54.5 + 14 = 103.5), «Auto» 29.7 (78.7), «Pausar» 44.1 (93.1), against English "Capture" 49.5 (98.5) and "Pause" 39.1. The conclusion holds: `applyFit` measures each pill and, where both named pills do not fit, drops both names (`setPillsIconOnly`) before folding, so «Capturar» costs the bar its names about 5 dp sooner than English and clips nowhere.
+
+**Translation service picker, read as one dialog.** «Elegir servicio de traducción» (title, and the gear's spoken name after «Traducido por DeepL», as `cd_choose_ocr` = `ocr_picker_title` «Elegir herramienta de OCR»); «El servicio que elijas volverá a traducir solo este texto. Tus ajustes no cambian.», the comment's two facts, its subject the service picked from the buttons below, so it cannot be read as describing the footer's «Servicios de traducción» (= `settings_cell_translation_services`); the existing headers «Traducciones en línea» / «Traducciones sin conexión»; «Cancelar». Its twin now ends with a period like it.
+
+**Failure alert.** «No se pudo traducir» (= `anki_translation_error`, `hold_translation_failed`), «%1$s no pudo traducir este texto.», «OK». The name is a bare subject, so no article or agreement hangs on it: «Firefox Translations / DeepL / Gemini / ML Kit / Hunyuan-MT 7B no pudo…».
+
+**Detached window.**
+- Gestures page, under «Arrastrar»: «Pasar sobre una palabra para ver su definición» / «Sacar la ventana de resultados», both infinitive phrases, like «Abrir el menú rápido» and «Cambiar el idioma del juego».
+- Bar and idle text: «Toca Capturar para traducir la pantalla del juego», with «Capturar» byte-matching `detached_bar_capture`, unquoted after «Toca» as the file does («Toca Modelo»). The hint's three sentences are natural tú imperatives; «⋯» kept; «su tamaño» is read as the window's (the topic of the previous sentence; a corner has no size to change).
+- Menu headings (12 sp medium, one line, 248 dp): «Este resultado» 77.1, «Texto» 30.6, «Captura» 42.5, «PlayTranslate» 74.0. «Captura» is the noun, the bar's «Capturar» the command; a folded «Capturar» row under «Captura» reads correctly.
+- Menu rows (15 sp medium, one line, 208 dp): «Ocultar el original» 118.4, «Mostrar el original» 122.7, «Ocultar la traducción» 139.8, «Mostrar la traducción» 144.2, «Minimizar» 67.0. One pair, Ocultar/Mostrar, built the same way in both, with the articles of the eye labels «Mostrar u ocultar el original / la traducción» (`TranslationSectionBinder` swaps them on the eye's state). «Minimizar» is Android's window-control word.
+
+**Auto Copy to Clipboard, read in its group.** Overlay rows in es: «Ocultar superposiciones en el modo automático», «Tocar la pantalla actualiza la traducción», «Filtrar los furigana del resultado del OCR», «Ensanchar el texto vertical», «Indicador de bordes», then «Copia automática en el portapapeles» (sentence case; the group mixes noun and verb titles; «en el portapapeles» is AOSP's Spanish construction, from the translator's AOSP check, not fetched by me; 246.0 dp, one or two lines in a row that wraps). Subtitle «Copia el texto original al hacer una captura, pero no durante la traducción automática.» follows «Muestra un brillo suave…» in person and tense, and carries the exact words of `tts_auto_play_original_subtitle` («al hacer una captura», «no durante la traducción automática»), «texto original» of `tts_auto_play_original_title` and «traducción automática» of `settings_header_auto_translate`. Joining English's two sentences was judged in round 1 and stands.
+
+**Text-to-speech page, read top to bottom.** Headers «Grabaciones importadas», «Servicio de voz de IA» (117.4 + 21 × 1.32 ≈ 145 dp uppercased), «Texto a voz», the speed section, «Reproducción automática» (154.6 + 23 × 1.32 ≈ 185 dp uppercased, accented capitals fine). Rows: «Palabras» (= `section_words`) / «Al consultar una palabra»; «Texto original» / «Al hacer una captura, pero no durante la traducción automática.». The period on the second subtitle only: considered and left. The page's es subtitles follow English punctuation throughout («Usa una voz de IA en línea con tu propia clave de API», «La voz predeterminada del motor» without; the two-sentence ones with), and English puts a period on this one alone, so no page convention argues against it. Voice subtitles: «High quality · En línea», «High quality · Sin conexión · Requiere descarga», the file's online/offline pair as standalone status words (the quality stays English in code, known).
+
+**AI Voice Service.** «Servicio de voz de IA»: «IA» = `service_llm_badge`, «de IA» as in `voice_service_connect_subtitle`; not «en línea»; the other `voice_service_*` strings keep «servicio de voz». Toolbar title (`OnlineTtsServiceActivity`, 22 sp regular, one line): 202.0 dp against 296 dp on a 360 dp phone. Same text in the Anki audio picker's header (`AudioSourcePickerView`, `source.label`).
+
+**Form.** tú throughout, no vosotros, no regionalisms; no question or exclamation in the delta; no raw apostrophe, quote or em dash; the one placeholder keeps its `<xliff:g>` span byte-identical.
+
+#### Verdict (round 2)
+
+**PASS.** 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Both applied round-1 changes are correct and broke no neighbour.
+
+### Disposition (round 2, 2026-11-23)
+
+Round 2 found nothing; nothing applied.
+
+## Feature-time review 2026-11-23 (voice quality levels, the detached Capture button's spoken name: 7 keys localized with the code change)
+
+Mechanical: `python3 scripts/l10n_diff.py --locale app/src/main/res/values-es/strings.xml` -> "values-es   missing=0  orphan=0  modified=0"; each of the 7 keys has English's previous and next key as its neighbours (the two spoken names after `detached_bar_capture`, before `detached_bar_minimize`; the five levels after `tts_voice_needs_download`, before `tts_voice_online`); no raw quote or apostrophe, no em dash, no leading or trailing space, no line break. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Checked (no findings)
+
+- **Values:** «Calidad muy alta» / «Calidad alta» / «Calidad normal» / «Calidad baja» / «Calidad muy baja».
+- **The five levels as a set:** one noun, «calidad», the word of `note_mlkit_*` («menor calidad») and `offline_backend_quality_label`; one order (noun, then adjective) for all five, alta / baja with «muy» at both ends, so the set reads as one scale. «normal» does not collide with the default voice («Predeterminada»).
+- **Style against what follows:** sentence case like «En línea» / «Sin conexión» / «Requiere descarga».
+- **The spoken names:** «Capturar pantalla» is `icon_action_capture_screen` byte for byte; «Capturar región» uses «región» as `floating_menu_btn_capture_region` «Capturar\nregión» does, and matches its article-less form. Both hold `detached_bar_capture` «Capturar» as a word; infinitives, neutral for the tú register.
+- Render, from the code: the subtitle is `TtsVoiceLabels.subtitle` (quality · Online/Offline [· Needs download], joined with " · "), drawn in `settings_row_choice`'s `tvRowSubtitle` (13 sp, wrap_content, no maxLines) by `TtsVoiceActivity.addChoiceRow` and by the Anki audio picker (`AudioSourcePickerView.renderRows`, same layout), so a long subtitle wraps and no width limit applies. The spoken name is set by `DetachedWindow.refreshActions` as the button's contentDescription; the pill keeps `detached_bar_capture`.
+
+### Verdict
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Not checked: nothing was seen on a device or heard through TalkBack.
+
+## Delta review 2026-12-08 (Ask answer picker, saved questions and the Ask settings page, the Anki page for any Anki app, the audio recording alert, the built-in dictionary row: 46 new keys, 11 changed, 8 orphans removed)
+
+Mechanical layer: `mech.py values-es` -> `values-es: 0 problems, 0 notes` (57 keys). `git diff` of the locale file: the 46 new keys at their English positions, the 11 changed keys replaced in place, the 8 orphans deleted (`anki_not_installed_title`, `anki_not_installed_message`, `anki_not_installed_get`, `anki_permission_rationale_title`, `anki_permission_rationale_message`, `btn_continue`, `settings_anki_get_app_summary`, `settings_anki_grant_summary`); nothing else moved. `widths.py values-es` -> `HARD rows over budget: 0`, four SOFT rows `wide`, each judged below. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| ask_prompt_word_editor_title | ⚠️ | Palabra (Preguntar) | Pregunta sobre una palabra | The bracketed fragment says "Word (Ask)". It names neither a question nor a prompt, and «Palabra» alone is what the `{word}` keyword stands for, so the title no longer says what the page is. The cut did not buy the fit either: 192 dp against 179 dp of room beside RESTABLECER on a 360 dp phone, so it shows «Palabra (Pregun…» there. The suggestion is the row title the user has just tapped (`ask_prompt_word_row_title`), the way the file's other prompt editors carry their row's name («Prompt del sistema», «Prompt de traducción»). Dropping «Preguntar» costs nothing here: `LlmPromptEditorActivity.titleRes` has no other word prompt for it to be told apart from, and the brief allows this cut. Width, stated: 270 dp at 22 sp. It shows «Pregunta sobre…» on a 360 dp phone and about «Pregunta sobre una p…» on a 411 dp phone (about 230 dp of room). It is whole from about 451 dp wide (phones in landscape, tablets). While typing, Save replaces RESTABLECER and the room grows by about 24 dp. No natural title naming a question about a word fits 230 dp: «Pregunta sobre palabras» is 240, and «Pregunta de palabra» (197) is not how Spanish says it. The shipped «Prompt de traducción» (212 dp) and «Prompt del sistema» (191) are cut in the same toolbar on a 360 dp phone too. |
+| llm_prompt_fatal_missing_word | 💬 | El prompt debe incluir {word}: de lo contrario, nunca se le indica al modelo por qué palabra preguntaste. | El prompt debe incluir {word}: de lo contrario, nunca se le indica al modelo sobre qué palabra preguntaste. | «por qué palabra» is correct, but the eye first takes «por qué» as "why" and has to back up at «palabra». «sobre qué palabra» avoids that, and it matches «La palabra sobre la que se pregunta» (`llm_prompt_kw_word_desc`) and «Pregunta sobre una palabra». The frame stays that of its siblings («: de lo contrario, …») and of `llm_prompt_advisory_missing_source` («no se le indicará al modelo desde qué idioma traduce»). |
+
+### Clean areas (checked, no findings)
+
+**1. The Ask answer picker, read as one alert.**
+- Title and gear: «Elegir quién responde». It has the structure of its twin «Elegir servicio de traducción», and «quién» takes its accent in the indirect question. The gear's label is read after «Respuesta de Gemini».
+- Message: «El que elijas volverá a responder solo esta pregunta. Tus ajustes no cambian.» It follows the twin «El servicio que elijas volverá a traducir solo este texto. Tus ajustes no cambian.» sentence for sentence, and the second sentence is byte-identical. «El que elijas» is masculine, which fits both «servicio» and «modelo» in the lists below, and after the title's «quién» it reads as "the one you pick". «responder … esta pregunta» without «a» is the file's form (`ask_out_of_scope` «solo responde preguntas»).
+- Headers: «Servicios de IA en línea» (165 of 232 dp, uppercased) and «Modelos en el dispositivo» (184). These are the words of `ask_no_llm_message`, and they stay apart from «Traducciones en línea» / «Traducciones sin conexión».
+
+**2. Saved questions: the row's plus button and the editor page.**
+- **One term.** «pregunta guardada» / «preguntas guardadas» in every key that has it: `cd_ask_add_question`, `ask_question_editor_new_title`, `ask_question_delete_message`, `ask_settings_header_saved`, `ask_settings_add_title`, `settings_ask_summary`, `ask_prompt_system_row_subtitle`. The edit title drops it (judged below).
+- «Añadir pregunta guardada» is the file's article-less «Añadir …» title form (`label_add_custom_region_title`, `add_online_service_title`). The label and the row are the same text.
+- **`ask_question_editor_new_title` «Nueva pregunta guardada»: keep.** It is 253 dp. It is whole with the keyboard down (296 dp of room). While typing on a 360 dp phone (207 dp) it shows about «Nueva pregunta gu…». While typing on a 411 dp phone (about 258 dp) it is whole. «guardada» is what tells this page from the Ask section's own one-off field («Haz tu propia pregunta…»), and the plus button opens this page right beside that field. «Nueva pregunta» (155 dp) would always fit and would lose that. The cut takes only the last word, after the user has seen the whole title before typing. Over a game the header is 186 dp at 16 sp bold; I did not derive that header's room.
+- **`ask_question_editor_edit_title` «Editar pregunta»: keep.** It is 150 of 232 dp. «Editar pregunta guardada» would be 248 dp and cut beside Delete. Only a saved question can be edited, so nothing is lost.
+- Hints: «Título» and «Pregunta sobre el texto capturado». «texto capturado» is the file's term (`history_hide_translations_toggle_subtitle`), and the hint does not say «frase».
+- **Delete, read as one alert.**
+  - The bar's label and the button are «Eliminar» (= `history_action_delete`, `yomitan_delete_confirm`).
+  - Title: «¿Eliminar Análisis gramatical?» / «¿Eliminar Grammar breakdown?». It is built like `yomitan_delete_title`, and no article touches the typed title.
+  - Body: «Esto quita la pregunta guardada de la sección Preguntar.» This is the file's remove-alert frame (`tr_service_remove_message_keyless` «Esto quita el servicio de la lista.»). It keeps English's Delete-then-removes pairing, and «la sección Preguntar» is the eye label's form.
+
+**3. The Ask settings page.**
+- Group header «Aprendizaje de idiomas», between «Configurar» and «Herramientas».
+- Cell and toolbar: «Preguntar» = `section_ask` (96 of 296 dp).
+- Plural: «1 pregunta guardada», then «0 / 2 / 3 / 5 / 11 / 21 preguntas guardadas» (21 is `other` in Spanish). 141 of 216 dp at 12.
+- Headers: «Preguntas guardadas», and «Avanzado» = `voice_service_advanced_header`.
+- **«Prompt del sistema para todas las preguntas».** It is 302 of 264 dp, so it wraps to two lines, which this SOFT row allows. No shorter wording keeps both the file's term and "for all questions".
+- **Subtitle.** «Las instrucciones que se envían con cada pregunta: las preguntas guardadas, las que escribes y las del botón que explica el uso de una palabra.» It turns the verbless English into a Spanish subtitle. «explicar … uso» is the verb of `cd_word_explain` («Explicar su uso en esta frase»), and the word row's subtitle names the button with the same words.
+- «Pregunta sobre una palabra» is a question about a word, not "a question's word". Its subtitle is «La pregunta que se hace al tocar el botón que explica el uso de una palabra. El prompt del sistema de arriba se envía con ella, como con todas las preguntas.» «de arriba» points at the row above, and «ella» is «la pregunta».
+- **`ask_prompt_system_editor_title` «Prompt (Preguntar)»: keep.**
+  - Its job is to tell the Ask prompt from Translation services' «Prompt del sistema», and it does that with the section's own word. It drops «del sistema», which the brief allows.
+  - It is 190 dp: cut by 11 dp on a 360 dp phone, whole on a 411 dp phone.
+  - The full alternatives are worse in use. «Prompt del sistema (Preguntar)» (308 dp) and «Prompt del sistema de Preguntar» (322) show only the start of «Prompt del sistema» on a 360 dp phone, which is the Translation services title, the one thing this title must not look like. «Preguntar: prompt del sistema» (297) is cut on every phone in portrait. «Prompt de preguntas» (206) drops the section's word.
+  - With the word editor titled «Pregunta sobre una palabra» (finding), this is the only Ask page titled "prompt", so it is not ambiguous.
+
+**4. The prompt editor.**
+- Reset confirm: «¿Restablecer este prompt?» takes the verb of the button `llm_prompt_reset` «Restablecer». «Tus cambios se sustituirán por el prompt integrado.» uses «cambios» as `llm_prompt_discard_message` does, and «integrado» as the file's built-in word.
+- **Legend.**
+  - «Las líneas recientes, cuando el contexto está activado, y el texto de la pantalla que rodea a una frase consultada»: the sibling `llm_prompt_kw_context_desc` word for word, plus the screen text. «consultar» is the file's lookup verb.
+  - «El idioma de las respuestas: su nombre en inglés, su nombre en ese idioma y su código»: «su nombre en ese idioma» is the language's own name.
+  - «La palabra sobre la que se pregunta, con su lectura y las formas que adopta en la frase»: «lectura» is `anki_content_reading`'s pronunciation reading, not the act of reading, and «las formas que adopta» are its inflected forms.
+- `llm_prompt_fatal_missing_word` keeps `{word}` literal and its siblings' frame; the finding is wording only.
+
+**5. The Anki page and its errors.**
+- **Description.** «tarjetas de estudio» for flashcards is natural and neutral («tarjetas de memoria» would read as memory cards). «repetición espaciada» is the retired reviewed term. «te muestra cada tarjeta justo cuando estás a punto de olvidarla, así que repasas lo difícil a menudo y lo fácil rara vez» reads naturally to someone who has never heard of Anki.
+- **Row and alert.** «App de Anki», with «AnkiDroid» / «kuma3 Anki» as its value. It is also the alert's title, over «Elige la app en la que PlayTranslate guarda las tarjetas.».
+- **Buttons.** «Descargar AnkiDroid» / «Descargar kuma3 Anki» (161 of 284 dp). «Permitir el acceso» uses «Permitir», the positive answer of Android's Spanish permission prompt.
+- **Toasts.**
+  - «Acceso no permitido. Puedes permitirlo en los permisos de la app de PlayTranslate.» «lo» is «el acceso». It takes two lines.
+  - «tu app de Anki» is one phrase in all four keys.
+  - `anki_send_failed_message`: «Asegúrate de que esté en ejecución» drops the second name, as English did.
+- **Brand swaps.** `anki_card_too_large_prompt` and `_failed` changed only the span. «enviarlas a Anki» and «demasiado grande para Anki» need no other change.
+- **`anki_models_unavailable` changed beyond the English, for the toast.** The translator wrote «consultar» → «ver» and «Inténtalo de nuevo en un momento» → «Inténtalo en breve». Measured at 14 sp on 296 dp:
+  - The old wording with «tu app de Anki» takes 3 lines.
+  - With «ver», every ending that keeps «de nuevo» plus a time phrase also takes 3: «en breve», «en un momento», «enseguida», and «Vuelve a intentarlo en breve».
+  - The only two-line endings are «Inténtalo en breve.» and «Inténtalo de nuevo.». The translator kept the "in a moment" sense, which is the one worth keeping, since the Anki app may still be starting.
+- **Audio offer, read as one alert.**
+  - Title: «¿Grabar el audio del juego?», the question form of the switch title.
+  - Buttons: «Grabar audio» and «Cancelar».
+  - Message: it reuses the switch subtitle's «los últimos minutos», «tarjetas de frase» and «voz original», and ends «Puedes cambiarlo cuando quieras en los ajustes.»
+- **Hub summary.** «Guarda palabras y frases en tarjetas» is 208 of 216 dp. It is an imperative, like «Importa diccionarios…».
+
+**6. The audio recording alert.**
+- Title: «Error de grabación de audio». It names the game-audio recording, not a screen recording.
+- Body: the fix comes first, «cierra tu juego por completo y vuelve a abrirlo mientras PlayTranslate sigue en ejecución». «sigue» states a condition the reader is already in, not a step, and «Para solucionarlo» points back at the title's error. Then comes one plain sentence of why, with no audio terms. There is one `\n\n`, and the span is intact.
+
+**7. The Yomitan page.**
+- «Diccionario integrado» is 144 of 182 dp and uses `dictionary_title_builtin`'s «Integrado».
+- «Desactivado: solo se usa si la palabra no está en los demás» takes 2 of 2 lines at 182 dp. «Desactivado» agrees with «diccionario», and «los demás» reads as the other dictionaries under the row title.
+- `yomitan_single_dict_subtitle` and `anki_content_glossary_primary_desc` lost only their clause about the built-in dictionary; the rest is byte-identical.
+
+**8. Translation services.**
+- `settings_llm_context_subtitle` adds «y a DeepL» after «los traductores de IA», and nothing else moved.
+- `llm_backend_index_translate_note` appends «Las preguntas que hagas sobre ese texto también pueden enviarse a Bilibili.», and the rest is byte-identical.
+
+**9. Text-to-speech voice page.** «…o escribe los ID de voz en Ajustes del servicio.» «Ajustes del servicio» byte-matches `voice_service_settings_row` and is unquoted, as in `voice_service_failure_rejected_asked`. «ID de voz» matches `voice_service_manual_voices_label`. «devolvió» is the file's verb for a service's list.
+
+**10.** `cd_open_in_app` «Abrir en la app».
+
+**Form.** tú throughout. All four questions open with ¿ (`ask_question_delete_title`, `anki_audio_offer_title`, `llm_prompt_reset_confirm_title`, `anki_card_too_large_prompt`). Nothing exclaims. No raw apostrophe and no em dash. «solo» is unaccented, as everywhere in the file.
+
+**The translator's notes, tested.** All of these hold: «pregunta guardada» and «tu app de Anki» / «App de Anki»; the two question-editor titles; the wrapped system row title; «en breve»; the built-in subtitle; «tarjetas de estudio», «El que elijas», «su nombre en ese idioma», «Para solucionarlo,» and «el botón que explica el uso de una palabra». Of the two prompt-editor titles, «Prompt (Preguntar)» stands and «Palabra (Preguntar)» does not (finding).
+
+### Spanish appendix: placeholder read-through
+
+- «¿Eliminar Análisis gramatical?», «¿Eliminar Grammar breakdown?»: the typed title takes no article and agrees with nothing.
+- «Descargar AnkiDroid», «Descargar kuma3 Anki».
+- «Elige la app en la que PlayTranslate guarda las tarjetas.», «…en los permisos de la app de PlayTranslate.», «…mientras PlayTranslate sigue en ejecución.»
+- «Tu app de Anki no aceptó la tarjeta», «No se encontraron mazos en tu app de Anki», «…tipos de tarjeta en tu app de Anki», «…conectar con tu app de Anki…»: «esté» agrees with «tu app» and needs no adjective.
+- «Anki es una app gratuita y popular…»: feminine agreement with «app».
+- «0 preguntas guardadas», «1 pregunta guardada», «21 preguntas guardadas».
+
+### Source-side notes
+
+- The prompt editor's Reset action is drawn in capitals. Under `Theme.Material3.Dark.NoActionBar`, Material sets no `actionMenuTextAppearance` of its own, so AppCompat's caps default applies. That is from the library's values, not seen on a device. «RESTABLECER» takes about 117 dp with its padding, which leaves the title 179 dp on a 360 dp phone. The shipped «Prompt del sistema» (191 dp) and «Prompt de traducción» (212) are already cut there, and no Spanish title that names the Ask system prompt in full fits. An icon or a non-caps text action would give the room back. No string can fix it.
+- The English comment of `ask_question_editor_new_title` says a saved question is asked "about any sentence", while the comment of `ask_question_editor_question_hint` says the captured text is not called a sentence. It is harmless here, since the Spanish uses neither word on the page.
+
+### Verdict (round 1)
+
+**PASS once the two changes are applied.** 🛑 0 / ❌ 0 / ⚠️ 1 (`ask_prompt_word_editor_title`) / 💬 1 (`llm_prompt_fatal_missing_word`). Not checked: nothing was seen on a device or heard through TalkBack. I did not derive the floating page header's room for the question-editor titles. The Spanish wording of Android's per-app Permissions page was not checked against AOSP. The toolbar's capitals come from the library defaults and were not seen on a device.
+
+### Disposition (round 1, 2026-12-08)
+
+Applied by the coordinator. Both findings applied byte-exact (⚠️ `ask_prompt_word_editor_title` «Pregunta sobre una palabra», 💬 `llm_prompt_fatal_missing_word` «sobre qué palabra»). As the review states, the new editor title is 270 dp: it shows «Pregunta sobre…» on phones narrower than about 451 dp. It is left to the final review and the developer. Afterwards the analyzer reads missing=0 orphan=0 for the locale, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+### Round 2 (2026-12-08), final review after applying round 1
+
+Mechanical layer: `mech.py values-es` -> `values-es: 0 problems, 1 notes` (57 keys). The note says `ask_prompt_word_editor_title` does not contain «Preguntar». That is the round-1 change, and the note is a false alarm: the brief allows the section's name to drop from that title, and `LlmPromptEditorActivity.titleRes` has no other word prompt it must be told apart from. `widths.py values-es` -> `HARD rows over budget: 0`. Four SOFT rows are `wide`: the two prompt-editor titles, the new-question title while typing, and the system row title, which wraps. Each is judged below. `git diff` of the locale file (read only): the 46 new keys are at their English positions, the 11 changed keys are replaced in place, the 8 orphans are deleted, and nothing else moved. **No 🛑 issues.**
+
+Round-1 changes checked:
+- `ask_prompt_word_editor_title` «Pregunta sobre una palabra»: landed byte-exact. It is word for word the row title the user has just tapped, and it collides with nothing. The saved-question editor is titled «Nueva pregunta guardada» / «Editar pregunta». Its hint «Pregunta sobre el texto capturado» uses the same «Pregunta sobre …» frame for a different thing, which reads correctly. Inside the page, «¿Restablecer este prompt?» and «El prompt debe incluir {word}» call the text a prompt, as English does on its "Ask word question" page. Width: see the pair below.
+- `llm_prompt_fatal_missing_word` «…sobre qué palabra preguntaste.»: landed byte-exact. The «: de lo contrario, …» frame of `llm_prompt_fatal_missing_text` / `_strings` is intact, and `{word}` stays literal.
+
+#### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| yomitan_builtin_subtitle | 💬 | Desactivado: solo se usa si la palabra no está en los demás | Si se desactiva, solo se usa si ningún otro tiene la palabra | The subtitle never changes, and it sits beside the row's switch, which is on by default (`YomitanDictionaryStore`: `builtInTermsEnabled = true`; `YomitanSettingsActivity.bindBuiltIn` sets the same text whatever the switch shows). So most users see «Desactivado» as the first word beside a switch that is on. This file uses a leading «Desactivado» as a state word in summaries (`settings_cell_history_summary_off` «Desactivado · Registro de frases capturadas», `settings_pt_cloud_summary_off`, `capture_lifecycle_state_off`). The first reading is therefore "this is off", and only the rest of the line turns it into a condition. English "When off," cannot be misread. «Si se desactiva,» states the condition as a condition, and «ningún otro» takes «diccionario» from the row title, as «los demás» does now. Width at 13 sp in 182 dp: two lines of 171.1 + 157.5 dp (current: 170.2 + 169.8), so it fits the two-line cut with more room to spare. «…ningún otro diccionario tiene la palabra» would take three lines and be cut. Round 1 checked this string for agreement and fit, not for this reading. Optional, because the whole line does read correctly as it stands. |
+
+#### Checked
+
+**The open question: the two prompt-editor titles, weighed as a pair. Keep both as they are.**
+- **Room.** The toolbar title has 179 dp on a 360 dp phone: 296 dp less «RESTABLECER» (93.1 dp, 14 sp medium, caps) and its 24 dp of padding. On a 411 dp phone it has about 230 dp. These are the pack tool's figures. English "RESET" leaves 230 dp on a 360 dp phone, so Spanish loses 52 dp to the action's word alone.
+- **Current widths (22 sp).**
+  - «Prompt (Preguntar)» is 189.6 dp. It shows «Prompt (Pregunt…» on a 360 dp phone and is whole on a 411 dp phone.
+  - «Pregunta sobre una palabra» is 270.2 dp. It shows «Pregunta sobre…» (164.3) on a 360 dp phone and «Pregunta sobre una p…» (223.9) on a 411 dp phone. It is whole from about 451 dp: phones in landscape, and tablets.
+  - The shipped siblings in the same bar are already cut on a 360 dp phone: «Prompt del sistema» 191.2, «Prompt de traducción» 211.9.
+- **What the pair must do, and does.**
+  - The system editor's title must not look like Translation services' «Prompt del sistema». «Prompt (Preguntar)» is the only Ask page whose title says "prompt". Its bracket holds the section's name exactly as the file writes it everywhere (`section_ask`, `settings_cell_ask`, «la sección Preguntar»), so it reads as a qualifier, never as an order to ask.
+  - The word editor's title must name a question about a word, and it carries its row's own title.
+  - The two cannot be taken for each other.
+  - They do not share a form (a bracket against a phrase). Each is read alone, though, arriving from its own row, and no form that both could share does better.
+- **Alternatives measured; none is better on the brief's terms.**
+  - Word editor (nothing natural fits 230 dp):
+    - «Pregunta sobre palabras» 239.9: still cut on a 411 dp phone, and the plural reads as a topic.
+    - «Pregunta de palabra» 197.2: not Spanish.
+    - «Pregunta por palabra» 205.5: reads "per word".
+    - «Pregunta (palabra)» 182.9: a fragment whose bracket does not say how the question and the word relate. Still cut on a 360 dp phone.
+    - «Explicar una palabra» 198.0: names the button's action and loses the row title's echo.
+  - System editor (nothing natural under 189.6 dp):
+    - «Prompt de Preguntar» 204.0: wider, and «de» followed by an infinitive reads oddly.
+    - «Prompt de preguntas» 206.3: wider, and loses the section's name.
+    - «Prompt del sistema (Preguntar)» / «… de Preguntar»: show only «Prompt del siste…» on a 360 dp phone, which is the Translation services title (as round 1 found).
+- **Conclusion.**
+  - The system title is natural, does its job, and is whole on a 411 dp phone.
+  - The word title is the natural title and is whole on no phone in portrait. That is as close as Spanish gets to the brief's fallback ("prefer the natural title that is whole on wider phones"), since no natural wording fits 230 dp.
+  - The cost: on a 360 dp phone the word editor shows «Pregunta sobre…», after the user has read the whole title on the row they tapped. While typing, Save replaces RESTABLECER and gives back about 24 dp (round 1's figure). The word title is still cut then. The fix is on the source side (below).
+
+**1. The Ask answer picker, read as one alert.**
+- «Elegir quién responde» (title, and the gear's label after «Respuesta de Gemini») has the shape of its twin «Elegir servicio de traducción».
+- «El que elijas volverá a responder solo esta pregunta. Tus ajustes no cambian.» follows the twin sentence for sentence. The second sentence is byte-identical. The masculine «El que» fits both «servicio» and «modelo».
+- Headers: «Servicios de IA en línea» 165 dp and «Modelos en el dispositivo» 184 dp, both under 232. They are the words of `ask_no_llm_message` and are not the Translation services headers.
+
+**2. Saved questions.**
+- **One term.** «pregunta guardada» in all seven keys that have it. «Añadir pregunta guardada» is the file's article-less «Añadir …» title (`label_add_custom_region_title`, `add_online_service_title`), and the label and the row are the same text.
+- **Delete alert.** «Eliminar» (bar label and button) = `history_action_delete`. «¿Eliminar Análisis gramatical?» / «¿Eliminar Grammar breakdown?»: no article touches the typed title. «Esto quita la pregunta guardada de la sección Preguntar.» uses the file's `tr_service_remove_message_keyless` frame and the eye label's «la sección Preguntar».
+- **Hints.** «Título»; «Pregunta sobre el texto capturado» («texto capturado» = `history_hide_translations_toggle_subtitle`, not «frase»).
+- **Titles in the floating header over a game, derived here (round 1 did not).**
+  - Room: `OverlayWorkspace` insets the card 12 dp from each edge and centres a 16 sp bold, one-line title. Its side margins are max(56 dp, end control + 12 dp). The end control is nothing for a new question, Delete (48 dp) for an existing one, and Save while typing: «Guardar» 46.9 dp bold + 32 dp padding + 10 dp margin.
+  - In portrait on a 360 dp phone that leaves 224 / 216 / 134 dp.
+  - «Nueva pregunta guardada» (185.8 dp) is whole with the keyboard down, and is cut while typing in portrait. English (144.8 dp) fits its own 171 dp there.
+  - «Editar pregunta» (110.6 dp) fits in every state.
+  - In landscape, the usual orientation for a game, there is far more room.
+  - None of this outweighs round 1's reasons for keeping «guardada».
+
+**3. The Ask settings page.**
+- «Aprendizaje de idiomas» sits between «Configurar» and «Herramientas».
+- «Preguntar» = `section_ask`.
+- «1 pregunta guardada» / «0, 2, 3, 5, 11, 21 preguntas guardadas» (141 of 216 dp).
+- «Avanzado» = `voice_service_advanced_header`.
+- The wrapped «Prompt del sistema para todas las preguntas» (302 of 264 dp, two lines, which this row allows).
+- The two subtitles name the explain button with `cd_word_explain`'s «explicar … uso», and «de arriba» / «ella» point where they should.
+
+**4. The prompt editor.**
+- «¿Restablecer este prompt?» uses the button's verb. «Tus cambios se sustituirán por el prompt integrado.» has the right preposition for "replace with" («sustituir … por»).
+- Legend:
+  - «…el texto de la pantalla que rodea a una frase consultada»: «frase que consultas» is already the file's phrase in `llm_prompt_row_translation_subtitle`.
+  - «su nombre en ese idioma» is the language's own name.
+  - «lectura» is the pronunciation reading of `anki_content_reading`, and «las formas que adopta» are its inflected forms.
+
+**5. The Anki page and its errors.**
+- **Description.** «repetición espaciada» is the retired, reviewed term. «tarjetas de estudio» is plain for a newcomer.
+- **Row, alert and buttons.**
+  - «App de Anki», with AnkiDroid / kuma3 Anki as its value, over «Elige la app en la que PlayTranslate guarda las tarjetas.».
+  - «Descargar kuma3 Anki» (161 of 284 dp).
+  - «Permitir el acceso»: «Permitir» is the Allow of Android's Spanish permission prompt (from my knowledge of AOSP, not fetched).
+- **Toasts, each within two lines of 296 dp at 14 sp.**
+  - «tu app de Anki» is one phrase in all four keys.
+  - I re-measured `anki_models_unavailable`. «Inténtalo en breve.» and «Inténtalo más tarde.» take two lines. «Vuelve a intentarlo en breve.», «Inténtalo de nuevo en breve.» and the old «consultar» each take three. So the translator's departure from the English is forced, and it keeps the "in a moment" sense.
+- **Brand swaps.** `anki_card_too_large_prompt` / `_failed` changed the span only.
+- **Audio offer, read as one alert.** «¿Grabar el audio del juego?», then «Grabar audio» / «Cancelar». The body reuses the switch subtitle's «los últimos minutos», «tarjetas de frase» and «voz original». «Puedes cambiarlo cuando quieras en los ajustes» is the file's own phrase (`slow_ocr_prompt_message`).
+- **Hub summary.** «Guarda palabras y frases en tarjetas» is 208 of 216 dp.
+
+**6. The audio recording alert.** «Error de grabación de audio». The fix comes first, and «sigue en ejecución» is a state, not a step. Then one plain sentence of why. There is one `\n\n`, and the span is intact.
+
+**7. The Yomitan page.**
+- «Diccionario integrado» is 144 of 182 dp.
+- The subtitle: see the finding.
+- The two shortened keys lost only their built-in clause; everything else is byte-identical to the text before the sync.
+
+**8. Translation services.** «y a DeepL» was inserted and nothing else changed. The Bilibili note gains one sentence at its end and is otherwise byte-identical.
+
+**9. Text-to-speech.** «…o escribe los ID de voz en Ajustes del servicio.»: the row name byte-matches `voice_service_settings_row`, and «ID de voz» = `voice_service_manual_voices_label`.
+
+**10.** `cd_open_in_app` «Abrir en la app».
+
+**Form.**
+- tú throughout, and no vosotros.
+- ¿ on all four questions; nothing exclaims.
+- No raw apostrophe and no em dash; «solo» unaccented as everywhere in the file.
+- The 11 reworded keys changed only where the English did, apart from the forced `anki_models_unavailable` above.
+
+#### Source-side notes
+
+- Round 1's note on the Reset action in capitals still stands, and it is the whole cause of the open question. «RESTABLECER» with its padding takes 117 dp of the bar, where English "RESET" takes 66.
+  - A non-caps label (74.5 dp + 24) would give Spanish 197 dp on a 360 dp phone. «Prompt (Preguntar)» and «Prompt del sistema» would then be whole.
+  - An icon action (48 dp) would give 248 dp on a 360 dp phone and about 299 on a 411 dp phone, so «Pregunta sobre una palabra» would be whole there.
+  - No string can do this.
+
+#### Verdict
+
+**PASS.** 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 1 (`yomitan_builtin_subtitle`, optional). Both round-1 changes landed byte-exact and broke nothing around them. On the open question, both prompt-editor titles stand, with the widths and cuts stated above. Not checked: nothing was seen on a device or heard through TalkBack. The Spanish wording of Android's per-app Permisos page and of its permission prompt is from my knowledge, not checked against AOSP. All widths are the pack's Java measurement at font scale 1, not Skia on a device.
+
+### Disposition (round 2, 2026-12-08)
+
+The one optional finding of round 2 applied byte-exact: `yomitan_builtin_subtitle` «Si se desactiva, solo se usa si ningún otro tiene la palabra» (two lines of 182 dp). Applied by the coordinator after the final review, at the developer's request, without a further review round. Afterwards the analyzer reads missing=0 orphan=0, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+## Delta review 2026-12-15 (the Anki editor's Sentence header, the Yomitan page's Hanzi headers: 2 new keys, 1 existing key on a new screen)
+
+Mechanical layer: checked with a scratch script given `values-es`. The file parses as XML. `anki_group_sentence`, `yomitan_category_hanzi_frequency` and `word_detail_group_hanzi` are each present exactly once, and no name in the file is duplicated. Against English: nothing translatable is missing, there is no orphan, and no `translatable="false"` key is present. `git diff` of the locale file (read only): 3 insertions, the two new keys plus one blank line, at their English positions (`anki_group_sentence` after `anki_group_notes` and before `anki_notes_hint`; `yomitan_category_hanzi_frequency` after `yomitan_category_kanji_frequency` and before `yomitan_category_pitch_accent`). Nothing else moved, and `word_detail_group_hanzi` is untouched. The three values hold no placeholder, `<xliff:g>`, markup, escape, apostrophe, quote or em dash. **No 🛑 issues.**
+
+Render code read: all three are group headers inflated from `settings_group_header` (`Text.PT.GroupHeader`, `textAllCaps`), so they show as FRASE, HANZI and FRECUENCIA DE HANZI. The Anki header comes from `ankiGroupHeader` (`AnkiUiHelper.kt`) in `WordAnkiReviewBinder`; the Yomitan headers from `yomitanCategoryTitle` (`YomitanSettingsActivity.kt`); the word page's from `WordDetailBinder.addGroupHeader`, with the `word_detail_chars_count` badge beside it.
+
+### Findings
+
+None.
+
+### Clean areas (checked, no findings)
+
+- **`anki_group_sentence` «Frase».** It byte-matches `anki_mode_sentence` «Frase», the Sentence side's chip beside «Palabra» and the Sentence page's title, as the English comment requires. «frase» is the file's one word for sentence (42 uses, among them `anki_content_sentence` «Frase de origen», `card_words_in_sentence` «Palabras en la frase», `anki_added_sentence_success` «Tarjeta de frase…»); «oración» appears nowhere as sentence. Read down the Word tab: «Definiciones», «Notas», «Frase», «Más ejemplos», «Captura de pantalla». Singular nouns as the siblings are, and «Frase» above «Más ejemplos» reads as the first example followed by more, which is what the card does with it. Short, so no width question.
+- **`yomitan_category_hanzi_frequency` «Frecuencia de hanzi».** It takes «hanzi» from `word_detail_group_hanzi`, as the comment asks, and the structure of its Japanese twin `yomitan_category_kanji_frequency` «Frecuencia de kanji» word for word. Lowercase inside the phrase, as the file writes kanji in running text («por kanji», «Solo kanji»). It stays apart from the word list's «Frecuencia» directly above it.
+- **`word_detail_group_hanzi` «Hanzi», on both screens.**
+  - Word page: the sibling of «Kanji» (`word_detail_group_kanji`), with the badge «2 caracteres» beside it, which glosses the loanword for anyone who does not know it.
+  - Yomitan page, Chinese source: the headers read «Términos», «Hanzi», «Frecuencia», «Frecuencia de hanzi», «Acento tonal», «Pronunciación». Under every other source they read «Términos», «Kanji», «Frecuencia», «Frecuencia de kanji», …, so the swap changes one loanword for its twin and nothing else. «Hanzi» works as a section name over dictionaries as well as over a word's characters: it names the kind of entry, exactly as «Kanji» does in the same slot. Keeping the loanword follows the parameters file's rule for kanji in non-CJK locales; «Caracteres» or «Caracteres chinos» would lose the parallel with the Japanese header and with the word page group these dictionaries fill.
+- **Form.** No question, exclamation or register contact in three nouns. No accented letter to uppercase.
+
+### Source-side notes
+
+- Harmless asymmetry in the comments: `yomitan_category_kanji`'s comment names its Chinese-source swap (`word_detail_group_hanzi`), while `yomitan_category_kanji_frequency`'s does not name `yomitan_category_hanzi_frequency`. The next key's comment («The same header while the source language is Chinese») covers it by being directly below, so a translator working down the file is not misled.
+
+### Spanish appendix: agreement and casing
+
+- «hanzi» is used invariant, as the file uses «kanji» («Solo kanji», «por kanji»), so «Frecuencia de hanzi» needs no plural form.
+- «Frase» is feminine and has nothing on the screen agreeing with it.
+- `textAllCaps` in the Spanish UI gives FRASE, HANZI, FRECUENCIA DE HANZI; no accented capital is involved.
+
+### Verdict
+
+**PASS.** 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. `anki_group_sentence` keep; `yomitan_category_hanzi_frequency` keep; `word_detail_group_hanzi` keep on both screens. Not checked: nothing was seen on a device or heard through TalkBack.
+
+### Round 2 (2026-12-15), final review after applying round 1
+
+Mechanical layer: a scratch script given `values-es` parses the file as XML and finds no duplicated name. `anki_group_sentence` «Frase», `yomitan_category_hanzi_frequency` «Frecuencia de hanzi» and `word_detail_group_hanzi` «Hanzi» are each present exactly once, none is `translatable="false"` in English, and none holds a placeholder, `<xliff:g>`, markup, escape, raw apostrophe, quote or em dash, as in English. `git diff` of the locale file (read only) shows only the two new keys, at their English positions, and `word_detail_group_hanzi` untouched. **No 🛑 issues.**
+
+#### Findings
+
+None.
+
+#### Checked
+
+- **`anki_group_sentence` «Frase».** Group header on the Word side of the Anki card editor (`WordAnkiReviewBinder.kt:723`, `ankiGroupHeader`, `Text.PT.GroupHeader` with `textAllCaps`, so FRASE). The side reads «Definiciones», «Notas», «Frase», «Más ejemplos» (`word_detail_more_examples`, `WordAnkiReviewBinder.kt:1168`), «Captura de pantalla»: singular nouns like its siblings, and «Frase» before «Más ejemplos» reads as the first example. It byte-matches `anki_mode_sentence` «Frase», which the comment asks for. «frase» is the file's one word for sentence (42 lines); «oración» never appears as one (the only grep hits are inside «valoración»).
+- **`yomitan_category_hanzi_frequency` «Frecuencia de hanzi».** Takes «hanzi» from `word_detail_group_hanzi`, as the comment asks, and mirrors its twin «Frecuencia de kanji» word for word. «hanzi» is lowercase and invariant, as the file writes «kanji» in running text («por kanji», «Solo kanji»). It is distinct from «Frecuencia» directly above it.
+- **`word_detail_group_hanzi` «Hanzi», on both screens.** On the Yomitan page with a Chinese source (`yomitanCategoryTitle`, `YomitanSettingsActivity.kt:64`) the headers read TÉRMINOS, HANZI, FRECUENCIA, FRECUENCIA DE HANZI, ACENTO TONAL, PRONUNCIACIÓN. Under any other source they read the same with KANJI in the second and fourth places, so the swap is one loanword for its twin. As a section name over character dictionaries it works the way «Kanji» already does in that slot. On the word page (`WordDetailBinder.kt:1421`) it is the sibling of «Kanji», with the badge «2 caracteres» beside it.
+- **The two extended English comments.**
+  - `anki_mode_sentence`: «Frase» works as the chip beside «Palabra» (`WordAnkiReviewBinder.kt:353`, `TranslationResultActivity.kt:475`, `WorkspaceLookupPage.kt:145`), as the title of the workspace's Sentence page (`WorkspaceSentencePage.kt:69`), and as the word of `anki_group_sentence`, which holds the same «Frase». These are the only two English values that read "Sentence", and both are «Frase».
+  - `yomitan_category_kanji_frequency`: «Frecuencia de kanji» and its now-named twin «Frecuencia de hanzi» have the same structure.
+- **Form.** Nothing asks a question or exclaims. None of the three values has an accented letter to capitalize. All three headers are short enough that width is not a concern.
+
+**Round 1 compared.** I agree with all of round 1's section: no findings and the same three keeps. I also re-checked its supporting claims (the 42 uses of «frase», no «oración», the lowercase invariant «hanzi», the order of the Word side, the badge beside the word page header), and each holds. One difference: round 1's source-side note, that the `yomitan_category_kanji_frequency` comment did not name its Chinese-source twin, no longer applies, because that comment now names `yomitan_category_hanzi_frequency`.
+
+**PASS.** 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Not checked: nothing was seen on a device or heard through TalkBack.

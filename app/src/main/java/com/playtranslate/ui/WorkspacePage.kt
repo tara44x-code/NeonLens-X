@@ -61,6 +61,20 @@ interface WorkspacePage {
      *  pop it; the header returns with the page beneath. */
     val hidesHeader: Boolean get() = false
 
+    /** This page as a screen of the app: the launch behind the header's
+     *  open-in-full button, which starts that screen and closes the
+     *  workspace. The screen goes on the app's own stack of screens
+     *  ([InAppStack]), so it is still there when the user comes back to
+     *  PlayTranslate, and Back from it goes to the app's screen beneath
+     *  it, not to the game. Null, the default:
+     *  the page has no screen of its own in the app, and the header shows
+     *  no button. Asked for when the header is laid out, and again at the
+     *  tap, where the launch runs while the page is still up, so it reads
+     *  the page as it stands then. What the user typed or changed on the
+     *  page is not carried: the app's screen opens on what the page was
+     *  opened with. [ctx] and [displayId] are the workspace's own. */
+    fun appScreen(ctx: Context, displayId: Int): (() -> Unit)? = null
+
     /** Close any in-page popover (the page is being hidden without being
      *  destroyed, e.g. a tab switch). */
     fun dismissPopovers() {}
@@ -99,8 +113,20 @@ interface WorkspaceHost {
     /** Pop the top page; at depth 1 this dismisses the workspace. */
     fun pop()
 
-    /** Tear the whole workspace down (a flow completed). */
+    /** Tear the whole workspace down (a flow completed, and nothing under
+     *  it is to be seen again: a language picked). */
     fun dismiss()
+
+    /** [page] has done what it was opened for (a card editor saved its
+     *  card): it goes, and what was on show before it comes back. With a
+     *  page beneath, that page, as it was left; any page [page] pushed over
+     *  itself goes with it (a deck picker opened while the card was being
+     *  sent). As the first page, the workspace closes as on the user's own
+     *  close, so a surface that stepped aside for it comes back. The page
+     *  is named, not "the top one": a page that is no longer on the stack
+     *  (it has finished already and is on its way out) changes nothing, so
+     *  a second call can never take the page beneath with it. */
+    fun finish(page: WorkspacePage)
 
     /** Retitle the header for the topmost page (e.g. after a data load). */
     fun setTitle(title: CharSequence)
@@ -114,6 +140,23 @@ interface WorkspaceHost {
      *  gravity, explicit width — the header centre is ~56dp in from each
      *  edge for the chevron/X wells). */
     fun setHeaderView(view: View?)
+
+    /** Put one control at the header's end, opposite the back button and
+     *  beside the title, which stays (the saved-question editor's Delete,
+     *  and its Save while the keyboard is up). The workspace places it as
+     *  it does its own back button and makes it as tall, 48dp, at the
+     *  view's own width, so the view carries no LayoutParams of its own:
+     *  a 48dp square to match the back button, or wider, and the title
+     *  keeps clear of it as its width changes. A page that shows different
+     *  controls here at different times hands over one view and swaps
+     *  inside it: a call made after [WorkspacePage.onCreateView] lands on
+     *  whichever page is on top then.
+     *  Callable during [WorkspacePage.onCreateView] like [setHeaderView];
+     *  per-page, restored on pop. Null clears it. A host with no header of
+     *  its own to put it in shows none, the default. The header's end is
+     *  one control wide: while a page has one here, the header shows no
+     *  open-in-full button for it ([WorkspacePage.appScreen]). */
+    fun setHeaderEndView(view: View?) {}
 
     /** Suspends until the workspace's enter animation has settled (returns
      *  immediately once it has, and forever after). Heavy completion binds —
@@ -166,8 +209,9 @@ sealed interface WorkspaceRoute {
      *  instead (the permission trampolines, the results activity): a
      *  workspace page's surface must get out of the way — its overlay window
      *  would otherwise sit above the launched activity — and it must do so
-     *  PROGRAMMATICALLY, so no stashed capture sheet re-shows underneath
-     *  (the word page's trampoline precedent). No-op elsewhere. */
+     *  PROGRAMMATICALLY, so no capture sheet that stepped aside for it
+     *  comes back underneath (the word page's trampoline precedent). No-op
+     *  elsewhere. */
     fun prepareActivityLaunch() {}
 
     /** Activity-routed hosts (the camera, the image import): never the

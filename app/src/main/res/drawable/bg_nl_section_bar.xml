@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NeonLens X design: the accent bar beside a section title. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/ptAccent" />
+    <corners android:radius="2dp" />
+</shape>

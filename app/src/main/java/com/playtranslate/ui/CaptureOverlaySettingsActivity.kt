@@ -114,6 +114,8 @@ class CaptureOverlaySettingsActivity : SettingsSubPageActivity() {
     private lateinit var switchVerticalGrow: MaterialSwitch
     private lateinit var rowEdgeIndicator: View
     private lateinit var switchEdgeIndicator: MaterialSwitch
+    private lateinit var rowAutoCopy: View
+    private lateinit var switchAutoCopy: MaterialSwitch
 
     // ── Capture-display refs + state ──────────────────────────────────────
     private lateinit var captureDisplaySection: View
@@ -147,6 +149,8 @@ class CaptureOverlaySettingsActivity : SettingsSubPageActivity() {
         switchVerticalGrow = rowVerticalGrow.findViewById(R.id.switchRowToggle)
         rowEdgeIndicator = findViewById(R.id.rowEdgeIndicator)
         switchEdgeIndicator = rowEdgeIndicator.findViewById(R.id.switchRowToggle)
+        rowAutoCopy = findViewById(R.id.rowAutoCopy)
+        switchAutoCopy = rowAutoCopy.findViewById(R.id.switchRowToggle)
         captureDisplaySection = findViewById(R.id.captureDisplaySection)
         llDisplayOptions = findViewById(R.id.llDisplayOptions)
 
@@ -368,6 +372,7 @@ class CaptureOverlaySettingsActivity : SettingsSubPageActivity() {
         }
 
         setupOverlayStyle()
+        setupArabicDialect()
 
         // -- Filter furigana toggle (Japanese source only) --
         // Drops furigana from Japanese OCR before grouping (RubyFilter). Read
@@ -417,6 +422,20 @@ class CaptureOverlaySettingsActivity : SettingsSubPageActivity() {
             prefs.edgeIndicatorEnabled = checked
         }
         rowEdgeIndicator.setOnClickListener { switchEdgeIndicator.toggle() }
+
+        // -- Auto Copy to Clipboard toggle (always shown) --
+        // Read as each capture's text is read (copyOriginalWhenRead): just persist.
+        rowAutoCopy.findViewById<TextView>(R.id.tvRowTitle).text =
+            getString(R.string.settings_auto_copy_title)
+        rowAutoCopy.findViewById<TextView>(R.id.tvRowSubtitle).apply {
+            text = getString(R.string.settings_auto_copy_subtitle)
+            isVisible = true
+        }
+        switchAutoCopy.isChecked = prefs.autoCopyOriginal
+        switchAutoCopy.setOnCheckedChangeListener { _, checked ->
+            prefs.autoCopyOriginal = checked
+        }
+        rowAutoCopy.setOnClickListener { switchAutoCopy.toggle() }
     }
 
     /** The furigana filter only runs on a Japanese source (OcrManager's call
@@ -889,8 +908,10 @@ class CaptureOverlaySettingsActivity : SettingsSubPageActivity() {
      *  pixel (the OCR engine, the furigana filter, MangaOCR on or off) must
      *  reach a running live session as a refresh, called once the engine's
      *  state follows the setting: the furigana tier's change gate reads only
-     *  on pixel change, and the other tiers' next cycle would read anyway.
-     *  The service answers with nothing when live mode is not running. */
+     *  on pixel change, and every tier's read of a screen its last read
+     *  found nothing in is that answer again until the refresh forgets it
+     *  ([com.playtranslate.ocr.NoTextMemo]). The service answers with
+     *  nothing when live mode is not running. */
     private fun refreshLiveForOcrChange() {
         CaptureService.instance?.refreshLiveOverlay()
     }
@@ -1319,12 +1340,16 @@ class CaptureOverlaySettingsActivity : SettingsSubPageActivity() {
             refresh()
             restartLive()
         }
+        // The switch itself is not clickable (see settings_row_switch); the
+        // whole row is the tap target, as on the rows above.
+        row.setOnClickListener { toggle.toggle() }
         boldToggle.isChecked = prefs.overlayBoldText
         boldToggle.setOnCheckedChangeListener { _, checked ->
             prefs.overlayBoldText = checked
             refresh()
             restartLive()
         }
+        boldRow.setOnClickListener { boldToggle.toggle() }
         opacity.setRange(Prefs.OVERLAY_OPACITY_MIN, 100)
         opacity.value = prefs.overlayBgOpacity
         opacity.contentDescription = getString(R.string.nl_overlay_bg_opacity)
@@ -1344,6 +1369,27 @@ class CaptureOverlaySettingsActivity : SettingsSubPageActivity() {
             restartLive()
         }
         refresh()
+    }
+
+    /** NeonLens X: which Arabic the AI translators write. Takes effect on the
+     *  next translation; lines already translated keep their wording. */
+    private fun setupArabicDialect() {
+        val group = findViewById<android.widget.RadioGroup>(R.id.rgArabicDialect)
+        group.check(
+            when (prefs.arabicDialect) {
+                Prefs.ARABIC_DIALECT_IRAQI -> R.id.rbDialectIraqi
+                Prefs.ARABIC_DIALECT_EGYPTIAN -> R.id.rbDialectEgyptian
+                else -> R.id.rbDialectMsa
+            }
+        )
+        group.setOnCheckedChangeListener { _, checkedId ->
+            prefs.arabicDialect = when (checkedId) {
+                R.id.rbDialectIraqi -> Prefs.ARABIC_DIALECT_IRAQI
+                R.id.rbDialectEgyptian -> Prefs.ARABIC_DIALECT_EGYPTIAN
+                else -> Prefs.ARABIC_DIALECT_MSA
+            }
+            if (CaptureService.instance?.isLive == true) CaptureService.instance?.stopLive()
+        }
     }
 
     /** A row of round colour buttons; the selected one gets an accent ring. */

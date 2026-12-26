@@ -24,8 +24,10 @@ class SentenceAnkiReviewActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         // Register before any early-return so [finishCurrentIfAny] can
-        // reach this instance even after a saved-state restore.
-        tracker.bind(this)
+        // reach this instance even after a saved-state restore. Not a
+        // screen on the app's own stack: the user comes back to that one,
+        // so a later launch does not finish it ([InAppStack.holds]).
+        if (!InAppStack.holds(intent)) tracker.bind(this)
 
         if (savedInstanceState != null) {
             // Sheet is already restored by the FragmentManager — attach dismiss listener
@@ -78,7 +80,7 @@ class SentenceAnkiReviewActivity : AppCompatActivity() {
                 as? com.playtranslate.model.PendingTranslation
         val audioAnchorMs = intent.getLongExtra(EXTRA_AUDIO_ANCHOR_MS, 0L).takeIf { it > 0 }
 
-        showReviewSheet(sentence, translation, wordResults, surfaceForms,
+        showReviewSheet(sentence, intent.getStringExtra(EXTRA_SCREEN_TEXT), translation, wordResults, surfaceForms,
             wordEnrichment, screenshotPath, sourceLangId, pendingTranslation, audioAnchorMs,
             // The note the card starts with ([putAnkiNotes] on the launch extras).
             intent.extras?.getAnkiNotes().orEmpty())
@@ -86,6 +88,7 @@ class SentenceAnkiReviewActivity : AppCompatActivity() {
 
     private fun showReviewSheet(
         sentence: String,
+        screenText: String?,
         translation: String,
         wordResults: Map<String, Triple<String, String, Int>>,
         surfaceForms: Map<String, String>,
@@ -98,6 +101,7 @@ class SentenceAnkiReviewActivity : AppCompatActivity() {
     ) {
         val sheet = AnkiReviewBottomSheet.newInstance(
             original = sentence,
+            screenText = screenText,
             translation = translation,
             wordResults = wordResults,
             surfaceForms = surfaceForms,
@@ -130,6 +134,9 @@ class SentenceAnkiReviewActivity : AppCompatActivity() {
         fun finishCurrentIfAny() = tracker.finishCurrent()
 
         const val EXTRA_SENTENCE = "extra_sentence"
+        /** The screen text [EXTRA_SENTENCE] was cut from
+         *  ([SentenceAnkiArgs.screenText]); absent with none. */
+        const val EXTRA_SCREEN_TEXT = "extra_screen_text"
         const val EXTRA_TRANSLATION = "extra_translation"
         const val EXTRA_SCREENSHOT_PATH = "extra_screenshot_path"
         const val EXTRA_SOURCE_LANG = "extra_source_lang"

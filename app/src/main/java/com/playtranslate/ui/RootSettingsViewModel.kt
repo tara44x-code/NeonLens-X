@@ -23,8 +23,11 @@ import com.playtranslate.ocr.registry.ocrLabel
 import com.playtranslate.translation.Cooldownable
 import com.playtranslate.translation.TranslationBackend
 import com.playtranslate.translation.TranslationBackendRegistry
+import com.playtranslate.audio.localaudio.LocalAudioStore
+import com.playtranslate.audio.online.OnlineTtsService
 import com.playtranslate.tts.TtsEngine
 import com.playtranslate.tts.TtsVoiceLabels
+import com.playtranslate.tts.VoiceChoice
 import com.playtranslate.yomitan.YomitanDataStore
 import com.playtranslate.yomitan.YomitanDictionaryStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,10 +80,32 @@ internal fun overlayModeLabelRes(mode: OverlayMode, hintKind: HintTextKind): Int
     (if (hintKind == HintTextKind.NONE) OverlayMode.TRANSLATION else mode).labelRes(hintKind)
 
 /**
+ * The digest under the settings page's Text-to-speech cell: what speaks.
+ * "engine · voice" for a device voice, "service · voice" for a voice
+ * service's, [noEngine] when nothing can speak yet, nothing while that is
+ * still being found out. When an android.db file of recordings is loaded,
+ * [recordingsLoaded] (the words that say so) comes first: the file is asked
+ * before any voice.
+ */
+internal fun ttsCellSummary(
+    cell: RootSettingsViewModel.TtsCell,
+    noEngine: String,
+    recordingsLoaded: String?,
+): String? {
+    val voice = when (cell) {
+        RootSettingsViewModel.TtsCell.Loading -> null
+        is RootSettingsViewModel.TtsCell.Available ->
+            cell.engineLabel?.let { "$it · ${cell.voiceLabel}" } ?: cell.voiceLabel
+        RootSettingsViewModel.TtsCell.NoEngine -> noEngine
+    }
+    return listOfNotNull(recordingsLoaded, voice).joinToString(" · ").ifEmpty { null }
+}
+
+/**
  * Root Settings drill-down state, projected from [Prefs] + live system state.
  *
  * Scope (Stage 6, "right-sized"): this VM owns the state-dependent CONFIGURE
- * cells, their status **digests** (the hub-cell summary lines), and the
+ * and LANGUAGE LEARNING cells, their status **digests** (the hub-cell summary lines), and the
  * language names. The power card / capture-lifecycle surface and the stale-pack
  * update card are deliberately NOT here — they project live system state with
  * no pref to observe and stay imperative + resume-driven in [SettingsRenderer].
@@ -97,25 +122,28 @@ internal fun overlayModeLabelRes(mode: OverlayMode, hintKind: HintTextKind): Int
  */
 class RootSettingsViewModel(app: Application) : AndroidViewModel(app) {
 
-    /** Anki CONFIGURE cell: the get-app → grant → navigate conditional. */
+    /** Anki LANGUAGE LEARNING cell. A tap opens [AnkiSettingsActivity] in every
+     *  state: that page is where a missing app or permission is told and
+     *  fixed, and where the Anki app is chosen. Only the summary differs. */
     sealed interface AnkiCell {
-        /** AnkiDroid not installed — tapping opens the Play Store listing. */
-        object GetApp : AnkiCell
-        /** Installed but the API permission isn't granted — tap requests it. */
-        object GrantAccess : AnkiCell
-        /** Installed + granted — tap opens [AnkiSettingsActivity]; the digest
-         *  shows the chosen deck + card type. */
+        /** The chosen Anki app is not ready (not installed, or its
+         *  permission not allowed): the summary says what the feature is
+         *  for. */
+        object Setup : AnkiCell
+        /** Ready: the digest shows the chosen deck + card type. */
         data class Navigate(val deckName: String, val cardName: String) : AnkiCell
     }
 
-    /** TTS CONFIGURE cell (no sub-page; behaves like the old TTS row). */
+    /** TTS LANGUAGE LEARNING cell. A tap opens the voice page in every state. */
     sealed interface TtsCell {
         /** Engine availability not resolved yet (async check in flight). */
         object Loading : TtsCell
-        /** A usable engine — digest is "engine · voice"; tap opens the voice
-         *  picker. [engineLabel] is null when the engine name can't be read. */
+        /** The game language has a voice: the digest is "engine · voice"
+         *  for a device voice, "service host · voice" for a voice service's.
+         *  [engineLabel] is null when that name can't be read. */
         data class Available(val engineLabel: String?, val voiceLabel: String) : TtsCell
-        /** No usable engine — tapping shows the "No Text-to-Speech" alert. */
+        /** No usable engine, and the language's voice is not a voice
+         *  service's: nothing can speak yet. */
         object NoEngine : TtsCell
     }
 
@@ -127,10 +155,18 @@ class RootSettingsViewModel(app: Application) : AndroidViewModel(app) {
         val translationOnline: String,
         val translationOffline: String,
         val hotkeysSummary: String,
+        /** Ask LANGUAGE LEARNING cell digest: how many saved questions the Ask
+         *  section offers ([askDigest]). */
+        val askSummary: String,
         val appearanceSummary: String,
         val captureSummary: String,
         val anki: AnkiCell,
         val tts: TtsCell,
+        /** Whether an android.db file of recordings is loaded
+         *  ([LocalAudioStore.isImported]): the TTS cell's digest says so
+         *  ahead of the voice ([ttsCellSummary]), since a loaded file speaks
+         *  before any voice does. */
+        val recordingsLoaded: Boolean,
         /** PlayTranslate Cloud CONFIGURE cell digest (debug builds only): the
          *  pitch while no key is saved and while both switches are on, else
          *  "Off" or the one route that is on ([cloudDigest]). */
@@ -144,7 +180,7 @@ class RootSettingsViewModel(app: Application) : AndroidViewModel(app) {
          *  the reason ("Trial ended", "Membership inactive", "Terms not
          *  accepted"), so the icon is what says the service is not in play. */
         val cloudAdmitted: Boolean,
-        /** Yomitan CONFIGURE cell digest: import prompt when empty,
+        /** Yomitan LANGUAGE LEARNING cell digest: import prompt when empty,
          *  dictionary count otherwise. Null until the first [refresh]
          *  resolves it (subtitle hidden). */
         val yomitanSummary: String? = null,
@@ -175,11 +211,13 @@ class RootSettingsViewModel(app: Application) : AndroidViewModel(app) {
                 Prefs.KEY_THEME_MODE, Prefs.KEY_ACCENT_NAME,
                 Prefs.KEY_PT_CLOUD_OCR_ENABLED, Prefs.KEY_PT_CLOUD_TRANSLATE_ENABLED,
                 Prefs.KEY_PT_CLOUD_CLIENT_KEY, Prefs.KEY_PT_CLOUD_ACCOUNT,
+                Prefs.KEY_ASK_PRESETS,
             ).collect {
                 _state.value = _state.value.copy(
                     sourceName = resolveSourceName(),
                     targetName = resolveTargetName(),
                     hotkeysSummary = hotkeysDigest(),
+                    askSummary = askDigest(),
                     appearanceSummary = appearanceDigest(),
                     cloudSummary = cloudDigest(),
                     cloudAdmitted = PtCloudService.config.admitted,
@@ -205,6 +243,9 @@ class RootSettingsViewModel(app: Application) : AndroidViewModel(app) {
             captureSummary = captureDigest(),
             cloudSummary = cloudDigest(),
             cloudAdmitted = PtCloudService.config.admitted,
+            // Loaded and removed on the voice page, which this is the
+            // return from.
+            recordingsLoaded = LocalAudioStore.isImported(getApplication()),
         )
         // The async writers below MUST resolve their value BEFORE touching
         // _state and write via update{}: `_state.value = _state.value.copy(
@@ -232,13 +273,26 @@ class RootSettingsViewModel(app: Application) : AndroidViewModel(app) {
             translationOnline = online,
             translationOffline = offline,
             hotkeysSummary = hotkeysDigest(),
+            askSummary = askDigest(),
             appearanceSummary = appearanceDigest(),
             captureSummary = captureDigest(),
             anki = resolveAnkiCell(),
             tts = TtsCell.Loading,
+            recordingsLoaded = LocalAudioStore.isImported(getApplication()),
             cloudSummary = cloudDigest(),
             cloudAdmitted = PtCloudService.config.admitted,
         )
+    }
+
+    // ── Ask digest ────────────────────────────────────────────────────────
+
+    /** "N saved questions": the questions the Ask section offers, the
+     *  built-in ones the user kept and their own
+     *  ([com.playtranslate.ask.AskPresets]). */
+    private fun askDigest(): String {
+        val count = com.playtranslate.ask.AskPresets.ordered(getApplication(), prefs).size
+        return getApplication<Application>().resources
+            .getQuantityString(R.plurals.settings_ask_summary, count, count)
     }
 
     // ── Translation digest ────────────────────────────────────────────────
@@ -395,21 +449,22 @@ class RootSettingsViewModel(app: Application) : AndroidViewModel(app) {
     // ── Anki / TTS (polled) ───────────────────────────────────────────────
 
     private fun resolveAnkiCell(): AnkiCell {
-        val anki = AnkiManager(getApplication())
-        return when {
-            !anki.isAnkiDroidInstalled() -> AnkiCell.GetApp
-            !anki.hasPermission() -> AnkiCell.GrantAccess
-            else -> AnkiCell.Navigate(
-                deckName = prefs.ankiDeckName.ifBlank { str(R.string.settings_anki_default) },
-                cardName = prefs.ankiModelName.ifBlank { str(R.string.settings_anki_default) },
-            )
-        }
+        if (!AnkiManager(getApplication()).isReady) return AnkiCell.Setup
+        return AnkiCell.Navigate(
+            deckName = prefs.ankiDeckName.ifBlank { str(R.string.settings_anki_default) },
+            cardName = prefs.ankiModelName.ifBlank { str(R.string.settings_anki_default) },
+        )
     }
 
     private suspend fun resolveTtsCell(): TtsCell {
         val ctx = getApplication<Application>()
-        if (!TtsEngine.isEngineAvailable(ctx)) return TtsCell.NoEngine
         val lang = prefs.sourceLangId
+        // The language's voice is a voice service's: the cell names the
+        // service and the voice, whether or not the device has an engine.
+        (prefs.voiceChoice(lang) as? VoiceChoice.Online)?.let { online ->
+            return TtsCell.Available(OnlineTtsService.config(prefs)?.host, online.voice.name)
+        }
+        if (!TtsEngine.isEngineAvailable(ctx)) return TtsCell.NoEngine
         val voices = TtsEngine.voicesFor(ctx, lang)
         val voiceLabel = TtsVoiceLabels.titleFor(ctx, voices, prefs.ttsVoiceName(lang))
         return TtsCell.Available(TtsEngine.activeEngineLabel(ctx), voiceLabel)

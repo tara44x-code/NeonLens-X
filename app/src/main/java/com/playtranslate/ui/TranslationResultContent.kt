@@ -3,18 +3,25 @@ package com.playtranslate.ui
 import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
+import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import com.playtranslate.ocr.registry.OcrModelManager
 import com.playtranslate.Prefs
 import com.playtranslate.OverlayMode
 import com.playtranslate.R
+import com.playtranslate.ask.AskPresetEdit
 import com.playtranslate.ask.AskState
+import com.playtranslate.ask.Explanation
 import com.playtranslate.deferredCompletionNeeded
 import com.playtranslate.model.OcrProvenance
 import com.playtranslate.model.TranslationResult
@@ -35,10 +42,11 @@ import kotlinx.coroutines.launch
  * [TranslationResultFragment] and the floating workspace's
  * [WorkspaceSentencePage] are shells over this, each supplying what only
  * it knows through [Host]: where the lens's window lives, what its rows'
- * actions do, what a word tap opens, the Anki entries, editing, the OCR and
- * language pickers, the Clear action, the show-on-screen toggle, and who
- * completes a deferred translation. Same constraints as every other
- * shared binder: plain views, ids from the shared layout.
+ * actions do, what a word tap opens, the Anki entries (the floating pill's
+ * tap and hold), editing, the OCR and language pickers, the Clear action,
+ * the show-on-screen toggle, and who completes a deferred translation.
+ * Same constraints as every other shared binder: plain views, ids from the
+ * shared layout.
  *
  * Render rules the funnel owns (pinned here so neither shell re-derives
  * them): a Translating placeholder always starts at the top and records
@@ -63,6 +71,9 @@ class TranslationResultContent(
     private val prefs: Prefs,
     private val vm: TranslationResultViewModel,
     private val host: Host,
+    /** Whether the soft keyboard is up over this page's window
+     *  ([keyboardShownOver]). A parameter so a test can raise one. */
+    private val keyboardShown: () -> Boolean = { keyboardShownOver(root) },
 ) {
     interface Host {
         /** The host view tree is still live — guards every async re-entry. */
@@ -106,7 +117,7 @@ class TranslationResultContent(
             surface: String?,
             lookupForm: String,
             lookupReading: String?,
-            explanation: String?,
+            explanation: Explanation?,
         )
 
         /** Any user interaction (live-mode hosts pause on it). */
@@ -145,8 +156,8 @@ class TranslationResultContent(
         /** A language header tap (and the no-text status's language name). */
         fun onChangeLanguage(isSource: Boolean) {}
 
-        /** The section headers' Anki button: tap = review, long-press =
-         *  one-tap. */
+        /** The floating Anki pill: a tap opens the review ([onAddToAnki]),
+         *  a hold sends the card at once ([onAnkiOneTap]). */
         fun onAddToAnki() {}
         fun onAnkiOneTap() {}
 
@@ -163,15 +174,46 @@ class TranslationResultContent(
          *  button opening Translation services from here. */
         fun onAskNeedsLlm()
 
+        /** Show an alert of the page's on this surface, the way the host
+         *  shows its own ([onAskNeedsLlm]'s): the host makes the builder
+         *  for where it lives (an activity, a window over the game, the
+         *  workspace's modal layer), [configure] fills it, the host shows
+         *  it. The translation service picker and its failure alert. */
+        fun showAlert(configure: (OverlayAlert.Builder) -> Unit)
+
+        /** Open the Translation services page from this surface, as
+         *  [onAskNeedsLlm]'s button does. */
+        fun openTranslationServices()
+
+        /** Open the Ask section's saved-question editor for [request] from
+         *  this surface, as a page of its own
+         *  ([AskSectionBinder.Host.openPresetEditor]). */
+        fun openAskPresetEditor(request: AskPresetEdit)
+
         /** The overlay mode the capture's boxes are painted in on the game
          *  screen right now (two screens), or null with none painted. In
          *  Translations they need the deferred translation whatever the
          *  section's eye says ([requestDeferredCompletion]). */
         val captureModeOnScreen: OverlayMode? get() = null
 
-        /** The capture-mode row's pick (two screens; the host decides what
-         *  it does to boxes on the game display). */
-        fun onCaptureModePicked(mode: OverlayMode) {}
+        /**
+         * The compact page, for a host that is a small window with a bar of
+         * its own (the detached window). The same page and the same code,
+         * arranged to spend less: no language headers (their actions are
+         * the host's to list, [TranslationSectionBinder.textActions]), the
+         * Original and the Translation as plain text with a hairline
+         * between, no floating Anki pill (the host offers [onAddToAnki] and
+         * [onAnkiOneTap] itself), slim Ask and Words headers, and the texts
+         * fitted to the room they actually have, again on every change of
+         * the page's size.
+         */
+        val compact: Boolean get() = false
+
+        /** Show one of the page's own popovers (the text-size picker) for
+         *  [anchor]. True when the host showed it itself, which one whose
+         *  window can be smaller than the popover does; false leaves it to
+         *  the page's in-window host. */
+        fun showPopover(content: PopoverContent, anchor: View): Boolean = false
     }
 
     val scrollView: ScrollView = root.findViewById(R.id.resultsContent)
@@ -184,6 +226,18 @@ class TranslationResultContent(
     private val statusHint: TextView = root.findViewById(R.id.tvStatusHint)
     private val liveHint: TextView = root.findViewById(R.id.tvLiveHint)
     private val actionButtons: View = root.findViewById(R.id.resultActionButtons)
+
+    /** The floating Anki pill ([syncAnkiPill] says when it shows). */
+    private val ankiPill: FrameLayout = root.findViewById(R.id.btnAnkiPill)
+
+    /** Re-reads the pill's rule after every layout of the window: the
+     *  keyboard coming or going lays the window out again, and a keyboard
+     *  closed by its own button or Back leaves the question field focused,
+     *  so its closing is seen only here. Registered while [root] is
+     *  attached. */
+    private val keyboardWatch = ViewTreeObserver.OnGlobalLayoutListener {
+        if (host.isAlive) syncAnkiPill()
+    }
 
     /** The page's one in-window popover (the text-size picker, a header's
      *  ⋯ menu), floating over the results inside the layout's root
@@ -242,7 +296,7 @@ class TranslationResultContent(
                 override val scope: CoroutineScope get() = host.scope
                 override val ttsAlertTarget: TtsAlertTarget get() = host.ttsAlertTarget
                 override fun onInteraction() = host.onInteraction()
-                override fun onWordTapped(row: RowState, explanation: String?) =
+                override fun onWordTapped(row: RowState, explanation: Explanation?) =
                     host.onWordTapped(
                         row.displayWord, row.reading.ifEmpty { null }, row.surface,
                         row.lookupForm, row.lookupReading, explanation,
@@ -257,11 +311,8 @@ class TranslationResultContent(
             ctx, host.lensWindowManager, host.lensDisplayId, host.lensOverlayHost,
             scope = host.scope,
             ttsAlertTarget = host.ttsAlertTarget,
-            binder = binder,
+            text = BoundSourceText(binder),
             screenSize = { host.screenSize() },
-            // The review looks a word up again by itself, so every row
-            // offers it, entry or not.
-            offersAnki = { true },
             opensWithoutEntry = host.opensWithoutEntry,
             deckBadges = true,
             onAskNeedsLlm = { host.onAskNeedsLlm() },
@@ -276,17 +327,26 @@ class TranslationResultContent(
         )
         binder.tvOriginal.onTapAtOffset = { offset -> sourceLens.onTapAtOffset(offset) }
         binder.editAvailable = host.editAvailable
-        // Copy / show-hide / furigana toggle / speak live in the binder; the
-        // Anki action lives on the section headers (tap = review, long-press
-        // = one-tap); editing is the host's.
+        // Copy / show-hide / furigana toggle / speak live in the binder;
+        // editing is the host's; Anki is the floating pill (tap = review,
+        // hold = one-tap).
         binder.setupSectionButtons(
             onEdit = {
                 sourceLens.dismiss()
                 host.onEditRequested()
             },
-            onAddToAnki = { host.onAddToAnki() },
-            onAnkiOneTap = { host.onAnkiOneTap() },
         )
+        PillAnkiButton(ankiPill, onTap = { host.onAddToAnki() }, onHold = { host.onAnkiOneTap() })
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.viewTreeObserver.addOnGlobalLayoutListener(keyboardWatch)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                v.viewTreeObserver.removeOnGlobalLayoutListener(keyboardWatch)
+            }
+        })
+        if (root.isAttachedToWindow) root.viewTreeObserver.addOnGlobalLayoutListener(keyboardWatch)
         val fontPicker = FontSizeRangePopover(ctx, prefs).apply {
             // fitTextSizes fits each section against the (unchanged) scroll
             // height, so the sections resize in place and the anchor never
@@ -296,10 +356,19 @@ class TranslationResultContent(
             // header above it keeps its height).
             onRangeChanged = { fitTextSizes() }
         }
-        binder.onChooseFontSize = { anchor -> popovers.toggle(fontPicker, anchor) }
+        binder.onChooseFontSize = { anchor ->
+            if (!host.showPopover(fontPicker, anchor)) popovers.toggle(fontPicker, anchor)
+        }
         binder.onChooseOcr = {
             currentReady()?.ocrProvenance?.let { host.onChooseOcr(it) }
         }
+        // Not an interaction in the host's sense ([Host.onInteraction]): on
+        // the in-app page that takes the capture's boxes off the game
+        // screen, the very boxes a pick fills again.
+        binder.onChooseTranslation = { showTranslationPicker() }
+        // The run is the view-model's and outlives this page, as the result
+        // does: draw whatever it holds now, and every change after.
+        host.scope.launch { vm.pickRun.collect { if (host.isAlive) renderPick() } }
         binder.onChooseLanguage = { isSource -> host.onChangeLanguage(isSource) }
         binder.setShowOnScreenAction { host.onShowOnScreenTapped() }
         ask = AskSectionBinder(
@@ -307,6 +376,11 @@ class TranslationResultContent(
             object : AskSectionBinder.Host {
                 override fun onInteraction() = host.onInteraction()
                 override fun onLlmNeeded() = host.onAskNeedsLlm()
+                // The pill makes way while the question is typed in.
+                override fun onFieldFocusChanged(focused: Boolean) = syncAnkiPill()
+                override fun showAlert(configure: (OverlayAlert.Builder) -> Unit) = host.showAlert(configure)
+                override fun openTranslationServices() = host.openTranslationServices()
+                override fun openPresetEditor(request: AskPresetEdit) = host.openAskPresetEditor(request)
             },
         )
         // The session is the view-model's and outlives this page: draw
@@ -328,12 +402,48 @@ class TranslationResultContent(
         // which must not resize the text being asked about. The first
         // layout of a reveal is not this path (the results are still
         // INVISIBLE; [revealFitted] fits them).
-        scrollView.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left != oldRight - oldLeft && scrollView.isVisible) {
+        //
+        // The compact page fits again on a height change too: its window is
+        // resized by hand, and a keyboard moves that window instead of
+        // resizing it.
+        scrollView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val resized = right - left != oldRight - oldLeft ||
+                (host.compact && bottom - top != oldBottom - oldTop)
+            if (resized && scrollView.isVisible) {
                 scrollView.post { if (host.isAlive) fitTextSizes() }
             }
         }
         root.findViewById<View>(R.id.btnResultClear).setOnClickListener { host.onClear() }
+        if (host.compact) applyCompactLook()
+    }
+
+    /** The compact page's arrangement ([Host.compact]), applied once. */
+    private fun applyCompactLook() {
+        val density = ctx.resources.displayMetrics.density
+        binder.applyCompactLook()
+        sections.flushTop = true
+        sections.sectionRules = true
+        // No pill to clear at the end of the scroll.
+        sections.setPadding(
+            sections.paddingLeft, sections.paddingTop, sections.paddingRight,
+            (COMPACT_END_PAD_DP * density).toInt(),
+        )
+        // The hint under a status is a second line here, smaller and closer
+        // than the full page's, and gives way where the window is too small
+        // for it ([fitStatusHint]).
+        statusHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, COMPACT_HINT_SP)
+        (statusHint.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (COMPACT_HINT_GAP_DP * density).toInt()
+        statusContainer.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                statusContainer.post { if (host.isAlive && statusContainer.isVisible) fitStatusHint() }
+            }
+        }
+        // The headers that stay (Ask, Words) lose the room a card above them
+        // needed.
+        for (id in intArrayOf(R.id.askHeaderRow, R.id.wordsHeaderRow)) {
+            val header = root.findViewById<View>(id) ?: continue
+            header.setPadding(header.paddingLeft, 0, header.paddingRight, 0)
+        }
     }
 
     // ── Reads ────────────────────────────────────────────────────────────
@@ -352,6 +462,16 @@ class TranslationResultContent(
     fun displayedOriginalText(): String = binder.displayedSourceText()
 
     fun dismissLens() = sourceLens.dismiss()
+
+    /** A new capture's original [text] has arrived, ahead of the state
+     *  that renders it ([TranslationSectionBinder.autoPlayOriginal]). A
+     *  word lens still open goes first: the new result's render closes it
+     *  a moment later ([WordLookupsRenderer]), and a lens closing stops
+     *  whatever is playing, which would cut off the read just started. */
+    fun autoPlayOriginal(text: String) {
+        sourceLens.dismiss()
+        binder.autoPlayOriginal(text)
+    }
 
     fun setLiveHintText(text: CharSequence) {
         liveHint.text = text
@@ -391,7 +511,7 @@ class TranslationResultContent(
             is ResultState.Idle ->
                 showStatus(ctx.getString(R.string.status_idle), showHint = host.showsStartHint)
             is ResultState.Status ->
-                showStatus(state.message, state.showHint, state.ocrProvenance)
+                showStatus(state.message, state.showHint, state.ocrProvenance, state.hint)
             is ResultState.Error ->
                 showStatus(ctx.getString(R.string.status_error, state.message), showHint = false)
             is ResultState.Translating -> {
@@ -421,7 +541,7 @@ class TranslationResultContent(
                 // in flight (an edit commit clears the old translation before
                 // the new one lands); the binder shows the "Translating…"
                 // placeholder instead of an empty card.
-                binder.bindResult(result, canReOcr = host.canReOcr())
+                binder.bindResult(result, canReOcr = host.canReOcr(), picking = isPicking(result))
                 wordRows.applyWordsVisibility()
                 statusContainer.isGone = true
                 actionButtons.isVisible = host.showsClearAction
@@ -434,8 +554,77 @@ class TranslationResultContent(
                 // boxes on the game screen, picked while it was being read.
                 // No-op without a pending.
                 requestDeferredCompletion()
+                // A pick of this result that failed with no page to say so,
+                // or under a status this result is now put back from.
+                tellPickFailure()
             }
         }
+        syncAnkiPill()
+    }
+
+    // ── A service picked for the result on show ──────────────────────────
+
+    /** Whether a service the user picked is translating [result] again
+     *  right now: the view-model's run ([TranslationResultViewModel.pickRun])
+     *  is for this very result and its service is still being asked. */
+    private fun isPicking(result: TranslationResult): Boolean =
+        vm.pickRun.value?.let { it.result === result && it.running } == true
+
+    /** The run started, failed or ended: draw the translation card of the
+     *  result on show again, say a failure, and nothing else. The result
+     *  itself has not changed (a landing is a Ready of its own, drawn by
+     *  [render]), so there is nothing to fit or reveal; before the funnel
+     *  has drawn this result there is nothing to redraw, and a failure
+     *  waits for that draw ([render]). */
+    private fun renderPick() {
+        val shown = (lastRendered as? ResultState.Ready)?.result ?: return
+        if (currentReady() !== shown) return
+        binder.bindTargetReady(shown, picking = isPicking(shown))
+        tellPickFailure()
+    }
+
+    /** Say that the pick for the result on show failed, in an alert, and
+     *  with that the run is over ([TranslationResultViewModel.pickFailureTold]):
+     *  nothing on show changed, so the alert is all there is. A function of
+     *  the run and the result on show, so called where either is drawn
+     *  ([renderPick], [render]), after the result's card: a failure is said
+     *  for the result it is about and for no other, and one that found no
+     *  page to say it is said when the page next draws that result. */
+    private fun tellPickFailure() {
+        val run = vm.pickRun.value ?: return
+        val failed = run.failure ?: return
+        if (currentReady() !== run.result) return
+        vm.pickFailureTold(run)
+        host.showAlert { ChosenServiceTranslation.failureAlert(it, ctx, failed) }
+    }
+
+    /** The translation service picker for the result on show
+     *  ([TranslationPicker]), on the host's alert surface. A pick runs that
+     *  result, and only it, through the service
+     *  ([TranslationResultViewModel.retranslateWith]). */
+    private fun showTranslationPicker() {
+        val result = currentReady() ?: return
+        host.showAlert { builder ->
+            TranslationPicker.populate(
+                builder, ctx, result.langContext, result.backendDisplayName,
+                onPick = { backend -> vm.retranslateWith(backend, result, ctx.applicationContext) },
+                onOpenServices = { host.openTranslationServices() },
+            )
+        }
+    }
+
+    /**
+     * The floating Anki pill shows while a result is on show (a Translating
+     * placeholder or a Ready result: the reach the section headers' Anki
+     * buttons had), and makes way while the Ask question is typed in, its
+     * field focused with the keyboard up, since the field can then sit under
+     * it. Both read live: the state the funnel last drew, the field's focus
+     * and the window's keyboard.
+     */
+    private fun syncAnkiPill() {
+        val onShow = lastRendered is ResultState.Translating || lastRendered is ResultState.Ready
+        val typing = ask.fieldHasFocus && keyboardShown()
+        ankiPill.isVisible = !host.compact && onShow && !typing
     }
 
     /** Mirror a word-lookup state ([WordLookupsRenderer]): the tap spans +
@@ -451,10 +640,10 @@ class TranslationResultContent(
      *  translation section is visible, the capture's boxes on the game
      *  screen are Translations ([Host.captureModeOnScreen], which need their
      *  text whatever the eye says), or [force] (an Anki flow). Run on every
-     *  Ready bind as well as when the boxes go up or the row picks, so a
-     *  pick of Translations made while the capture was still being read
-     *  completes when its result lands. The host is the single completion
-     *  owner and guards against duplicate triggers. */
+     *  Ready bind as well as when the boxes go up or change mode on the game
+     *  screen, so a pick of Translations made while the capture was still
+     *  being read completes when its result lands. The host is the single
+     *  completion owner and guards against duplicate triggers. */
     fun requestDeferredCompletion(force: Boolean = false) {
         if (currentReady()?.pendingTranslation == null) return
         val needed = force || deferredCompletionNeeded(
@@ -465,41 +654,15 @@ class TranslationResultContent(
         if (needed) host.completeDeferredTranslation()
     }
 
-    // ── The capture-mode row (two screens) ──────────────────────────────
-
-    private val captureModeRow: android.widget.FrameLayout = root.findViewById(R.id.captureModeRow)
-    private var captureModeRowKey: Triple<List<Pair<String, OverlayMode>>, OverlayMode, Boolean>? = null
-
-    /** The capture-mode row over the result area: [options] with [selected]
-     *  marked, or hidden. It overlays the top of the root, so the status and
-     *  result areas take a matching top margin while it shows and nothing
-     *  draws beneath it. Rebuilt only on a change, so every refresh may call
-     *  it without cutting a segment's slide short. */
-    fun setCaptureModeRow(options: List<Pair<String, OverlayMode>>, selected: OverlayMode, visible: Boolean) {
-        val key = Triple(options, selected, visible)
-        if (key == captureModeRowKey) return
-        captureModeRowKey = key
-        captureModeRow.visibility = if (visible) View.VISIBLE else View.GONE
-        val inset = if (visible) ctx.resources.getDimensionPixelSize(R.dimen.pt_row_min_height) else 0
-        for (v in listOf(statusContainer, scrollView)) {
-            (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
-                if (lp.topMargin != inset) {
-                    lp.topMargin = inset
-                    v.layoutParams = lp
-                }
-            }
-        }
-        if (visible && options.isNotEmpty()) {
-            buildPillToggle(captureModeRow, options, selected) { host.onCaptureModePicked(it) }
-        } else {
-            captureModeRow.removeAllViews()
-        }
-    }
-
     /** Shared status / error / idle layout — single status container,
      *  results hidden. [showHint] gates the "press X to start" hint line
-     *  under the message. */
-    private fun showStatus(message: String, showHint: Boolean, ocrProvenance: OcrProvenance? = null) {
+     *  under the message; [hint] is the state's own line in its place. */
+    private fun showStatus(
+        message: String,
+        showHint: Boolean,
+        ocrProvenance: OcrProvenance? = null,
+        hint: String? = null,
+    ) {
         // Leaving the results view drops the scroll anchor: the next
         // translation is unrelated content and should land at the top.
         lastRenderedSourceText = null
@@ -517,22 +680,54 @@ class TranslationResultContent(
             onLanguageTap = { host.onChangeLanguage(true) },
             onGearTap = { ocrProvenance?.let { host.onChooseOcr(it) } },
         )
-        statusHint.visibility = if (showHint) View.VISIBLE else View.GONE
+        statusHint.text = hint ?: ctx.getString(R.string.status_hold_hint)
+        hintWanted = showHint || hint != null
+        statusHint.visibility = if (hintWanted) View.VISIBLE else View.GONE
         liveHint.isGone = true
         statusContainer.isVisible = true
         scrollView.isGone = true
+        if (host.compact) fitStatusHint()
+    }
+
+    /** Whether the status on show has a hint line under it. */
+    private var hintWanted = false
+
+    /**
+     * The compact page's hint line shows only where the message and it both
+     * fit: its window can be made a few lines tall, and the container
+     * centres what it holds, so a hint that did not fit would push the top
+     * of the message itself out of view. Run when a status is shown and on
+     * every change of the container's size; before the first layout there
+     * is no size to fit against and the hint stays as it is.
+     */
+    private fun fitStatusHint() {
+        if (!hintWanted || statusContainer.width == 0) return
+        val width = statusContainer.width - statusContainer.paddingLeft - statusContainer.paddingRight
+        val room = statusContainer.height - statusContainer.paddingTop - statusContainer.paddingBottom
+        fun heightOf(v: TextView): Int {
+            v.measure(
+                View.MeasureSpec.makeMeasureSpec(width.coerceAtLeast(0), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            return v.measuredHeight
+        }
+        val margin = (statusHint.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+        val fits = heightOf(statusText) + margin + heightOf(statusHint) <= room
+        val want = if (fits) View.VISIBLE else View.GONE
+        if (statusHint.visibility != want) statusHint.visibility = want
     }
 
     // ── Fit + reveal + scroll ────────────────────────────────────────────
 
     /** Shrink translation and original text to the visible scroll area:
      *  half of it each when stacked, all of it each when paired
-     *  ([TranslationSectionBinder.fitToViewport]). */
+     *  ([TranslationSectionBinder.fitToViewport]); on the compact page, an
+     *  equal part each of what is really left of it
+     *  ([TranslationSectionBinder.fitToRoom]). */
     fun fitTextSizes() {
         val height = scrollView.height.takeIf { it > 0 } ?: return
-        binder.fitToViewport(
-            height, paired = sections.arrangement == ResultSectionsLayout.Arrangement.PAIRED,
-        )
+        val paired = sections.arrangement == ResultSectionsLayout.Arrangement.PAIRED
+        if (host.compact) binder.fitToRoom(height, paired) else binder.fitToViewport(height, paired)
     }
 
     /**
@@ -626,14 +821,20 @@ class TranslationResultContent(
     }
 
     /** Tear down: the lens, the popovers, the sections' speak job, the Words
-     *  card's page. Idempotent. */
+     *  card's page, the keyboard watch. Idempotent. */
     fun release() {
         sourceLens.dismiss()
         popovers.release()
         binder.release()
         wordRows.release()
+        root.viewTreeObserver.removeOnGlobalLayoutListener(keyboardWatch)
     }
 }
+
+/** Whether the soft keyboard is up over [view]'s window, from the insets the
+ *  window last dispatched. False while [view] is not attached. */
+internal fun keyboardShownOver(view: View): Boolean =
+    ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
 /**
  * Reset scroll to (0, 0) without firing the registered scroll listener —
@@ -657,6 +858,12 @@ private fun ScrollView.restoreScrollSilently(y: Int, listener: View.OnScrollChan
     scrollTo(0, y)
     setOnScrollChangeListener(listener)
 }
+
+/** The room at the end of the compact page's scroll, where the full page
+ *  leaves the Anki pill's clearance. */
+private const val COMPACT_END_PAD_DP = 8f
+private const val COMPACT_HINT_SP = 14f
+private const val COMPACT_HINT_GAP_DP = 12f
 
 /** Top of [descendant] in this ScrollView's content coordinate space —
  *  independent of the current scroll offset (offsetDescendantRectToMyCoords

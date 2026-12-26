@@ -3,6 +3,7 @@ package com.playtranslate.ui
 import android.content.Context
 import com.playtranslate.CaptureService
 import com.playtranslate.Prefs
+import com.playtranslate.ask.CarriedAnswer
 import com.playtranslate.language.SourceLangId
 import com.playtranslate.language.SourceLanguageProfiles
 import com.playtranslate.model.PendingTranslation
@@ -99,8 +100,14 @@ class SentenceTranslationFlow(
      *  is the production implementation; tests hand in a stub. */
     interface Backend {
         /** Translate [text] under EXACTLY this pair (never the prefs at call
-         *  time). */
-        suspend fun translate(text: String, sourceLangId: SourceLangId, targetLang: String): Outcome
+         *  time), within [screenText] where the sentence was cut from a
+         *  screen that held more ([show]). */
+        suspend fun translate(
+            text: String,
+            sourceLangId: SourceLangId,
+            targetLang: String,
+            screenText: String?,
+        ): Outcome
 
         /** By-key attach to the translation-less lookup entry (or a fresh
          *  record when the row is unknown). */
@@ -157,7 +164,38 @@ class SentenceTranslationFlow(
     var sentence: String? = null
         private set
 
-    fun show(sentence: String, screenshotPath: String?, cached: Cached? = null) {
+    /**
+     * Show [sentence] and its translation. [screenText] is the screen text
+     * the sentence was cut from
+     * ([com.playtranslate.translation.SentenceScreenText]), as the opener
+     * carried it here beside the sentence; null for a text that was not cut
+     * from a screen (a History row) or was all of it. It is what the
+     * translation is made within, and it goes onto the result
+     * ([TranslationResult.screenText]), which is where the deferred
+     * completion, a service picked for the result and a card made from it
+     * read it. Every caller says which: there is no default.
+     *
+     * [asked] is a finished Ask answer about [sentence] that the opener
+     * already holds, as [cached] is a translation it already holds: the
+     * model's Ask session takes it up ([com.playtranslate.ask.AskSession.restore])
+     * before the sentence is put on show, about the sentence under this
+     * show's own pair, which is the sentence the page's render then binds
+     * the session to, so the answer stands. Here and not earlier: a page
+     * showing a status has no sentence, and its render ends whatever the
+     * session holds. Null leaves the session as it is: a sentence shown
+     * again while it is on show (the service connecting again) keeps the
+     * answer, or the lack of one, the user left there. A screen built
+     * again is not that case: its status has ended the answer by the time
+     * it shows the sentence, so it hands back here the one its model held
+     * ([TranslationResultActivity]).
+     */
+    fun show(
+        sentence: String,
+        screenshotPath: String?,
+        screenText: String?,
+        cached: Cached? = null,
+        asked: CarriedAnswer? = null,
+    ) {
         this.sentence = sentence
         val generation = ++showGeneration
         val segments = TextSegments.ofText(sentence)
@@ -167,6 +205,7 @@ class SentenceTranslationFlow(
         val langContext = prefs.langContext()
         val historyEligible = prefs.translationHistoryEnabled
         val contextEligible = prefs.llmContextEnabled
+        asked?.let { vm.ask.restore(askSentence(sentence, langContext), it.answer, it.shelved) }
 
         if (cached != null) {
             vm.displayResult(
@@ -179,6 +218,7 @@ class SentenceTranslationFlow(
                     note = null,
                     backendDisplayName = cached.backendDisplayName,
                     langContext = langContext,
+                    screenText = screenText,
                 ),
                 appCtx,
             )
@@ -206,6 +246,7 @@ class SentenceTranslationFlow(
                         contextEligible = contextEligible,
                     ),
                     langContext = langContext,
+                    screenText = screenText,
                 ),
                 appCtx,
             )
@@ -221,7 +262,7 @@ class SentenceTranslationFlow(
         translateJob = scope.launch {
             val outcome = try {
                 translateAttachingHistory(
-                    b, sentence, langContext,
+                    b, sentence, langContext, screenText,
                     historyEligible = historyEligible,
                     contextEligible = contextEligible,
                 )
@@ -245,6 +286,7 @@ class SentenceTranslationFlow(
                     note = outcome.note,
                     backendDisplayName = outcome.backendDisplayName,
                     langContext = langContext,
+                    screenText = screenText,
                 ),
                 appCtx,
             )
@@ -283,6 +325,9 @@ class SentenceTranslationFlow(
                     b,
                     pending.groupTexts.firstOrNull() ?: ready.result.originalText,
                     langContext,
+                    // The pending's own result's: an edit of its source
+                    // clears the two together.
+                    ready.result.screenText,
                     historyEligible = pending.historyEligible,
                     contextEligible = pending.contextEligible,
                 )
@@ -310,6 +355,7 @@ class SentenceTranslationFlow(
         b: Backend,
         text: String,
         langContext: TranslationLangContext,
+        screenText: String?,
         historyEligible: Boolean,
         contextEligible: Boolean,
     ): Outcome {
@@ -317,7 +363,7 @@ class SentenceTranslationFlow(
         // the pair the attach records under — never prefs read here.
         val sourceLang = SourceLanguageProfiles[langContext.sourceLangId].translationCode
         val targetLang = langContext.targetLang
-        val outcome = b.translate(text, langContext.sourceLangId, targetLang)
+        val outcome = b.translate(text, langContext.sourceLangId, targetLang, screenText)
         if (outcome.text.isNotEmpty()) {
             val row = historyRow
             if (row != null) {
@@ -359,8 +405,9 @@ fun CaptureService.sentenceTranslationBackend(): SentenceTranslationFlow.Backend
             text: String,
             sourceLangId: SourceLangId,
             targetLang: String,
+            screenText: String?,
         ): SentenceTranslationFlow.Outcome {
-            val gt = translateOnce(text, sourceLangId, targetLang)
+            val gt = translateOnce(text, sourceLangId, targetLang, screenText)
             return SentenceTranslationFlow.Outcome(gt.text, gt.note, gt.backendDisplayName)
         }
 

@@ -53,19 +53,27 @@ private object SwapOverlayMode {
         else R.string.icon_action_swap_furigana
 }
 
-/** Drag the icon across the game screen. The move, end and cancel legs of
- *  the gesture route to the lookup lens unconditionally while this is the
- *  only candidate; the start leg's `when` is the compile-time reminder. */
+/** Drag the icon across the game screen. A drag's action is latched at its
+ *  start (the start leg's `when` is the compile-time reminder), and its
+ *  move, end and cancel legs go to whichever began. */
 enum class DragAction : IconAction {
     /** The magnifier lens: hover over a word for its definition. */
-    LOOKUP_WORDS;
+    LOOKUP_WORDS,
+
+    /** The icon's other form: dragged away from its side the icon becomes
+     *  the detached window under the finger, and dragged back it is the icon
+     *  again; the release keeps whichever it then is. Where the window
+     *  cannot show (the icon is standing in for it, or the app is in front
+     *  on a second screen) the drag is the lens. */
+    PULL_OUT_WINDOW;
 
     override fun titleRes(hint: HintTextKind): Int = when (this) {
         LOOKUP_WORDS -> R.string.icon_action_lookup_words
+        PULL_OUT_WINDOW -> R.string.icon_action_pull_out_window
     }
 
     override fun isOfferedOn(hint: HintTextKind): Boolean = when (this) {
-        LOOKUP_WORDS -> true
+        LOOKUP_WORDS, PULL_OUT_WINDOW -> true
     }
 
     companion object {
@@ -100,9 +108,13 @@ enum class HoldAction : IconAction {
     /** Tap-to-lookup ([TapAction.TAP_TO_LOOKUP]) at the hold threshold; the
      *  lift does nothing, and a slide into a drag dismisses the capture, as
      *  [CAPTURE_SCREEN]'s does. */
-    TAP_TO_LOOKUP;
+    TAP_TO_LOOKUP,
+    /** NeonLens X: read the latest translation aloud at the hold threshold
+     *  ([com.playtranslate.tts.SpokenTranslation]); the lift does nothing. */
+    READ_TRANSLATION;
 
     override fun titleRes(hint: HintTextKind): Int = when (this) {
+        READ_TRANSLATION -> R.string.nl_icon_action_read_translation
         CAPTURE_SCREEN -> R.string.icon_action_capture_screen
         SHOW_TRANSLATIONS -> R.string.icon_action_show_translations
         OPEN_QUICK_MENU -> R.string.icon_action_open_quick_menu
@@ -114,7 +126,7 @@ enum class HoldAction : IconAction {
 
     override fun isOfferedOn(hint: HintTextKind): Boolean = when (this) {
         CAPTURE_SCREEN, SHOW_TRANSLATIONS, OPEN_QUICK_MENU, TOGGLE_AUTO_TRANSLATE,
-        CHANGE_GAME_LANGUAGE, TAP_TO_LOOKUP -> true
+        CHANGE_GAME_LANGUAGE, TAP_TO_LOOKUP, READ_TRANSLATION -> true
         SWAP_OVERLAY_MODE -> SwapOverlayMode.isOfferedOn(hint)
     }
 
@@ -148,9 +160,13 @@ enum class TapAction : IconAction {
      *  another mode switches it to Definitions, with one up in Definitions
      *  closes it ([com.playtranslate.ui.WordLookupSession]). The capture's
      *  own mode setting is not written. Offered on every language. */
-    TAP_TO_LOOKUP;
+    TAP_TO_LOOKUP,
+    /** NeonLens X: read the latest translation aloud
+     *  ([com.playtranslate.tts.SpokenTranslation]). */
+    READ_TRANSLATION;
 
     override fun titleRes(hint: HintTextKind): Int = when (this) {
+        READ_TRANSLATION -> R.string.nl_icon_action_read_translation
         OPEN_QUICK_MENU -> R.string.icon_action_open_quick_menu
         CAPTURE_SCREEN -> R.string.icon_action_capture_screen
         TOGGLE_AUTO_TRANSLATE -> R.string.icon_action_toggle_auto_translate
@@ -161,7 +177,7 @@ enum class TapAction : IconAction {
 
     override fun isOfferedOn(hint: HintTextKind): Boolean = when (this) {
         OPEN_QUICK_MENU, CAPTURE_SCREEN, TOGGLE_AUTO_TRANSLATE, CHANGE_GAME_LANGUAGE,
-        TAP_TO_LOOKUP -> true
+        TAP_TO_LOOKUP, READ_TRANSLATION -> true
         SWAP_OVERLAY_MODE -> SwapOverlayMode.isOfferedOn(hint)
     }
 

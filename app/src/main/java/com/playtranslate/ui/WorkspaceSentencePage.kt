@@ -6,11 +6,12 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.core.view.updatePadding
 import com.playtranslate.AnkiManager
 import com.playtranslate.CaptureService
 import com.playtranslate.Prefs
 import com.playtranslate.R
+import com.playtranslate.ask.AskPresetEdit
+import com.playtranslate.ask.Explanation
 import com.playtranslate.model.TranslationResult
 import com.playtranslate.overlay.OverlayHost
 import kotlinx.coroutines.CoroutineScope
@@ -73,13 +74,6 @@ class WorkspaceSentencePage(
         pageScope = scope
         val view = LayoutInflater.from(ctx).inflate(R.layout.fragment_translation_result, parent, false)
         pageView = view
-        // The scroll's 8dp end padding was sized for the Activities' square
-        // window edge; the workspace card's rounded bottom crowds it, so the
-        // Words card gets another 8dp of clearance from the corner here.
-        view.findViewById<View>(R.id.resultsScrollContent).let {
-            val extra = (EXTRA_BOTTOM_PAD_DP * ctx.resources.displayMetrics.density).toInt()
-            it.updatePadding(bottom = it.paddingBottom + extra)
-        }
         val c = TranslationResultContent(view, ctx, Prefs(ctx), vm, PageHost(ctx, host, scope))
         content = c
         c.binder.setShowOnScreenAvailable(false)
@@ -115,7 +109,7 @@ class WorkspaceSentencePage(
         val cached = args.sentenceContext.translation
             ?.takeIf { it.isNotBlank() }
             ?.let { SentenceTranslationFlow.Cached(it, args.cachedTranslationSource) }
-        flow?.show(args.sentence, args.screenshotPath, cached)
+        flow?.show(args.sentence, args.screenshotPath, args.sentenceContext.screenText, cached)
     }
 
     /** The nested word page's Anki card reads THIS page's live sentence
@@ -143,7 +137,7 @@ class WorkspaceSentencePage(
         surface: String?,
         lookupForm: String,
         lookupReading: String?,
-        explanation: String?,
+        explanation: Explanation?,
     ) {
         val host = hostRef ?: return
         val opened = liveSentenceContext()
@@ -191,15 +185,19 @@ class WorkspaceSentencePage(
             val unit = resolved.word
             val secondaries = resolved.secondaries()
             fun context(u: SourceWordLookup.Resolved) = LensActionContext(
-                u.word, u.reading, u.surface, u.entry, args.sentence, args.screenshotPath,
+                u.word, u.reading, u.surface, u.entry,
+                sentence = args.sentence,
+                // The opener's snapshot is of that sentence
+                // ([LensDetailArgs.sentenceContext]): its screen text.
+                sentenceScreenText = args.sentenceContext.screenText,
+                screenshotPath = args.screenshotPath,
                 audioAnchorMs = args.audioAnchorMs,
                 entries = u.entries,
                 lookupForm = u.lookupForm,
                 lookupReading = u.lookupReading,
             )
             SourceLensActions(
-                ctx.applicationContext, host.displayId, host.overlayHost, lens,
-                showAnkiNotInstalled = { showAnkiNotInstalledDialog(ctx, host.modalLayer) },
+                ctx.applicationContext, host.displayId, lens,
                 route = WorkspaceRoute.PushInto(host),
                 detailPage = { a ->
                     // The opener's snapshot holds the row's answer, about
@@ -232,7 +230,7 @@ class WorkspaceSentencePage(
             surface: String?,
             lookupForm: String,
             lookupReading: String?,
-            explanation: String?,
+            explanation: Explanation?,
         ) = pushWordPage(word, reading, surface, lookupForm, lookupReading, explanation)
 
         override fun onChangeLanguage(isSource: Boolean) {
@@ -246,20 +244,28 @@ class WorkspaceSentencePage(
             flow?.completeDeferred()
         }
 
-        /** In the workspace's own modal layer. Its button leaves the
-         *  workspace for the settings page, on the app's screen, the way a
-         *  word page's Anki launch does. */
-        override fun onAskNeedsLlm() {
-            host.alert()
-                .askNeedsLlm(ctx) {
-                    val intent = Intent(ctx.applicationContext, TranslationServicesActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    val targetDisplay = PlayTranslateApplication.foregroundDisplayId() ?: host.displayId
-                    val opts = ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplay).toBundle()
-                    CaptureBackendResolver.activeOverlayUi?.dismissWorkspace()
-                    ctx.applicationContext.startActivity(intent, opts)
-                }
-                .showInParent(host.modalLayer)
+        override fun onAskNeedsLlm() = showAlert { it.askNeedsLlm(ctx) { openTranslationServices() } }
+
+        /** In the workspace's own modal layer. */
+        override fun showAlert(configure: (OverlayAlert.Builder) -> Unit) {
+            host.alert().also(configure).showInParent(host.modalLayer)
+        }
+
+        /** Leaves the workspace for the settings page, on the app's
+         *  screen, the way a word page's Anki launch does. */
+        override fun openTranslationServices() {
+            val intent = Intent(ctx.applicationContext, TranslationServicesActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val targetDisplay = PlayTranslateApplication.foregroundDisplayId() ?: host.displayId
+            val opts = ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplay).toBundle()
+            CaptureBackendResolver.activeOverlayUi?.dismissWorkspace()
+            ctx.applicationContext.startActivity(intent, opts)
+        }
+
+        /** A page pushed onto this workspace: Back, or the editor's own
+         *  Save, returns here. */
+        override fun openAskPresetEditor(request: AskPresetEdit) {
+            host.push(AskPresetEditorPage(request))
         }
     }
 
@@ -273,6 +279,7 @@ class WorkspaceSentencePage(
         val settled = content?.settledLookups()
         return SentenceAnkiArgs(
             original = result.originalText,
+            screenText = result.screenText,
             translation = result.translatedText,
             screenshotPath = result.screenshotPath,
             sourceLangId = Prefs(ctx).sourceLangId,
@@ -298,14 +305,10 @@ class WorkspaceSentencePage(
         // duplicate backend call; the attach is idempotent.
         c.requestDeferredCompletion(force = true)
         val ctx = host.ctx
-        if (!AnkiManager(ctx).isAnkiDroidInstalled()) {
-            showAnkiNotInstalledDialog(ctx, host.modalLayer)
-            return
-        }
         val ankiArgs = sentenceAnkiArgs(result) ?: return
-        // A missing permission takes the Activity trampoline; the route tears
-        // the workspace down first (its overlay window would otherwise sit
-        // above the launched activity).
+        // The card's editor, or the Anki page while the chosen Anki app is
+        // not ready: pushed onto this workspace either way, Back returning
+        // here.
         presentSentenceAnkiReview(ctx, host.displayId, WorkspaceRoute.PushInto(host), ankiArgs)
     }
 
@@ -314,9 +317,8 @@ class WorkspaceSentencePage(
         val c = content ?: return
         val result = c.currentReady() ?: return
         val ctx = host.ctx
-        val anki = AnkiManager(ctx)
-        if (!anki.isAnkiDroidInstalled() || !anki.hasPermission() || Prefs(ctx).ankiDeckId < 0L) {
-            // No headless path available → the review (its gates explain).
+        if (!AnkiManager(ctx).isReady || Prefs(ctx).ankiDeckId < 0L) {
+            // No headless path available → the review, or the Anki page.
             openSentenceAnkiReview()
             return
         }
@@ -331,9 +333,11 @@ class WorkspaceSentencePage(
     // ── Workspace contract ───────────────────────────────────────────────
 
     /** The page's clickables, or an open popover's targets alone (none for
-     *  the size picker: B closes it). */
+     *  the size picker: B closes it). A on the Anki pill is a hold, as on
+     *  the word page: held, it sends the card at once. */
     override fun navActions(): List<NavAction> =
-        content?.popovers?.navActions() ?: collectWorkspaceNavActions(pageView)
+        content?.popovers?.navActions()
+            ?: collectWorkspaceNavActions(pageView) { it.id == R.id.btnAnkiPill }
 
     override fun scrollView(): ViewGroup? = content?.scrollView
 
@@ -369,10 +373,5 @@ class WorkspaceSentencePage(
         pageScope = null
         pageView = null
         hostRef = null
-    }
-
-    private companion object {
-        /** Added to the results scroll's own end padding on this host. */
-        const val EXTRA_BOTTOM_PAD_DP = 8f
     }
 }

@@ -346,12 +346,13 @@
     <string name="card_words_in_sentence">Words in sentence</string>
 
     <!-- Part-of-speech labels shown with a word's definitions (the magnifier
-         lens, the translation-result word cell, the word-detail sheet, and the
-         lookup popup). Universal grammatical categories only; mapped from
+         lens, the translation-result word cell, the word-detail sheet, the
+         lookup popup, and the Anki cards made from them). Mapped from
          dictionary POS tags by PosVocabulary. Each is a short grammatical
-         category name, rendered uppercased on some surfaces. Japanese
-         conjugation classes (Godan/Ichidan/Suru/…) and archaic forms are
-         intentionally absent and stay in English/romaji (textbook-recognizable). -->
+         category name, rendered uppercased on some surfaces, and several
+         stand in one line joined by " · " ("Noun · Suru verb · Transitive").
+         The first group is the categories every language has; the labels
+         for Japanese grammar follow it under a comment of their own. -->
     <!-- POS tag shown with a word's definitions: the "noun" category. -->
     <string name="pos_noun">Noun</string>
     <!-- POS tag shown with a word's definitions: the "pronoun" category. -->
@@ -396,6 +397,68 @@
     <string name="pos_contraction">Contraction</string>
     <!-- POS tag shown with a word's definitions: the "auxiliary" (verb/adjective) category. -->
     <string name="pos_auxiliary">Auxiliary</string>
+
+    <!-- Part-of-speech labels for Japanese words only: the classes a Japanese
+         dictionary sorts its verbs and adjectives into. They stand in the same
+         line as the labels above ("Noun · Suru verb · Transitive"). For each,
+         use the term that grammars and textbooks of Japanese written in your
+         language use (in Japanese itself, the native term given in each
+         comment below). Where your language has no settled term, keep the
+         romanized Japanese word (Godan, Ichidan, Suru) and translate only the
+         generic word beside it (verb, adjective). Keep each about as short as
+         the English. -->
+    <!-- POS tag for a Japanese verb that takes a direct object (他動詞). It stands beside the verb's class, as in "Godan verb · Transitive", so the English leaves out the word "verb". -->
+    <string name="pos_transitive">Transitive</string>
+    <!-- POS tag for a Japanese verb that takes no direct object (自動詞). It stands beside the verb's class, as in "Ichidan verb · Intransitive", so the English leaves out the word "verb". -->
+    <string name="pos_intransitive">Intransitive</string>
+    <!-- POS tag for the Japanese copula (だ, です; 繋辞 or コピュラ). -->
+    <string name="pos_copula">Copula</string>
+    <!-- POS tag for a Japanese word the dictionary has assigned no part of speech. -->
+    <string name="pos_unclassified">Unclassified</string>
+    <!-- POS tag for a Japanese noun that becomes a verb when する is added (勉強 becomes 勉強する), and for a verb that ends in する (サ変動詞, サ行変格活用). -->
+    <string name="pos_suru_verb">Suru verb</string>
+    <!-- POS tag for a classical Japanese verb ending in す, the older form of the する verbs (文語のサ変動詞). Rare. -->
+    <string name="pos_su_verb">Su verb</string>
+    <!-- POS tag for the Japanese verb 来る and its compounds, a class of its own (カ変動詞, カ行変格活用). -->
+    <string name="pos_kuru_verb">Kuru verb</string>
+    <!-- POS tag for a Japanese verb ending in ずる (論ずる, 信ずる), an alternative form of the verbs in じる (論じる). -->
+    <string name="pos_zuru_verb">Zuru verb</string>
+    <!-- POS tag for a Japanese verb of the Ichidan class (一段動詞: 食べる, 見る). -->
+    <string name="pos_ichidan_verb">Ichidan verb</string>
+    <!-- POS tag for the Japanese Ichidan verb くれる, whose imperative is the exception くれ. "Special" marks an exception inside the class. -->
+    <string name="pos_ichidan_verb_special">Ichidan verb (special)</string>
+    <!-- POS tag for a Japanese verb of the Godan class (五段動詞: 書く, 話す). -->
+    <string name="pos_godan_verb">Godan verb</string>
+    <!-- POS tag for a Japanese Godan verb with a few exceptional forms: 行く (行って), 問う (問うて), and the honorific verbs in ある such as くださる (ください). "Special" marks an exception inside the class. -->
+    <string name="pos_godan_verb_special">Godan verb (special)</string>
+    <!-- POS tag for the irregular Japanese Godan verb ある (its negative is ない) and its compounds. -->
+    <string name="pos_godan_verb_irregular">Godan verb (irregular)</string>
+    <!-- POS tag for a classical Japanese verb of the Nidan class (二段動詞, 上二段 and 下二段). Archaic. -->
+    <string name="pos_nidan_verb">Nidan verb</string>
+    <!-- POS tag for a classical Japanese verb of the Yodan class (四段動詞). Archaic. -->
+    <string name="pos_yodan_verb">Yodan verb</string>
+    <!-- POS tag for the irregular classical Japanese verbs ending in ぬ (死ぬ, 往ぬ; ナ変動詞, ナ行変格活用). Archaic. -->
+    <string name="pos_nu_verb">Nu verb</string>
+    <!-- POS tag for the irregular classical Japanese verbs whose plain form ends in り (あり, 居り; ラ変動詞, ラ行変格活用). Archaic. -->
+    <string name="pos_ri_verb">Ri verb</string>
+    <!-- POS tag for a Japanese adjective ending in い (形容詞: 高い, 新しい). -->
+    <string name="pos_i_adjective">I-adjective</string>
+    <!-- POS tag for a Japanese adjective that takes な before a noun (形容動詞: 静か, 便利). -->
+    <string name="pos_na_adjective">Na-adjective</string>
+    <!-- POS tag for a Japanese noun that describes another noun through the particle の (普通の, 本当の; ノ形容詞). -->
+    <string name="pos_no_adjective">No-adjective</string>
+    <!-- POS tag for a Japanese adjective that takes たる before a noun and と as an adverb (堂々たる; タルト型形容動詞). Literary. -->
+    <string name="pos_taru_adjective">Taru-adjective</string>
+    <!-- POS tag for a classical Japanese adjective of the く conjugation (ク活用の形容詞). Archaic. -->
+    <string name="pos_ku_adjective">Ku-adjective</string>
+    <!-- POS tag for a classical Japanese adjective of the しく conjugation (シク活用の形容詞). Archaic. -->
+    <string name="pos_shiku_adjective">Shiku-adjective</string>
+    <!-- POS tag for a classical or formal Japanese adjective that takes なり, the older form of the な adjectives (ナリ活用の形容動詞). -->
+    <string name="pos_nari_adjective">Nari-adjective</string>
+    <!-- POS tag for a Japanese word that only stands before a noun to describe it (連体詞: この, 大きな), and for a noun or verb used that way. -->
+    <string name="pos_prenominal">Prenominal</string>
+    <!-- POS tag for a Japanese adverb that takes the particle と (ゆっくりと, はっきりと). -->
+    <string name="pos_to_adverb">To-adverb</string>
 
     <!-- Misc register/usage tags shown under a word's definition (the magnifier
          lens, the translation-result word cell, and the word-detail sheet). A
@@ -544,7 +607,10 @@
     <!-- Group header for the per-kanji breakdown group (Japanese). -->
     <string name="word_detail_group_kanji">Kanji</string>
 
-    <!-- Group header for the per-hanzi breakdown group (Chinese). -->
+    <!-- Group header for the per-hanzi breakdown group (Chinese). Also the
+         Yomitan page's group header above imported character dictionaries
+         while the source language is Chinese (yomitan_category_kanji under
+         every other). -->
     <string name="word_detail_group_hanzi">Hanzi</string>
 
     <!-- Group header for the Tatoeba example-sentences group. -->
@@ -797,6 +863,26 @@
     <string name="ocr_picker_message">OCR is what extracts text from a screenshot. Different tools might be better for different fonts.</string>
     <!-- Accessibility label (contentDescription) for the source OCR-attribution row + gear icon. -->
     <string name="cd_choose_ocr">Choose OCR tool</string>
+    <!-- Title of the dialog opened by tapping the "Translated by ..." line (or the gear
+         beside it) under a translation. It lists the user's translation services; picking
+         one translates the text on screen again with that service. Mirror of
+         ocr_picker_title. -->
+    <string name="translation_picker_title">Choose translation service</string>
+    <!-- Body text of that same dialog, under the title. Two facts: the pick translates
+         only the text on screen, and it does not change which services the app uses
+         from now on (unlike the OCR dialog next to it, whose pick is remembered). -->
+    <string name="translation_picker_message">Translates this text again with the service you pick. Your settings stay as they are.</string>
+    <!-- Accessibility label (contentDescription) for the gear beside the
+         "Translated by ..." line; read after the line itself. -->
+    <string name="cd_choose_translation_service">Choose translation service</string>
+    <!-- Title of the alert shown when the service picked in the "Choose translation
+         service" dialog could not translate the text. The translation that was on
+         screen is still there. The reason follows as the alert's message. -->
+    <string name="translation_pick_failed_title">Couldn\'t translate</string>
+    <!-- Message of that alert when there is no more specific reason to give (an
+         on-device model failed, for example). %1$s = the service's name, a proper
+         noun (e.g. "Firefox Translations"). -->
+    <string name="translation_pick_failed_generic"><xliff:g id="service" example="Firefox Translations">%1$s</xliff:g> couldn\'t translate this text.</string>
     <!-- Accessibility label (contentDescription) for the tappable source-language
          section header on the result screen; tapping it opens the language picker.
          Names the picker it opens (lang_translate_from, "Game Language"), not the
@@ -929,6 +1015,28 @@
          answered (e.g. Gemini). -->
     <string name="ask_answered_by">Answered by <xliff:g id="service_name" example="Gemini">%1$s</xliff:g></string>
 
+    <!-- Title of the dialog opened by tapping the "Answered by ..." line (or
+         the gear beside it) under an answer in the Ask section. It lists the
+         user's AI services and on-device AI models; picking one asks it the
+         same question again. Mirror of translation_picker_title. -->
+    <string name="ask_picker_title">Choose who answers</string>
+    <!-- Body text of that same dialog, under the title. Two facts: the pick
+         asks only the question on screen again, and it does not change which
+         services the app uses from now on. "The one you pick" is a service
+         or a model from the lists below it. Mirror of
+         translation_picker_message. -->
+    <string name="ask_picker_message">Asks this question again with the one you pick. Your settings stay as they are.</string>
+    <!-- Header over the first list in that dialog (ask_picker_title): the
+         AI services that answer over the internet (e.g. Gemini). -->
+    <string name="ask_picker_header_online">Online AI services</string>
+    <!-- Header over the second list in that dialog (ask_picker_title): the
+         AI models downloaded to the device, which answer without the
+         internet. -->
+    <string name="ask_picker_header_offline">On-device models</string>
+    <!-- Accessibility label (contentDescription) for the gear beside the
+         "Answered by ..." line; read after the line itself. -->
+    <string name="cd_choose_ask_service">Choose who answers</string>
+
     <!-- A line under an answer in the Ask section, above "Answered by", when
          the service stopped the AI model at its limit on how long an answer
          may be: the text above ends before the answer was finished, often
@@ -980,6 +1088,89 @@
          point by point. -->
     <string name="ask_preset_grammar_breakdown">Grammar breakdown</string>
 
+    <!-- contentDescription of the last button in the row of saved questions
+         in the results' Ask section. The button shows only a plus sign; a
+         tap opens the page where a new saved question is written
+         (ask_question_editor_new_title). Read aloud by a screen reader
+         only. Use the wording of ask_settings_add_title. -->
+    <string name="cd_ask_add_question">Add a saved question</string>
+
+    <!-- Title of the page where a new saved question is written: the
+         toolbar title in the app, and the header of the floating page over
+         a game. A saved question is one the user can ask about any sentence
+         with one tap, from a button in the results' Ask section. -->
+    <string name="ask_question_editor_new_title">New saved question</string>
+    <!-- Title of the same page when it shows a saved question that already
+         exists, to change or delete it. -->
+    <string name="ask_question_editor_edit_title">Edit saved question</string>
+    <!-- Hint in the first field of that page (ask_question_editor_new_title):
+         the short name shown on the saved question's button. -->
+    <string name="ask_question_editor_title_hint">Title</string>
+    <!-- Hint in the second, larger field of that page: the question itself,
+         which is sent to the AI model together with the text the app
+         captured from the screen. That text is often more than one
+         sentence, so it is not called a sentence here. -->
+    <string name="ask_question_editor_question_hint">Question to ask about the captured text</string>
+    <!-- contentDescription of the trash-can button at the end of that
+         page's top bar, shown only for a saved question that already
+         exists: it removes the question from the list at once. The button
+         is an icon, so this is only read aloud by a screen reader. -->
+    <string name="ask_question_editor_delete">Delete</string>
+    <!-- Title of the alert shown when the user taps that trash-can button
+         (ask_question_editor_delete), before the question is removed.
+         %1$s = the saved question's title, as on its button. -->
+    <string name="ask_question_delete_title">Delete <xliff:g id="title" example="Grammar breakdown">%1$s</xliff:g>?</string>
+    <!-- Body of that alert (ask_question_delete_title). "Ask" is the
+         results section's name: use the same word as section_ask. -->
+    <string name="ask_question_delete_message">This removes the saved question from the Ask section.</string>
+    <!-- Destructive (danger-coloured) button of that alert; Cancel leaves
+         the question as it is. -->
+    <string name="ask_question_delete_confirm">Delete</string>
+
+    <!-- Group header on the Ask settings page (settings_cell_ask), over the
+         list of saved questions: the questions shown as buttons at the top
+         of the results' Ask section. Rendered uppercase by the header
+         style. -->
+    <string name="ask_settings_header_saved">Saved questions</string>
+    <!-- First row of that list (ask_settings_header_saved), with a plus
+         sign at its end: opens the page where a new saved question is
+         written. It has no subtitle, so it says by itself that the question
+         is one that is kept. -->
+    <string name="ask_settings_add_title">Add a saved question</string>
+    <!-- Group header on the Ask settings page, over the two rows that open
+         the editors of the prompts behind Ask. Rendered uppercase by the
+         header style. -->
+    <string name="ask_settings_header_advanced">Advanced</string>
+    <!-- Title of the first row under Advanced on the Ask settings page:
+         opens the editor of the instructions sent to the AI model with
+         every Ask question, of all three kinds (see its subtitle,
+         ask_prompt_system_row_subtitle). -->
+    <string name="ask_prompt_system_row_title">System prompt for all questions</string>
+    <!-- Subtitle under that row (ask_prompt_system_row_title): what the
+         prompt is and the three kinds of question it goes with. A saved
+         question is one of the Ask section's buttons; "a word's explain
+         button" is the button on a word's row that asks how the word is
+         used (cd_word_explain). -->
+    <string name="ask_prompt_system_row_subtitle">The instructions sent with every question: saved questions, questions you type, and a word\'s explain button.</string>
+    <!-- Title of the second row under Advanced on the Ask settings page,
+         directly under the system prompt's row: opens the editor of the
+         question asked when the user taps the explain button on a word's
+         row (cd_word_explain). -->
+    <string name="ask_prompt_word_row_title">Word question</string>
+    <!-- Subtitle under that row (ask_prompt_word_row_title). "The system
+         prompt above" is the row over this one
+         (ask_prompt_system_row_title). -->
+    <string name="ask_prompt_word_row_subtitle">What is asked when you tap a word\'s explain button. The system prompt above is sent with it, as with every question.</string>
+    <!-- Toolbar title of the prompt editor when it shows the Ask section's
+         word question (ask_prompt_word_row_title). "Ask" is the section's
+         name: use the same word as section_ask. -->
+    <string name="ask_prompt_word_editor_title">Ask word question</string>
+    <!-- Toolbar title of the prompt editor when it shows the Ask section's
+         system prompt (ask_prompt_system_row_title). It says "Ask" because
+         the Translation services page has a System prompt of its own
+         (llm_prompt_row_system_title). -->
+    <string name="ask_prompt_system_editor_title">Ask system prompt</string>
+
     <!-- contentDescription for a button on a word's row, in the results'
          word list and in the dictionary popup over a tapped word: it asks
          an AI model how that word is used in the sentence the user is
@@ -989,9 +1180,17 @@
 
     <!-- Small title over the answer that button (cd_word_explain) brings,
          inside the word's row and under the word itself: the answer says
-         how the word is used in the sentence being read. Shown in capital
-         letters where the script has them; keep it to a few words. -->
+         how the word is used in the sentence being read. Also the title of
+         the group on a word's own page that holds the same answer, under
+         the word's definitions. Shown in capital letters where the script
+         has them; keep it to a few words. -->
     <string name="word_explain_title">In this sentence</string>
+
+    <!-- Tappable row on a word's own page, in the group titled "In this
+         sentence" (word_explain_title) under the word's definitions: it
+         asks the user's AI model how the word is used in the sentence the
+         user was reading, and the answer takes the row's place. -->
+    <string name="word_explain_ask">Explain how this word is used</string>
 
     <!-- Skeleton/placeholder line under the Words header while
          tokenization is in flight. -->
@@ -1110,7 +1309,8 @@
          (the OS capture chip is the in-game indicator).
          ═══════════════════════════════════════════════════════════════ -->
 
-    <!-- The floating menu accent bar's verb. -->
+    <!-- The floating menu accent bar's verb, and the button that accepts
+         the Anki page's offer of recording (anki_audio_offer_title). -->
     <string name="record_audio_action">Record audio</string>
 
     <!-- Settings row title while audio is dark — a verb, because the tap
@@ -1125,6 +1325,27 @@
          could not start (or its reader died and the automatic restart did
          not take); the tap retries. -->
     <string name="audio_recording_row_failed">Audio recording failed</string>
+
+    <!-- Fast-path alert (this block): an on-screen alert shown over the game
+         once per recording session, on Android 15 and 16, when game-audio
+         recording starts and another app that was already open is playing its
+         sound over the low-latency audio path of Android. Android leaves that
+         path out of every recording until that app is closed and opened
+         again while a recording is running. PlayTranslate cannot tell which
+         app it is, and the text assumes it is the game being played. Its one
+         button is the shared OK. Pending l10n batch. -->
+    <!-- Title of the fast-path alert dialog (shown over the game as an
+         overlay). "Audio recording" is the game-audio recording PlayTranslate
+         keeps for flashcards (the one audio_recording_row_active names), not
+         a screen recording. Short on purpose: the body says what to do. -->
+    <string name="fast_path_alert_title">Audio recording error</string>
+    <!-- Body text of the fast-path alert dialog, under the title. Two short
+         paragraphs. First what to do: close the game for good (not just leave
+         it in the background) and start it again, with PlayTranslate left
+         running the whole time. Then one plain sentence of why; "recording"
+         there is PlayTranslate's game-audio recording. Plain language on
+         purpose: no audio terms. -->
+    <string name="fast_path_alert_message">To fix audio recording, close your game completely, then open it again while <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> is already running.\n\nSome games play audio in a way that can only be recorded if recording is on before the game opens.</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          MEDIAPROJECTION OVERLAY-PERMISSION DIALOG
@@ -1160,6 +1381,11 @@
          row and the cell's third column, e.g. "Hold  Open the quick menu". -->
     <!-- Drag: the magnifier lens over game text. -->
     <string name="icon_action_lookup_words">Hover over a word for its definition</string>
+    <!-- Drag: pulling the floating icon away from the screen's edge turns it
+         into the results window (a floating window over the game that shows
+         each capture's translation); dragging it back to the edge turns it
+         into the icon again. "Pull out" as of a drawer. -->
+    <string name="icon_action_pull_out_window">Pull out the results window</string>
     <!-- Hold: the hold-to-preview one-shot on the game screen. -->
     <string name="icon_action_show_translations">Show translations on screen</string>
     <!-- Hold or Tap: open the floating icon's menu. "Quick menu" is the
@@ -1280,11 +1506,12 @@
     <string name="enhanced_auto_translate_subtitle_on">Enabled</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
-         ANKI INTEGRATION — header, install gate, permission rationale,
-         and post-add toasts.  "Anki" and "AnkiDroid" are brand names of
-         the third-party spaced-repetition flashcard app; do not
-         translate the brand spelling, but the surrounding copy is
-         translatable.
+         ANKI INTEGRATION — header, the Anki page's set-up states, and
+         post-add toasts.  "Anki" is the brand name of the third-party
+         spaced-repetition flashcard system; the Android apps that run it
+         ("AnkiDroid", "kuma3 Anki") are brand names too and reach these
+         strings only as a placeholder.  Do not translate the brand
+         spelling, but the surrounding copy is translatable.
          ═══════════════════════════════════════════════════════════════ -->
 
     <!-- Empty-state placeholder shown in the Anki deck-picker dialog
@@ -1301,40 +1528,64 @@
          AnkiDroid for available card types. -->
     <string name="anki_card_type_picker_loading">Loading card types…</string>
 
-    <!-- Title of the dialog shown when the user taps "Add to Anki" but
-         AnkiDroid isn't installed. -->
-    <string name="anki_not_installed_title">Create flashcard for review</string>
+    <!-- Explainer paragraph at the top of the Anki page (Settings →
+         Language learning → Anki Flashcards), shown in every state. The page is
+         also what an "Add to Anki" action opens while the chosen Anki app
+         is not installed or not yet allowed, so this is read by people who
+         have never heard of Anki: say plainly what it is and why its
+         reviews work. "Spaced repetition" is the method's usual name; use
+         the term your language's Anki community uses. It sits directly
+         above the "Anki App" row. -->
+    <string name="anki_page_description"><xliff:g id="brand_anki" example="Anki">Anki</xliff:g> is a popular, free flashcard app for memorizing things like vocabulary. It uses spaced repetition, showing you each card just as you\'re about to forget it, so you review hard material often and easy material rarely.</string>
 
-    <!-- Body of the AnkiDroid-not-installed dialog. -->
-    <string name="anki_not_installed_message">Save words you discover while playing and review them later.\n\n<xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> can save translated sentences, vocabulary, and screenshots directly to <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>, a free spaced-repetition flashcard app.</string>
+    <!-- Title of the first row on the Anki page, above "Deck" and "Card
+         Type": which Anki app on this device cards are saved to. Its value
+         on the right is that app's own name (AnkiDroid, kuma3 Anki). Also
+         the title of the alert the row opens, which lists those apps. -->
+    <string name="anki_app_row_label"><xliff:g id="brand_anki" example="Anki">Anki</xliff:g> App</string>
 
-    <!-- Positive button on the not-installed dialog — opens the Play
-         Store listing. -->
-    <string name="anki_not_installed_get">Get <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <!-- One line under the title of the alert that lists the Anki apps,
+         directly above one button per app. -->
+    <string name="anki_app_picker_message">Choose the app <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> saves cards to.</string>
 
-    <!-- Play-store URL for AnkiDroid. Never translated. -->
-    <string name="anki_play_store_url" translatable="false">https://play.google.com/store/apps/details?id=com.ichi2.anki</string>
+    <!-- Full-width accent button on the Anki page, under the "Anki App"
+         row, while the app chosen there is not installed. Opens that app's
+         download page (the Play Store, or its release page on GitHub).
+         %1$s = the chosen app's own name, a brand: "AnkiDroid" or
+         "kuma3 Anki". Keep it short: one line on a phone. -->
+    <string name="anki_download_button">Download <xliff:g id="anki_app_name" example="AnkiDroid">%1$s</xliff:g></string>
 
-    <!-- Title of the permission-rationale dialog before requesting the
-         AnkiDroid AddApi permission. -->
-    <string name="anki_permission_rationale_title"><xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> permission needed</string>
+    <!-- The same button once the chosen Anki app is installed but
+         PlayTranslate has not been allowed to add cards to it. A tap shows
+         Android's own permission prompt, whose positive answer is "Allow":
+         use the verb your locale's Android uses there. -->
+    <string name="anki_allow_access_button">Allow access</string>
 
-    <!-- Body of the permission-rationale dialog. -->
-    <string name="anki_permission_rationale_message">To add flashcards to <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>, <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> needs permission to access <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>.\n\nTap Continue to grant this permission.</string>
+    <!-- Toast shown on the Anki page when the user answered Android's
+         permission prompt with "Don't allow", or Android no longer shows
+         the prompt after two refusals. The permission is listed under
+         PlayTranslate in the system's app settings, not inside the Anki
+         app. -->
+    <string name="anki_permission_denied">Access not allowed. You can allow it in <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g>\'s app permissions.</string>
 
-    <!-- Generic Continue button (also used elsewhere). -->
-    <string name="btn_continue">Continue</string>
-
-    <!-- Toast shown if the user denied the AnkiDroid permission. -->
-    <string name="anki_permission_denied">Permission denied — grant it in <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> settings</string>
-
-    <!-- Status row shown in the deck picker when AnkiDroid is installed
-         but has no decks. -->
-    <string name="anki_no_deck_selected">No decks found in <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <!-- Toast shown on Save when the chosen Anki app has no decks to put
+         the card in. "Your Anki app" is whichever one the user chose
+         (AnkiDroid, kuma3 Anki); it is not named. -->
+    <string name="anki_no_deck_selected">No decks found in your <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> app</string>
 
     <!-- Success toast shown after adding a card when no TTS audio could
          be attached. -->
     <string name="anki_added_no_audio">Added to <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (audio unavailable)</string>
+
+    <!-- Success toast shown after adding a card whose audio is NOT in the
+         voice the user chose. The voice chosen for the game's language is
+         one of the connected voice service's (an online AI voice), the
+         service could not speak (wrong key, no network, quota spent), and
+         the device's own text-to-speech voice was used in its place. The
+         card has audio; this tells the user it is the device voice.
+         "voice service" is the generic term for the service whose name is
+         audio_source_voice_service_name ("AI Voice Service"). -->
+    <string name="anki_added_voice_fell_back">Added to <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (voice service unavailable, device voice used)</string>
 
     <!-- Success toast for a card whose screenshot could not be handed to
          AnkiDroid's media store, so the card's Picture field landed
@@ -1364,11 +1615,12 @@
          that something is happening while audio synth + upload runs). -->
     <string name="anki_adding_in_progress">Adding to <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>…</string>
 
-    <!-- Title of the dialog shown when AnkiDroid rejected the card. -->
+    <!-- Title of the dialog shown when the Anki app rejected the card. -->
     <string name="anki_send_failed_title">Couldn\'t add card</string>
 
-    <!-- Body of the same dialog. -->
-    <string name="anki_send_failed_message"><xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> didn\'t accept the card. Make sure <xliff:g id="brand_ankidroid2" example="AnkiDroid">AnkiDroid</xliff:g> is running, then try again.</string>
+    <!-- Body of the same dialog. "Your Anki app" is whichever one the user
+         chose (AnkiDroid, kuma3 Anki); it is not named. -->
+    <string name="anki_send_failed_message">Your <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> app didn\'t accept the card. Make sure it is running, then try again.</string>
 
     <!-- Title of the oversize-card prompt (the consent dialog only): the
          note's field payload would blow Android's 1MB binder transaction
@@ -1382,15 +1634,15 @@
          sending: the styled dictionary definitions (structured glossaries
          plus each dictionary's stylesheet) are what blows the budget, and
          "simplified" means plain text definitions without them. -->
-    <string name="anki_card_too_large_prompt">This card\'s dictionary definitions are too big to send to <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>. Save a simplified card with plain text definitions?</string>
+    <string name="anki_card_too_large_prompt">This card\'s dictionary definitions are too big to send to <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>. Save a simplified card with plain text definitions?</string>
 
     <!-- Confirm button of the oversize-card prompt. -->
     <string name="anki_card_too_large_simplify">Save simplified</string>
 
     <!-- Failure message when the card exceeds the binder budget even with
          plain text definitions. Shown instead of anki_send_failed_message,
-         which would wrongly blame AnkiDroid not running. -->
-    <string name="anki_card_too_large_failed">This card is too big for <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> to accept, even with simplified definitions. Try removing some words or shortening the sentence.</string>
+         which would wrongly blame the Anki app not running. -->
+    <string name="anki_card_too_large_failed">This card is too big for <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> to accept, even with simplified definitions. Try removing some words or shortening the sentence.</string>
 
     <!-- Title of the alert shown on Save when the user typed a note for the
          card but the chosen card type has no field that takes it. -->
@@ -1411,7 +1663,9 @@
          media-shortfall toasts above. -->
     <string name="anki_added_simplified">Added to <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (definitions simplified to fit)</string>
 
-    <!-- Mode chip on the Anki-card review sheet — sentence mode. -->
+    <!-- Mode chip on the Anki-card review sheet: sentence mode. Also the
+         title of the workspace's Sentence page (the page that shows a
+         sentence and its translation), and the word of anki_group_sentence. -->
     <string name="anki_mode_sentence">Sentence</string>
 
     <!-- Mode chip on the Anki-card review sheet — word mode. -->
@@ -1455,6 +1709,12 @@
          types their own free-text note for this one card. The note goes into
          the card's Notes field. -->
     <string name="anki_group_notes">Notes</string>
+
+    <!-- Group header on the Anki card editor's Word side, above the one
+         sentence the word was found in (the same sentence the editor's
+         Sentence side is for, see anki_mode_sentence; keep the two the same
+         word). The sentence goes on the word's card as its first example. -->
+    <string name="anki_group_sentence">Sentence</string>
 
     <!-- Placeholder text inside that Notes box while it is empty. -->
     <string name="anki_notes_hint">Add a note to this card</string>
@@ -1539,6 +1799,16 @@
          permission is denied and the switch reverts to off. -->
     <string name="anki_game_audio_permission_denied">Permission denied. Game audio recording stays off</string>
 
+    <!-- Title of the alert shown on the Anki Flashcards page right after
+         the user allows access to their Anki app, while game-audio
+         recording is off: it offers to turn the switch above on. Its
+         buttons are record_audio_action and Cancel. -->
+    <string name="anki_audio_offer_title">Record game audio?</string>
+
+    <!-- Message of the same alert: what recording is for, and that the
+         choice can be changed later in the app's settings. -->
+    <string name="anki_audio_offer_message">PlayTranslate can keep the last few minutes of audio, so new sentence cards can include a clip of the spoken voice line. You can change this in settings at any time.</string>
+
     <!-- Audio-source name: shown on the sentence cell's voice pill and as
          the source's section header in the audio picker. -->
     <string name="audio_source_game_name">Game audio</string>
@@ -1586,8 +1856,10 @@
     <!-- Sheet title for the card-type picker. -->
     <string name="anki_card_type_pick_title">Select Card Type</string>
 
-    <!-- Empty-state shown if AnkiDroid returns no card models. -->
-    <string name="anki_card_type_no_models">No card types found in <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <!-- Empty-state shown if the chosen Anki app returns no card models.
+         "Your Anki app" is whichever one the user chose; it is not
+         named. -->
+    <string name="anki_card_type_no_models">No card types found in your <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> app</string>
 
     <!-- Warning shown when the previously-selected card model has been
          deleted in AnkiDroid. -->
@@ -1631,9 +1903,10 @@
          %1$s = the AnkiDroid field name, as above. -->
     <string name="anki_first_field_empty">“<xliff:g id="field_name" example="Key">%1$s</xliff:g>” is empty on this card. <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> uses the first field to identify the note, so it needs a value on every card.</string>
 
-    <!-- Error toast shown when the AnkiDroid AddApi can't be reached
-         while loading card types. -->
-    <string name="anki_models_unavailable">Couldn\'t reach <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> to look up card types. Try again in a moment.</string>
+    <!-- Error toast shown when the chosen Anki app can't be reached while
+         loading card types. "Your Anki app" is whichever one the user
+         chose; it is not named. -->
+    <string name="anki_models_unavailable">Couldn\'t reach your <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> app to look up card types. Try again in a moment.</string>
 
     <!-- Helper shown when the user selected a Basic-like card type. -->
     <string name="anki_card_type_basic_no_mapping">Basic card types don\'t need a field mapping — Front and Back are filled automatically based on whether you\'re saving a word or a sentence.</string>
@@ -1751,10 +2024,10 @@
     <!-- Picker option description for “Definitions (Yomitan format)”. “Glossary” is the name of a Lapis field, shown as written. -->
     <string name="anki_content_glossary_desc">Every dictionary\'s definitions of the highlighted word, written the way <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> writes them. For card types made for <xliff:g id="brand_yomitan2" example="Yomitan">Yomitan</xliff:g>, such as <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>\'s “Glossary”.</string>
 
-    <!-- Picker option label: the definitions from one dictionary only, in Yomitan's HTML. The “main dictionary” is the one highest in the user's own dictionary order that has the word. -->
+    <!-- Picker option label: the definitions from one dictionary only, in Yomitan's HTML. The “main dictionary” is the one highest in the user's own dictionary order that has the word; the built-in dictionary has a place in that order too. -->
     <string name="anki_content_glossary_primary">Main dictionary (<xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> format)</string>
     <!-- Picker option description for “Main dictionary (Yomitan format)”. “MainDefinition” is the name of a Lapis field, shown as written. -->
-    <string name="anki_content_glossary_primary_desc">Only the first dictionary in your order that has the highlighted word, written the way <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> writes it. The built-in dictionary comes last. For <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>\'s “MainDefinition”.</string>
+    <string name="anki_content_glossary_primary_desc">Only the first dictionary in your order that has the highlighted word, written the way <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> writes it. For <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>\'s “MainDefinition”.</string>
 
     <!-- Picker option label: the free-text note the user types on the card editor (the box headed by anki_group_notes; keep the two the same word). -->
     <string name="anki_content_notes">Notes</string>
@@ -1894,10 +2167,12 @@
     <!-- Note on the Bilibili Index-Translate settings page, shown in place
          of the API-key field because the service takes no key. It says the
          service is free, who runs it, that no usage limits are published
-         for it, and that the captured text goes to its operator. Keep
-         "Bilibili" in Latin script, as the untranslated service name above
-         it shows it. -->
-    <string name="llm_backend_index_translate_note">Free, no API key needed. Run by Bilibili, which publishes no usage limits for it. Captured text is sent to Bilibili for translation.</string>
+         for it, that the captured text goes to its operator, and that the
+         user's questions about that text (the Ask section and the word
+         explanations) may go there too: whether one does depends on what
+         else the user has switched on. Keep "Bilibili" in Latin script, as
+         the untranslated service name above it shows it. -->
+    <string name="llm_backend_index_translate_note">Free, no API key needed. Run by Bilibili, which publishes no usage limits for it. Captured text is sent to Bilibili for translation. Questions you ask about it may go there too.</string>
 
     <!-- Row label for the model picker. -->
     <string name="llm_backend_model_label">Model</string>
@@ -2025,8 +2300,10 @@
          cost ~9 ms each at on-device prefill, which would roughly double
          on-device LLM latency. "AI translators" are the services that carry
          the service_llm_badge chip, not every translation service: use the
-         chip's word for "AI". -->
-    <string name="settings_llm_context_subtitle">Online only. Give online AI translators the last few lines of recorded text for more consistent pronouns and names.</string>
+         chip's word for "AI". DeepL carries no chip and is named by itself
+         because it is the one other service that takes the lines; "DeepL"
+         is a product name and stays as written. -->
+    <string name="settings_llm_context_subtitle">Online only. Give online AI translators and DeepL the last few lines of recorded text for more consistent pronouns and names.</string>
     <!-- Title of the System-prompt row on the Translation services page;
          also the editor screen's toolbar title. -->
     <string name="llm_prompt_row_system_title">System prompt</string>
@@ -2052,6 +2329,13 @@
          text field with the built-in default template (nothing is saved
          until Save). -->
     <string name="llm_prompt_reset">Reset</string>
+    <!-- Title of the confirm dialog shown when Reset (llm_prompt_reset) is
+         pressed on the prompt editor while the text field holds edits that
+         have not been saved. -->
+    <string name="llm_prompt_reset_confirm_title">Reset this prompt?</string>
+    <!-- Body of the same dialog. Its confirm button is llm_prompt_reset;
+         Cancel returns to the editor with the edits kept. -->
+    <string name="llm_prompt_reset_confirm_message">Your edits will be replaced with the built-in prompt.</string>
     <!-- Group header above the keyword legend under the prompt editor's
          text field (rendered uppercase by the header style). -->
     <string name="llm_prompt_keywords_header">Keywords</string>
@@ -2074,14 +2358,28 @@
     <!-- Keyword-legend line in the prompt editor, next to the literal
          {text} keyword. -->
     <string name="llm_prompt_kw_text_desc">The text to translate</string>
-    <!-- Keyword legend row in the LLM prompt editor (Translation prompt): describes the {context} token. -->
+    <!-- Keyword legend row in the LLM prompt editor (Batch prompt): describes the {context} token. -->
     <string name="llm_prompt_kw_context_desc">Recent lines, when context is enabled</string>
+    <!-- Keyword legend row in the LLM prompt editor (Translation prompt
+         only): describes the {context} token there. Besides the recent
+         lines of the "Use recent lines as context" switch, it holds the
+         rest of the text on screen when the text to translate is one
+         sentence taken from that screen (a word looked up there, or a
+         card's sentence). One short line. -->
+    <string name="llm_prompt_kw_context_translation_desc">Recent lines when context is enabled, and the screen text around a looked-up sentence</string>
     <!-- Keyword-legend line in the prompt editor, next to the literal
          {N} keyword. -->
     <string name="llm_prompt_kw_count_desc">The number of phrases in the batch</string>
     <!-- Keyword-legend line in the prompt editor, next to the literal
          {strings} keyword. -->
     <string name="llm_prompt_kw_strings_desc">The phrases to translate, as a JSON array</string>
+    <!-- Keyword-legend line in the prompt editor for the Ask section's
+         prompts, next to the literal {target} keyword: there it stands for
+         the language the answer is written in. -->
+    <string name="llm_prompt_kw_answer_language_desc">The language answers are written in: its English name, its own name and its code</string>
+    <!-- Keyword-legend line in the prompt editor for the Ask section's word
+         prompt, next to the literal {word} keyword. -->
+    <string name="llm_prompt_kw_word_desc">The word asked about, with its reading and the forms it takes in the sentence</string>
 
     <!-- Title of the non-bypassable dialog shown on Save when the prompt
          has fatal problems (it cannot work at all). -->
@@ -2094,6 +2392,9 @@
     <!-- Line in the Save validation dialog (Batch prompt). Keep the
          literal {strings} keyword verbatim. -->
     <string name="llm_prompt_fatal_missing_strings">The prompt must include {strings}. Without it, the phrases to translate are never sent to the model.</string>
+    <!-- Line in the Save validation dialog (the Ask section's word prompt).
+         Keep the literal {word} keyword verbatim. -->
+    <string name="llm_prompt_fatal_missing_word">The prompt must include {word}. Without it, the model is never told which word you asked about.</string>
 
     <!-- Title of the bypassable dialog shown on Save when the prompt has
          advisory problems (degraded but functional; "Save anyway" saves). -->
@@ -2975,12 +3276,76 @@
 
     <!-- Title of the Overlays row in the floating-icon menu's expanded settings
          panel; its value is the current overlay mode (Translation, Furigana,
-         Pinyin), and tapping the row cycles through the available modes. -->
+         Pinyin), and tapping the row cycles through the available modes. The
+         Camera and Import file tools' gear menus have the same row, where the
+         value can also be Definitions or None. -->
     <string name="floating_menu_panel_overlays">Overlays</string>
 
     <!-- Last row of the floating-icon menu's expanded settings panel; opens
          the full app. %1$s is the app name. -->
     <string name="floating_menu_panel_open_app">Open <xliff:g id="app_name" example="NeonLens X">%1$s</xliff:g></string>
+
+    <!-- Row of the floating-icon menu's expanded settings panel (the gear):
+         turns the floating icon into a floating window over the game that
+         holds the menu's actions in a top bar and shows translation results. -->
+    <string name="floating_menu_panel_detach">Detach</string>
+
+    <!-- Short label of the Capture button in the detached window's top bar:
+         captures the game screen (or the capture region) and translates it.
+         Keep it to one short word; the bar is narrow. -->
+    <string name="detached_bar_capture">Capture</string>
+
+    <!-- Spoken name (screen readers, voice control) of the detached window's
+         Capture button while the capture region is the whole screen: it
+         captures the game screen and translates it. Must contain the
+         button's visible label (detached_bar_capture) as a word, so that a
+         voice command naming the label reaches the button. One line. -->
+    <string name="cd_detached_capture_screen">Capture screen</string>
+
+    <!-- Spoken name of the same Capture button while a custom capture
+         region is set: it captures only that region of the game screen.
+         Must contain the button's visible label (detached_bar_capture) as a
+         word, like cd_detached_capture_screen, and use the same word for
+         "region" as floating_menu_btn_capture_region. One line. -->
+    <string name="cd_detached_capture_region">Capture region</string>
+
+    <!-- Accessibility label (screen readers, voice control) of the detached
+         window's Minimize button, an icon that always stays on the bar:
+         closes the window and brings the floating icon back. -->
+    <string name="detached_bar_minimize">Minimize</string>
+
+    <!-- Shown in the detached window before anything has been captured.
+         "Capture" is the window's own Capture button (detached_bar_capture). -->
+    <string name="detached_status_idle">Tap Capture to translate the game screen</string>
+
+    <!-- A smaller second line under detached_status_idle, for someone who
+         sees the detached window for the first time: how the window itself
+         is moved and resized, and where its other actions are. "The top
+         bar" is the row of buttons along the window's top; the "⋯" is the
+         three-dots button on that bar, which opens the window's menu, so
+         keep the character as it is. Three short sentences. -->
+    <string name="detached_status_idle_hint">Drag the top bar to move this window. Drag a bottom corner to resize it. Everything else is in the ⋯ menu.</string>
+
+    <!-- Short label of a shortcut button in the detached window's top bar
+         that adds the result on show to Anki as a card. The brand name
+         alone; the bar is narrow. -->
+    <string name="detached_bar_anki" translatable="false">Anki</string>
+
+    <!-- Heading of the first group of rows in the detached window's menu
+         (the three-dots button on its bar): the actions on the capture
+         result the window shows now (add it to Anki, read it aloud). A
+         short heading, not a sentence. -->
+    <string name="detached_menu_group_result">This result</string>
+
+    <!-- Heading of the second group in the same menu: how the result's
+         text is shown (reading hints on or off, hide or show the original
+         and the translation, text size). One word if possible. -->
+    <string name="detached_menu_group_text">Text</string>
+
+    <!-- Heading of the third group in the same menu: what a capture of the
+         game screen reads and how (the region, the two languages, the text
+         recognition tool). A noun here, "the capture", not a command. -->
+    <string name="detached_menu_group_capture">Capture</string>
 
     <!-- Instruction pill shown at the bottom of the floating-icon menu
          while no custom region is active, prompting the user to
@@ -3029,14 +3394,18 @@
          per-hanzi pronunciation). -->
     <string name="overlay_mode_option_pinyin">Pinyin</string>
 
-    <!-- Overlay mode chooser option (captures only) — draw a box around every
-         word on the captured screen; a tap on a box opens that word's
-         dictionary definition. One word, fits a four-segment control. -->
+    <!-- Overlay mode chooser option (captures, and the Camera and Import file
+         tools): draw a box around every word on the screen or picture; a tap
+         on a box opens that word's dictionary definition. One word, fits a
+         four-segment control; also shown as the value of the tools' Overlays
+         row. -->
     <string name="overlay_mode_option_definitions">Definitions</string>
 
-    <!-- Overlay mode chooser option (captures only) — draw nothing over the
-         captured screen; the result shows only in the panel. One short word,
-         fits a four-segment control. -->
+    <!-- Overlay mode chooser option (captures, and the Camera and Import file
+         tools' pictures): draw nothing over the captured screen or picture;
+         the result shows only in the panel. One short word, fits a
+         four-segment control; also shown as the value of the tools' Overlays
+         row. -->
     <string name="overlay_mode_option_none">None</string>
 
     <!-- Accessibility description of the capture's overlay-mode control while
@@ -3066,8 +3435,8 @@
 
     <!-- Group header (rendered UPPERCASE) above the overlay settings on the Capture
          and overlay screen: the Overlay Mode chooser, the "minimum text size" slider,
-         the "filter furigana" switch, the "widen vertical text" switch and the "edge
-         indicator" switch. "Overlay" is
+         the "filter furigana" switch, the "widen vertical text" switch, the "edge
+         indicator" switch and the "Auto Copy to Clipboard" switch. "Overlay" is
          what the app draws over the game
          (the translation boxes on the game's text, and the result panel), so use the
          same word as the screen title (settings_cell_capture_overlay) and the Overlay
@@ -3103,6 +3472,23 @@
     <string name="settings_edge_indicator_title">Edge indicator</string>
     <!-- Subtitle under the "edge indicator" switch row, explaining the glow. -->
     <string name="settings_edge_indicator_subtitle">Show a soft glow around the screen while the overlay is on screen.</string>
+    <!-- Title of the "Auto Copy to Clipboard" switch row, the last row of the
+         Overlay group on the Capture and overlay screen. While ON, each time the
+         user captures the screen (or takes a snapshot in the Camera tool), the
+         text read from the game, in the game's own language, is copied to the
+         device's clipboard by itself, so it can be pasted into another app.
+         "Auto" is "automatically"; the translation is not copied. -->
+    <string name="settings_auto_copy_title">Auto Copy to Clipboard</string>
+    <!-- Subtitle under the "Auto Copy to Clipboard" switch row: says what is
+         copied and when. "The original text" is the text read from the game,
+         shown in the results under the header "Original" (the wording of
+         tts_auto_play_original_title). "A capture" is one screen capture the
+         user asked for; "auto-translate" is the app's mode that keeps
+         translating the screen as it changes, named as in
+         settings_header_auto_translate, during which nothing is copied. Keep
+         the two short sentences, as in tts_auto_play_original_subtitle. Small
+         grey text, may wrap. -->
+    <string name="settings_auto_copy_subtitle">Copies the original text after a capture. Not during auto-translate.</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          HOTKEY SETUP DIALOG
@@ -3208,6 +3594,26 @@
          row. -->
     <string name="cd_toggle_original_visibility">Toggle original visibility</string>
 
+    <!-- Name of the eye action's row in the detached window's "More
+         actions" menu while the original (game) text is shown: tapping it
+         hides that text. A short command; the row's icon is an eye. -->
+    <string name="header_action_hide_original">Hide original</string>
+
+    <!-- Name of the same row while the original (game) text is hidden:
+         tapping it shows that text again. A short command; the row's icon
+         is a crossed-out eye. -->
+    <string name="header_action_show_original">Show original</string>
+
+    <!-- Name of the eye action's row in the detached window's "More
+         actions" menu while the translation is shown: tapping it hides the
+         translation. A short command; the row's icon is an eye. -->
+    <string name="header_action_hide_translation">Hide translation</string>
+
+    <!-- Name of the same row while the translation is hidden: tapping it
+         shows the translation again. A short command; the row's icon is a
+         crossed-out eye. -->
+    <string name="header_action_show_translation">Show translation</string>
+
     <!-- contentDescription for the eye-toggle on the words section. -->
     <string name="cd_toggle_words_visibility">Toggle words visibility</string>
 
@@ -3217,6 +3623,14 @@
          (the text-size slider, the "More actions" menu) whose tap closes
          it. -->
     <string name="cd_close">Close</string>
+
+    <!-- contentDescription for the button at the right end of the header
+         of a page shown over the game (a word's page, an Anki card
+         editor, the language list). It closes that page and opens the
+         same screen inside the PlayTranslate app. Shown as an icon of two
+         arrows pointing apart; this text is only read by screen
+         readers. -->
+    <string name="cd_open_in_app">Open in app</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          REGION-PICKER ROW — per-row icon contentDescriptions.
@@ -3560,13 +3974,33 @@
 
     <!-- CONFIGURE — drill-down section linking to the settings sub-pages. -->
     <string name="settings_header_configure">Configure</string>
+    <!-- Group header on the main Settings screen, between "Configure" and
+         "Tools", over four cells that each open a settings page: Ask, Anki
+         Flashcards, Yomitan and Text-to-speech. These are the features for
+         a person who is studying the language of the game (the language
+         being translated from); a person who only wants the translation
+         needs none of them. A short noun phrase, rendered ALL-CAPS like the
+         other group headers. -->
+    <string name="settings_header_learning">Language learning</string>
     <string name="settings_cell_appearance">Appearance</string>
     <string name="settings_cell_hotkeys">Hotkeys</string>
     <string name="settings_cell_capture_overlay">Capture &amp; overlay</string>
     <string name="settings_cell_anki">Anki Flashcards</string>
     <string name="settings_cell_translation_services">Translation services</string>
+    <!-- LANGUAGE LEARNING cell that opens the Ask settings page (saved questions
+         and the prompts behind them); also that page's toolbar title. "Ask"
+         is the name of the results section where the user asks an AI model
+         about a sentence: use the same word as section_ask. -->
+    <string name="settings_cell_ask">Ask</string>
+    <!-- Subtitle of the Ask hub cell (settings_cell_ask): how many saved
+         questions the Ask section offers; %d = how many. -->
+    <plurals name="settings_ask_summary">
+        <item quantity="one"><xliff:g id="count" example="1">%d</xliff:g> saved question</item>
+        <item quantity="other"><xliff:g id="count" example="3">%d</xliff:g> saved questions</item>
+    </plurals>
+    <!-- Also the toolbar title of the page this cell opens. -->
     <string name="settings_cell_tts">Text-to-speech</string>
-    <!-- CONFIGURE cell for the Yomitan hub; brand name, so left untranslated. -->
+    <!-- LANGUAGE LEARNING cell for the Yomitan hub; brand name, so left untranslated. -->
     <string name="settings_cell_yomitan" translatable="false">Yomitan</string>
     <!-- Subtitle of the Yomitan hub cell when no dictionaries are imported yet. -->
     <string name="settings_yomitan_empty_summary">Import dictionaries to enhance word lookups</string>
@@ -3968,7 +4402,7 @@
          session). %1$s = pt_cloud_display_name, a product name. -->
     <string name="floating_menu_pt_cloud_unavailable"><xliff:g id="service" example="NeonLens X Cloud">%1$s</xliff:g>: unavailable</string>
 
-    <!-- YOMITAN — dictionary import page (Settings → Configure → Yomitan). -->
+    <!-- YOMITAN — dictionary import page (Settings → Language learning → Yomitan). -->
     <!-- Explainer paragraph at the top of the Yomitan page; also the empty state. -->
     <string name="yomitan_page_description">Yomitan dictionaries are community-created dictionary files used by the Yomitan browser extension. Features include additional dictionaries, frequency data, and pitch accent. Import a dictionary (.zip) or a Yomitan dictionary collection export (.json) with the + button, and NeonLens X will integrate it seamlessly throughout the app.</string>
     <!-- Warning subtitle on a dictionary row whose data was lost to an app update. -->
@@ -3992,12 +4426,20 @@
     <string name="yomitan_import_action">Import dictionary</string>
     <!-- Group header above imported term dictionaries on the Yomitan page. -->
     <string name="yomitan_category_terms">Terms</string>
-    <!-- Group header above imported kanji dictionaries on the Yomitan page. -->
+    <!-- Group header above imported kanji dictionaries on the Yomitan page.
+         While the source language is Chinese the header is
+         word_detail_group_hanzi. -->
     <string name="yomitan_category_kanji">Kanji</string>
     <!-- Group header above imported word-frequency dictionaries on the Yomitan page. -->
     <string name="yomitan_category_frequency">Frequency</string>
-    <!-- Group header above imported kanji-frequency dictionaries on the Yomitan page. -->
+    <!-- Group header above imported kanji-frequency dictionaries on the Yomitan page.
+         While the source language is Chinese the header is
+         yomitan_category_hanzi_frequency. -->
     <string name="yomitan_category_kanji_frequency">Kanji Frequency</string>
+    <!-- The same header while the source language is Chinese: the dictionaries
+         under it give how common each Chinese character (hanzi) is. Use the
+         word of word_detail_group_hanzi for the character. -->
+    <string name="yomitan_category_hanzi_frequency">Hanzi Frequency</string>
     <!-- Group header above imported pitch-accent dictionaries on the Yomitan page. -->
     <string name="yomitan_category_pitch_accent">Pitch Accent</string>
     <!-- Group header above imported IPA-pronunciation dictionaries on the Yomitan page. -->
@@ -4043,8 +4485,12 @@
     <string name="yomitan_no_space_message">Importing this dictionary needs about <xliff:g id="needed" example="180 MB">%1$s</xliff:g> of free space, but only <xliff:g id="available" example="42 MB">%2$s</xliff:g> is available. Free up space and try again.</string>
     <!-- Title of the single-dictionary toggle at the bottom of the Terms section. -->
     <string name="yomitan_single_dict_title">Only show definitions from one dictionary</string>
-    <!-- Subtitle of the single-dictionary toggle, explaining which dictionary wins. -->
-    <string name="yomitan_single_dict_subtitle">Definitions come from the highest-priority dictionary with results; the built-in dictionary is the final fallback</string>
+    <!-- Subtitle of the single-dictionary toggle, explaining which dictionary wins. "Highest-priority" is the highest row of the Terms list above this toggle that has the word; the built-in dictionary is one of those rows. -->
+    <string name="yomitan_single_dict_subtitle">Definitions come from the highest-priority dictionary with results</string>
+    <!-- Title of the row for the app's own dictionary in the Terms list on the Yomitan page, listed among the dictionaries the user imported so it can be dragged to a place in their order. It is the dictionary that comes with the app's language pack, the one a word's definitions title "Built-in". The row has an on/off switch where the other rows have a delete button. -->
+    <string name="yomitan_builtin_title">Built-in dictionary</string>
+    <!-- Subtitle of the Built-in dictionary row, beside its on/off switch: what turning the switch off does. Off, the built-in dictionary's definitions are hidden for every word another dictionary in the list has, and still shown for a word none of them has. Keep it to about two short lines. -->
+    <string name="yomitan_builtin_subtitle">When off, it is only used for words no other dictionary has</string>
     <!-- Title of the dictionary-styling toggle at the bottom of the Terms section. -->
     <string name="yomitan_styling_title">Dictionary styling</string>
     <!-- Subtitle of the dictionary-styling toggle; only affects dictionaries imported with structured content. -->
@@ -4322,12 +4768,11 @@
     <!-- Fallback name shown in the Anki digest when no deck / card type
          has been chosen yet. -->
     <string name="settings_anki_default">Default</string>
-    <!-- Anki hub-cell digest shown when AnkiDroid isn't installed —
-         prompts the user to install it. -->
-    <string name="settings_anki_get_app_summary">Download AnkiDroid free on Google Play</string>
-    <!-- Anki hub-cell digest shown when AnkiDroid is installed but the
-         access permission hasn't been granted. -->
-    <string name="settings_anki_grant_summary">Grant permissions to use AnkiDroid</string>
+    <!-- Subtitle of the "Anki Flashcards" row on the main settings screen
+         while the chosen Anki app is not installed or not yet allowed: what
+         the feature is for, in place of the deck and card type. A tap
+         opens the Anki page, which says what to do next. One line. -->
+    <string name="settings_anki_setup_summary">Save words and sentences as flashcards</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          SETTINGS — Text-to-Speech section
@@ -4354,22 +4799,78 @@
          would otherwise silently fall back to another voice. -->
     <string name="tts_voice_needs_download">Needs download</string>
 
+    <!-- First part of a device voice's subtitle ("Very high quality ·
+         Online"): the highest of the five quality levels the text-to-speech
+         engine reports for a voice. The five (very high, high, normal, low,
+         very low) must stay distinct and read as one scale. -->
+    <string name="tts_voice_quality_very_high">Very high quality</string>
+
+    <!-- First part of a device voice's subtitle ("High quality · Online"):
+         the second of the engine's five quality levels. -->
+    <string name="tts_voice_quality_high">High quality</string>
+
+    <!-- First part of a device voice's subtitle ("Normal quality ·
+         Offline"): the middle of the engine's five quality levels, a
+         standard voice. -->
+    <string name="tts_voice_quality_normal">Normal quality</string>
+
+    <!-- First part of a device voice's subtitle ("Low quality · Offline"):
+         the fourth of the engine's five quality levels. -->
+    <string name="tts_voice_quality_low">Low quality</string>
+
+    <!-- First part of a device voice's subtitle ("Very low quality ·
+         Offline"): the lowest of the engine's five quality levels. -->
+    <string name="tts_voice_quality_very_low">Very low quality</string>
+
+    <!-- Part of a device voice's subtitle, after its quality ("High
+         quality · Online"): the voice is spoken by the engine's server, so
+         it needs a network connection. -->
+    <string name="tts_voice_online">Online</string>
+
+    <!-- Part of a device voice's subtitle, after its quality ("High
+         quality · Offline"): the voice is spoken on the device and works
+         without a network connection. -->
+    <string name="tts_voice_offline">Offline</string>
+
     <!-- Subtitle on the same row. -->
     <string name="tts_no_engine_row_subtitle">No speech engine is available. Tap to add one.</string>
-
-    <!-- Toolbar title on the TTS Voice picker activity. -->
-    <string name="tts_voice_picker_title">Voice</string>
-
-    <!-- Section header on the TTS Voice picker activity, displayed in
-         ALL CAPS above the list of voices for a single source language.
-         %1$s = the uppercased display name of the source language
-         (already locale-aware via Locale.displayName().uppercase()). -->
-    <string name="tts_voices_section_header"><xliff:g id="language" example="JAPANESE">%1$s</xliff:g> VOICES</string>
 
     <!-- Title inside the global TTS speed cell, shown at the top of the TTS
          voice picker and under the Text-to-speech section header of the
          Anki audio picker. -->
     <string name="tts_speed_title">Speed</string>
+
+    <!-- Group header on the Text-to-speech settings page, above two on/off
+         rows that choose what the app speaks by itself, without a tap on a
+         speaker button: looked-up words, and the original text of a new
+         capture. -->
+    <string name="tts_auto_play_header">Play automatically</string>
+
+    <!-- Title of the first on/off row under "Play automatically" on the
+         Text-to-speech settings page. On: when the user looks up one word
+         (taps a word in the text, or releases the magnifying lens on one),
+         the word is spoken aloud by itself. A noun, the thing played. -->
+    <string name="tts_auto_play_words_title">Words</string>
+
+    <!-- Subtitle under the "Words" row of "Play automatically": says when
+         a word is spoken by itself. Small grey text, may wrap. -->
+    <string name="tts_auto_play_words_subtitle">When you look up a word</string>
+
+    <!-- Title of the second on/off row under "Play automatically" on the
+         Text-to-speech settings page. On: when the user captures the screen,
+         the text read from the game (the text in the game's own language,
+         shown in the results under the header "Original") is read aloud by
+         itself. A noun phrase, the thing played; it is not the
+         translation. -->
+    <string name="tts_auto_play_original_title">Original text</string>
+
+    <!-- Subtitle under the "Original text" row of "Play automatically":
+         says when the original text is read aloud by itself. "A capture" is
+         one screen capture the user asked for; "auto-translate" is the
+         app's mode that keeps translating the screen as it changes, named
+         as in settings_header_auto_translate, during which nothing is read
+         aloud. Small grey text, may wrap. -->
+    <string name="tts_auto_play_original_subtitle">After a capture. Not during auto-translate.</string>
 
     <!-- Scale labels under the speed slider: multiplier notation for the
          slow edge (2x slower) and fast edge (2x faster), plus the dot mark
@@ -4866,14 +5367,228 @@
 
     <!-- Audio sources (Wikimedia Commons human recordings + TTS). -->
 
-    <!-- Section header for the device text-to-speech source in the Anki audio
-         picker (the list of voices). Also the source's name elsewhere. -->
+    <!-- Header of the device's own voices, on the Text-to-speech voice page
+         and in the Anki audio picker, while the device's speech engine has
+         not told its name and when it cannot (the header is otherwise the
+         engine's own name, as the system's text-to-speech settings list it).
+         Also the source's name elsewhere. -->
     <string name="audio_source_tts_name">Text-to-speech</string>
 
     <!-- Name of the Wikimedia Commons audio source: the label of its on/off
          switch row at the top of the TTS settings screen, and the header of its
          section in the Anki audio picker. -->
     <string name="audio_source_commons_name">Wikimedia Commons</string>
+
+    <!-- Name of the text-to-speech service the user has connected with
+         their own API key (an AI voice provider such as OpenAI or
+         ElevenLabs, or a server of the same kind the user runs). Header of
+         its group of voices on the Text-to-speech voice page and of its
+         section in the Anki audio picker, above the device's own voices,
+         and the title of its settings page. Not "Online": device voice rows
+         on the same page already say Online or Offline for a device voice
+         that needs the network, and a server the user runs can be on their
+         own network. -->
+    <string name="audio_source_voice_service_name">AI Voice Service</string>
+
+    <!-- Toast in the Anki audio picker when the row the user tapped could
+         not be played (a recording that failed to download, a voice
+         service that refused the request). Also a toast on the
+         Text-to-speech voice page, when the sample of a voice service's
+         voice was sent by the service and then would not play. -->
+    <string name="audio_error_playing">Couldn\'t play this audio</string>
+
+    <!-- Voice service (an online text-to-speech provider the user connects
+         with their own API key), on the Text-to-speech voice page. -->
+
+    <!-- Row in the Voice service group of the voice page while no service
+         is connected. Tapping it opens the page where one is set up. -->
+    <string name="voice_service_connect_title">Connect a voice service</string>
+
+    <!-- Subtitle of that row: what a voice service is for. -->
+    <string name="voice_service_connect_subtitle">Use an online AI voice with your own API key</string>
+
+    <!-- Row under the connected service's list of voices on the voice
+         page. Tapping it opens the service's settings (URL, key, model).
+         Its subtitle is the service's host name, e.g. api.elevenlabs.io. -->
+    <string name="voice_service_settings_row">Service settings</string>
+
+    <!-- Cell in the Voice service group when the service answered with an
+         empty list of voices. -->
+    <string name="voice_service_no_voices">No voices</string>
+    <!-- Subtitle of that cell: why the list is empty and what to do about
+         it. Some services list only the voices an account has added to
+         itself. "Service settings" is the row named in
+         voice_service_settings_row, where voice ids can be typed. -->
+    <string name="voice_service_no_voices_subtitle">The service listed no voices for this account. Add voices to your account on the service\'s site, or type voice ids in Service settings.</string>
+
+    <!-- Row in the device voices group of the voice page when the device
+         has no text-to-speech engine. Its subtitle is
+         tts_no_engine_row_subtitle; tapping it opens the alert that offers
+         to install or enable one. -->
+    <string name="tts_no_engine_row_title">No text-to-speech engine</string>
+
+    <!-- Title of the alert shown on the voice page when the user tapped one
+         of the voice service's voices and the service could not speak the
+         sample, and on the service settings page when its list of models
+         could not be loaded. The message under it is one of the
+         voice_service_failure_* sentences, then what the service itself
+         answered. -->
+    <string name="voice_service_failed_title">The voice service did not answer</string>
+
+    <!-- Reasons for that alert, one sentence each. -->
+    <!-- The service answered that the API key is wrong or not allowed. -->
+    <string name="voice_service_failure_auth">The service refused the API key.</string>
+    <!-- The service answered that too many requests were made or that the
+         account's quota is spent. -->
+    <string name="voice_service_failure_rate_limited">The service\'s rate limit or quota is used up.</string>
+    <!-- No answer arrived within the app's time limit. -->
+    <string name="voice_service_failure_timeout">The service did not answer in time.</string>
+    <!-- No connection could be made: wrong address, or no network. -->
+    <string name="voice_service_failure_unreachable">The service could not be reached. Check the URL and your connection.</string>
+    <!-- The service answered with a server error. %1$d = the HTTP status. -->
+    <string name="voice_service_failure_server_error">The service had an error (HTTP <xliff:g id="status" example="503">%1$d</xliff:g>).</string>
+    <!-- The service answered that it will not do this request (a wrong
+         model, voice or field). %1$d = the HTTP status. -->
+    <string name="voice_service_failure_rejected">The service refused the request (HTTP <xliff:g id="status" example="400">%1$d</xliff:g>).</string>
+    <!-- Second paragraph of that alert on the Text-to-speech voice page,
+         under voice_service_failure_rejected, when the service refused to
+         speak the sample of a voice the user tapped. It says what the
+         refused request asked for, since a refusal is nearly always about
+         one of the two. %1$s = the voice's name as its row on that page
+         shows it. %2$s = the model's name as the Model row of the service
+         settings page shows it (often an id such as "tts-1"). "here" is
+         the voice page the alert is over; "Service settings" is the row
+         named in voice_service_settings_row. -->
+    <string name="voice_service_failure_rejected_asked">The request named the voice <xliff:g id="voice" example="Coral">%1$s</xliff:g> and the model <xliff:g id="model" example="gpt-4o-mini-tts">%2$s</xliff:g>. If the service does not have one of them, choose another voice here, or another model in Service settings.</string>
+    <!-- The request was never sent: the URL in the service's settings is
+         not one the app will call. -->
+    <string name="voice_service_failure_no_request">The request could not be made. Check the service\'s URL.</string>
+    <!-- The service answered, but not with an audio file the app can use.
+         The format names are file formats and stay as written. -->
+    <string name="voice_service_failure_bad_response">The service did not answer with audio the app can use (MP3, WAV, Ogg or M4A).</string>
+    <!-- The service was asked for its list of voices or of models and
+         answered with something that is not such a list. Shown under
+         "Couldn't load" where the list would be, followed by what the
+         service answered. -->
+    <string name="voice_service_failure_bad_list">The service\'s answer was not a list the app can read.</string>
+
+    <!-- Voice service settings page. -->
+
+    <!-- Row choosing which kind of request the service takes. Its value
+         is one of the names below. -->
+    <string name="voice_service_row_service">Service</string>
+    <!-- A service that takes the same request as OpenAI's speech API. -->
+    <string name="voice_service_preset_openai"><xliff:g id="brand_openai" example="OpenAI">OpenAI</xliff:g>-compatible</string>
+    <!-- A service that takes the same request as ElevenLabs's speech API. -->
+    <string name="voice_service_preset_elevenlabs"><xliff:g id="brand_elevenlabs" example="ElevenLabs">ElevenLabs</xliff:g>-compatible</string>
+    <!-- The BreezeBlue speech service itself: a brand name, not translated. -->
+    <string name="voice_service_preset_breezeblue" translatable="false">BreezeBlue</string>
+
+    <!-- Label over the field holding the address the speech request is
+         sent to. -->
+    <string name="voice_service_url_label">Request URL</string>
+    <!-- Label over the field holding the service's API key. -->
+    <string name="voice_service_api_key_label">API key</string>
+    <!-- Row choosing the service's speech model. Its value is the model's
+         name, or voice_service_model_none. Tapping it lists the service's
+         models. -->
+    <string name="voice_service_row_model">Model</string>
+    <!-- Value of the Model row while no model is chosen. -->
+    <string name="voice_service_model_none">Choose</string>
+    <!-- Label over a free-text field: how the voice should speak (accent,
+         pace, tone), sent to services that take such an instruction. -->
+    <string name="voice_service_instructions_label">Voice instructions</string>
+    <!-- Header of the group holding the request text and the hand-typed
+         voice ids, for users who need to change what is sent. -->
+    <string name="voice_service_advanced_header">Advanced</string>
+    <!-- Label over the field holding the request the app sends. -->
+    <string name="voice_service_request_label">Request</string>
+    <!-- Help under that field. The words in braces are tokens the app
+         replaces and must stay exactly as written, braces included. -->
+    <string name="voice_service_request_legend">Header lines, then the JSON body. The app fills in {text}, {voice}, {model}, {instructions}, {speed}, {language}, {language_name} and {key}.</string>
+    <!-- Label over a field of voice ids, one on each line, for a service
+         that cannot list its own voices. -->
+    <string name="voice_service_manual_voices_label">Voice ids, one per line</string>
+    <!-- Help under that field. The typed ids are offered on the voice page
+         together with any voices the app already knows for this kind of
+         service, and only when the service cannot list its own. -->
+    <string name="voice_service_manual_voices_hint">For a service that cannot list its own voices. Added to the voices the app already knows for it.</string>
+
+    <!-- Row at the bottom of the service settings page that disconnects
+         the service. Also the confirming button of the alert it raises. -->
+    <string name="voice_service_remove">Remove service</string>
+    <!-- Title of the alert that confirms it. -->
+    <string name="voice_service_remove_confirm_title">Remove the voice service?</string>
+    <!-- Message of that alert: what removing does. -->
+    <string name="voice_service_remove_confirm_message">Its API key is deleted, and every language that uses one of its voices goes back to the device\'s voice.</string>
+
+    <!-- Title of the alert shown when Save is pressed on the service
+         settings page and something on the page is not right. The message
+         is one of the voice_service_issue_* sentences. -->
+    <string name="voice_service_cannot_save_title">Can\'t save yet</string>
+    <!-- The request URL is not a web address the app will call. -->
+    <string name="voice_service_issue_bad_url">The request URL must be an https address, or an http address on your own network.</string>
+    <!-- The request never includes the text to speak. {text} is a token
+         and stays as written. -->
+    <string name="voice_service_issue_no_text">The request has to include {text}, in the URL or in the body.</string>
+    <!-- The tokens named are in a header line, where they cannot go.
+         They stay as written. -->
+    <string name="voice_service_issue_text_in_header">{text} and {instructions} cannot go in a header line.</string>
+    <!-- The API key holds a character that cannot be sent, usually a
+         stray one picked up when pasting. -->
+    <string name="voice_service_issue_header_not_ascii">The API key holds a character that cannot be sent. Paste it again without spaces or line breaks.</string>
+    <!-- No model was chosen and the request needs one. -->
+    <string name="voice_service_issue_no_model">Choose a model.</string>
+    <!-- Message of the "Can't save yet" alert when Save asked the service
+         for its list of models, the service has none to give, and no model
+         was chosen: the user has to type one. "Model" is the row named in
+         voice_service_row_model. What the service answered follows. -->
+    <string name="voice_service_no_model_list_type_model">The service did not return a list of models. Tap Model and type the model\'s id.</string>
+    <!-- Title of the alert shown when Save asked the service for its list
+         of models, which is how the URL and the API key are checked, and
+         the service answered without one. Its buttons are Save anyway and
+         Cancel. -->
+    <string name="voice_service_unchecked_title">The key could not be checked</string>
+    <!-- Message of that alert. What the service answered follows. -->
+    <string name="voice_service_unchecked_message">The service did not return a list of models, so the URL and the API key could not be checked.</string>
+    <!-- First line, on the voice service's settings page, of what is said
+         when the service was asked for its list of models with the API key
+         field left empty and answered with no list. It stands above
+         voice_service_no_model_list_type_model or
+         voice_service_unchecked_message in their alerts, and above the
+         reason under "Couldn't load" in the Model list. A statement, not
+         an instruction: some self-hosted services need no key. -->
+    <string name="voice_service_no_key_entered">No API key is entered.</string>
+    <!-- Title of the alert shown when Save is pressed on the service
+         settings page, the service returned its list of models, and the
+         model chosen on the page is not in that list (a model left over
+         from another service, a mistyped id, a model the service has
+         retired). Its buttons are Save anyway and Cancel. -->
+    <string name="voice_service_model_not_listed_title">The service does not list this model</string>
+    <!-- Message of that alert. %1$s = the chosen model's name as the
+         Model row shows it (often an id such as "tts-1-hd"). "Model" is
+         the row named in voice_service_row_model. -->
+    <string name="voice_service_model_not_listed_message">The service\'s list of models does not include <xliff:g id="model" example="tts-1-hd">%1$s</xliff:g>. If you save, speech requests may be refused. To choose a model the service lists, cancel and tap Model.</string>
+    <!-- Title of the alert shown when Save is pressed on the service
+         settings page and the chosen model cannot use a voice that one or
+         more game languages are set to speak with. Its buttons are Save
+         anyway and Cancel. -->
+    <string name="voice_service_voices_not_taken_title">Some voices do not work with this model</string>
+    <!-- Message of that alert, shown in the alert's body on the service
+         settings page. %1$s = the model's name, as the service gives it
+         (often an id such as "tts-1"). A list follows the message on its
+         own lines, one line per game language: the language's name, then
+         the voice chosen for it. -->
+    <string name="voice_service_voices_not_taken_message">The model <xliff:g id="model" example="tts-1">%1$s</xliff:g> cannot use the voices below. If you save, each of these languages goes back to the device\'s voice.</string>
+    <!-- Alert message when the device could not encrypt the API key, so
+         the page saved nothing. -->
+    <string name="voice_service_key_not_stored">The API key could not be stored securely on this device, so nothing was saved.</string>
+
+    <!-- On the list of the service's models: label over a field for typing
+         a model id the list does not show. -->
+    <string name="voice_service_model_other_label">Other model id</string>
+    <!-- Button beside that field: use the typed model id. -->
+    <string name="voice_service_model_use">Use</string>
 
     <!-- Cell shown inside a source's section in the Anki audio picker when that
          source returned no recordings for the word. -->
@@ -4890,6 +5605,95 @@
     <!-- Cell shown inside a source's section in the Anki audio picker when
          fetching its recordings failed (e.g. no network). -->
     <string name="audio_error_loading">Couldn\'t load</string>
+
+    <!-- ══════════ Imported recordings (an android.db file) ══════════ -->
+
+    <!-- What the app calls a file of recorded word pronunciations that the
+         user has loaded: android.db is the file's own name and stays as it
+         is. Title of the cell on the Text-to-speech page that shows the
+         loaded file, and header of its section in the Anki audio picker,
+         where a card's audio can be picked from the file's recordings. -->
+    <string name="audio_source_local_name">android.db file</string>
+
+    <!-- Header of the last group on the Text-to-speech page, under the
+         voices: where a file of recorded word pronunciations is loaded
+         into the app and removed. -->
+    <string name="tts_recordings_section_header">Imported recordings</string>
+
+    <!-- Row in that group while no file is loaded. Tapping it opens the
+         file picker. android.db is the file's name and stays as it is. -->
+    <string name="local_audio_load_title">Load android.db file</string>
+
+    <!-- Subtitle of that row: what loading such a file does. android.db is
+         the file's name and stays as it is. The second sentence says that
+         the app neither includes the file nor says where to get one. "An
+         entry" is a recording of that word in the file. "Your other TTS
+         settings" are the text-to-speech voices chosen on the same page. -->
+    <string name="local_audio_load_subtitle">If you have an android.db file of voice recordings, you can load it here. You must source this file yourself. This only works for words, and any word without an entry in the android.db file will fall back to your other TTS settings.</string>
+
+    <!-- Start of the subtitle of the Text-to-speech cell on the main
+         settings page while a file of recordings is loaded. The engine and
+         the voice follow it after a separator. android.db is the file's
+         name and stays as it is. -->
+    <string name="local_audio_loaded_digest">android.db file loaded</string>
+
+    <!-- Title of the progress popup while the picked file is copied into
+         the app. android.db is the file's name and stays as it is. -->
+    <string name="local_audio_importing_title">Loading android.db file</string>
+
+    <!-- Message of that popup: how much of the file is copied so far.
+         %1$s = the size copied so far, %2$s = the size of the whole file,
+         each already formatted with its unit ("1.2 GB"). -->
+    <string name="local_audio_copying_message"><xliff:g id="copied" example="1.2 GB">%1$s</xliff:g> of <xliff:g id="total" example="5.8 GB">%2$s</xliff:g> copied</string>
+
+    <!-- Message of that popup once the copy is done, while the app checks
+         that the file is one it can read. -->
+    <string name="local_audio_checking_message">Checking the file…</string>
+
+    <!-- Line in the alert colour under the loaded file's size, on the
+         Text-to-speech page, when the app could not read something from
+         the file: the file is damaged or incomplete, and words that should
+         have a recording are being spoken by text-to-speech instead.
+         %1$s = the database's or the system's own English words for what
+         failed ("database disk image is malformed"), shown as they are. -->
+    <string name="local_audio_read_problem">Reading this file failed: <xliff:g id="cause" example="database disk image is malformed">%1$s</xliff:g></string>
+
+    <!-- What the trash button on the loaded file's row does, for screen
+         readers, and the label of the red button that confirms it in the
+         alert below: deletes the file from the app. android.db is the
+         file's name and stays as it is. -->
+    <string name="local_audio_remove">Remove android.db file</string>
+
+    <!-- Title of the alert that confirms it. -->
+    <string name="local_audio_remove_confirm_title">Remove the android.db file?</string>
+
+    <!-- Message of the alert that confirms removing the loaded file of
+         recordings. -->
+    <string name="local_audio_remove_confirm_message">The file is deleted from the app, and every word is spoken by text-to-speech again.</string>
+
+    <!-- Title of the alert shown when loading the picked file failed. -->
+    <string name="local_audio_import_failed_title">Couldn\'t load the file</string>
+
+    <!-- Message of that alert: the picked file is some other kind of file.
+         android.db is the file's name and stays as it is. -->
+    <string name="local_audio_error_not_database">This is not an android.db file of voice recordings.</string>
+
+    <!-- Message of the load-failed alert on the Text-to-speech page: the
+         picked file is a database, but not one of voice recordings.
+         %1$s = the database's own English words for what is missing
+         ("no such table: android"), shown as they are. -->
+    <string name="local_audio_error_invalid_format">This database is not an android.db file of voice recordings (<xliff:g id="reason" example="no such table: android">%1$s</xliff:g>).</string>
+
+    <!-- Message of the load-failed alert on the Text-to-speech page: the
+         picked file is only the first part of the whole file, as after a
+         copy or a download that was cut short. %1$s = the size of the
+         picked file, %2$s = the size the whole file should have, each
+         already formatted with its unit ("2.1 GB"). -->
+    <string name="local_audio_error_incomplete">This file is incomplete: it is <xliff:g id="have" example="2.1 GB">%1$s</xliff:g> of <xliff:g id="expected" example="5.8 GB">%2$s</xliff:g>. Get the whole file, then load it again.</string>
+
+    <!-- Message of that alert: copying the file into the app failed. The
+         system's own words for why may follow on a line below. -->
+    <string name="local_audio_error_copy">The file could not be copied.</string>
 
     <!-- ══════════ Select-to-translate (ACTION_PROCESS_TEXT) ══════════ -->
 
@@ -4909,4 +5713,21 @@
     <string name="nl_overlay_color_choice">Colour %1$d</string>
     <string name="nl_based_on">NeonLens X is based on PlayTranslate (GPL-3.0). It is not the official PlayTranslate app.</string>
     <string name="pt_theme_mode_neon">Neon</string>
+    <string name="nl_about_developer">Developer: مهند سات لنك</string>
+    <string name="nl_about_version">Version: <xliff:g id="version" example="1.0.0">%1$s</xliff:g></string>
+    <string name="nl_icon_action_read_translation">Read translation aloud</string>
+    <string name="nl_speak_nothing">There is no translation to read yet.</string>
+    <string name="nl_speak_no_voice">No voice for your language. Install one in the phone\'s text-to-speech settings.</string>
+    <string name="nl_dialect_title">Arabic dialect</string>
+    <string name="nl_dialect_subtitle">Used by AI translators (Gemini, Claude, OpenAI) when translating into Arabic. Offline translation always uses standard Arabic.</string>
+    <string name="nl_dialect_msa">Standard</string>
+    <string name="nl_dialect_iraqi">Iraqi</string>
+    <string name="nl_dialect_egyptian">Egyptian</string>
+    <string name="nl_dubbing_title">Dubbing</string>
+    <string name="nl_dubbing_subtitle">Read every new translation aloud by itself, auto-translate included.</string>
+    <string name="nl_dubbing_voice_title">Dubbing voice</string>
+    <string name="nl_dubbing_voice_subtitle">The voice for the language you translate into. Pick an AI voice service there for a more natural voice.</string>
+    <string name="nl_home_dubbing_title">Dubbing</string>
+    <string name="nl_dubbing_on">On · every new translation is read aloud</string>
+    <string name="nl_dubbing_off">Off</string>
 </resources>

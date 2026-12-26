@@ -32,7 +32,9 @@ import kotlin.math.max
  * pair, a hidden section's header shrinks to a fixed cell and the other
  * card takes the full width under both headers; with both hidden the two
  * headers share the row and there is no card row
- * ([ResultSectionsGeometry.pairedRow]).
+ * ([ResultSectionsGeometry.pairedRow]). A page that shows the pair with no
+ * headers at all (the compact page) pairs the two cards alone while both
+ * are shown, and stacks whichever is left when one is hidden.
  *
  * This layout is the ONE owner of which arrangement applies. A page leaves
  * [fixedArrangement] null and the arrangement follows the width on every
@@ -67,6 +69,34 @@ class ResultSectionsLayout @JvmOverloads constructor(
     /** The arrangement of the last measure pass. */
     var arrangement: Arrangement = Arrangement.STACKED
         private set
+
+    /** Whether the top row's header starts at this layout's top edge, its
+     *  own top padding given up: for a host that puts the sections straight
+     *  under a bar of its own (the detached window), where that padding is a
+     *  gap under the bar. The pair's two headers share the top row and both
+     *  give theirs up. The headers further down keep their padding, which
+     *  is their distance from the card above. */
+    var flushTop: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
+    /** Whether a hairline rules each stacked section off from the one above
+     *  it: for a host that shows the sections without their cards' frames
+     *  (the detached window's compact page), where nothing else says where
+     *  one ends and the next begins. A section starts at its header, or at
+     *  its card when the header is gone. Stacked only. */
+    var sectionRules: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
+    /** The y of each rule of the last measure ([sectionRules]). */
+    private val rules = ArrayList<Int>()
 
     private val density = resources.displayMetrics.density
     private val dividerPx = max(1, (ResultSectionsGeometry.DIVIDER_DP * density).toInt())
@@ -108,6 +138,7 @@ class ResultSectionsLayout @JvmOverloads constructor(
         val inner = (width - paddingLeft - paddingRight).coerceAtLeast(0)
         placements.clear()
         dividers.clear()
+        rules.clear()
 
         val sourceHeader = shownChild(R.id.sourceHeaderRow)
         val targetHeader = shownChild(R.id.targetHeaderRow)
@@ -115,8 +146,13 @@ class ResultSectionsLayout @JvmOverloads constructor(
         val targetCard = shownChild(R.id.cardTranslation)
 
         // Only a pair can be paired: a host that gave one of the two
-        // sections gets it stacked whatever the width.
-        val canPair = sourceHeader != null && targetHeader != null
+        // sections gets it stacked whatever the width. A page that shows the
+        // two without their headers (the compact page) pairs their cards,
+        // while both are shown: with no header cell to stand for a hidden
+        // one, the other simply takes the row.
+        val headless = sourceHeader == null && targetHeader == null
+        val canPair = (sourceHeader != null && targetHeader != null) ||
+            (headless && sourceCard != null && targetCard != null)
         arrangement = when {
             !canPair -> Arrangement.STACKED
             else -> fixedArrangement
@@ -127,20 +163,55 @@ class ResultSectionsLayout @JvmOverloads constructor(
                 }
         }
 
+        val askHeader = shownChild(R.id.askHeaderRow)
+        val askCard = shownChild(R.id.cardAsk)
+        val wordsHeader = shownChild(R.id.wordsHeaderRow)
+        val wordsCard = shownChild(R.id.cardWords)
+        val paired = arrangement == Arrangement.PAIRED && sourceHeader != null && targetHeader != null
+        val pairedCards = arrangement == Arrangement.PAIRED && headless
+
+        // The top row begins above the top edge by its header's own top
+        // padding when the host asked for a flush top ([flushTop]): the
+        // padding is empty, so nothing drawn is cut.
         var y = paddingTop
-        if (arrangement == Arrangement.PAIRED && sourceHeader != null && targetHeader != null) {
-            y = measurePair(inner, y, sourceHeader, sourceCard, targetHeader, targetCard)
+        if (flushTop) {
+            y -= if (paired) {
+                minOf(sourceHeader!!.paddingTop, targetHeader!!.paddingTop)
+            } else if (pairedCards) {
+                0
+            } else {
+                // Stacked, the first child placed: a header. (A card that
+                // came first has no padding to give: the cards are
+                // CardViews, which hold none of their own.)
+                listOfNotNull(
+                    targetHeader, targetCard, sourceHeader, sourceCard,
+                    askHeader, askCard, wordsHeader, wordsCard,
+                ).firstOrNull()?.paddingTop ?: 0
+            }
+        }
+        val top = y
+        // A rule where a section starts under another ([sectionRules]).
+        fun ruleAbove(header: View?, card: View?) {
+            if (sectionRules && (header ?: card) != null && y > top) rules += y
+        }
+        if (paired) {
+            y = measurePair(inner, y, sourceHeader!!, sourceCard, targetHeader!!, targetCard)
+        } else if (pairedCards) {
+            y = measureCardPair(inner, y, sourceCard!!, targetCard!!)
         } else {
             // Translation above Original: the stacked reading order.
             y = stack(targetHeader, inner, y)
             y = stack(targetCard, inner, y)
+            ruleAbove(sourceHeader, sourceCard)
             y = stack(sourceHeader, inner, y)
             y = stack(sourceCard, inner, y)
         }
-        y = stack(shownChild(R.id.askHeaderRow), inner, y)
-        y = stack(shownChild(R.id.cardAsk), inner, y)
-        y = stack(shownChild(R.id.wordsHeaderRow), inner, y)
-        y = stack(shownChild(R.id.cardWords), inner, y)
+        ruleAbove(askHeader, askCard)
+        y = stack(askHeader, inner, y)
+        y = stack(askCard, inner, y)
+        ruleAbove(wordsHeader, wordsCard)
+        y = stack(wordsHeader, inner, y)
+        y = stack(wordsCard, inner, y)
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             if (child.id !in SECTION_IDS) y = stack(child.takeIf { it.visibility != GONE }, inner, y)
@@ -249,6 +320,28 @@ class ResultSectionsLayout @JvmOverloads constructor(
         return cardTop + cardHeight
     }
 
+    /** The pair without headers, from [top]: the two cards side by side in
+     *  the pair's own cells, one height, the hairline between them. Returns
+     *  the y beneath. */
+    private fun measureCardPair(inner: Int, top: Int, sourceCard: View, targetCard: View): Int {
+        val row = ResultSectionsGeometry.pairedRow(
+            inner, dividerPx, dividerMarginPx, hiddenCellPx, sourceHidden = false, targetHidden = false,
+        )
+        val sourceSpan = row.sourceCard ?: return top
+        val targetSpan = row.targetCard ?: return top
+        measureAt(sourceCard, sourceSpan.width)
+        measureAt(targetCard, targetSpan.width)
+        val cardHeight = max(outerHeight(sourceCard), outerHeight(targetCard))
+        if (outerHeight(sourceCard) < cardHeight) measureAt(sourceCard, sourceSpan.width, cardHeight)
+        if (outerHeight(targetCard) < cardHeight) measureAt(targetCard, targetSpan.width, cardHeight)
+        place(sourceCard, sourceSpan, top)
+        place(targetCard, targetSpan, top)
+        row.cardDividerStart?.let {
+            dividers += Divider(it, top + dividerMarginPx, top + cardHeight - dividerMarginPx)
+        }
+        return top + cardHeight
+    }
+
     private fun place(child: View, span: ResultSectionsGeometry.Span, top: Int) {
         val lp = child.layoutParams as MarginLayoutParams
         placements += Placement(child, span.start + lp.marginStart, top + lp.topMargin)
@@ -275,7 +368,17 @@ class ResultSectionsLayout @JvmOverloads constructor(
                 dividerPaint,
             )
         }
+        for (ruleY in rules) {
+            canvas.drawRect(
+                paddingLeft.toFloat(), ruleY.toFloat(),
+                (width - paddingRight).toFloat(), (ruleY + dividerPx).toFloat(),
+                dividerPaint,
+            )
+        }
     }
+
+    /** The rules of the last measure, for a test. */
+    internal fun rulesForTest(): List<Int> = rules.toList()
 
     private companion object {
         /** The sections' headers and cards, which this layout arranges by

@@ -72,9 +72,14 @@ import com.playtranslate.language.StalePack
 import com.playtranslate.ocr.registry.OcrModelManager
 import com.playtranslate.model.TranslationResult
 import com.playtranslate.translation.OfflineModelReclaimer
+import com.playtranslate.ask.Explanation
 import com.playtranslate.ui.AccessibilityHelp
 import com.playtranslate.ui.AppReadiness
+import com.playtranslate.ui.copyOriginalWhenRead
 import com.playtranslate.ui.sentenceTranslationBackend
+import com.playtranslate.ui.showPanelState
+import com.playtranslate.ui.goesUpAsItLands
+import com.playtranslate.ui.twoScreenMode
 import com.playtranslate.ui.HomeAction
 import com.playtranslate.ui.Tab
 import com.playtranslate.ui.decideHome
@@ -425,12 +430,6 @@ class MainActivity :
         refreshReadiness()
     }
 
-    private val requestAnkiPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) Toast.makeText(this, getString(R.string.anki_permission_denied), Toast.LENGTH_SHORT).show()
-    }
-
     // ── TranslationResultHost ─────────────────────────────────────────────
 
     override fun getCaptureService(): CaptureService? = captureService
@@ -501,15 +500,23 @@ class MainActivity :
         wordResults: Map<String, Triple<String, String, Int>>,
         lookupForm: String,
         lookupReading: String?,
-        explanation: String?,
+        explanation: Explanation?,
     ) {
         pauseLiveMode()
+        // The result on show, when the sentence being passed is its own
+        // original: what rides beside a sentence is only meaningful beside
+        // that sentence.
+        val ownResult = (resultVm.result.value as? com.playtranslate.ui.ResultState.Ready)
+            ?.result?.takeIf { it.originalText == sentenceOriginal }
         WordDetailBottomSheet.newInstance(
             word,
             reading = reading,
             surface = surface,
             screenshotPath = screenshotPath,
             sentenceOriginal = sentenceOriginal,
+            // The screen text a dragged sentence was cut from: the sheet's
+            // card translates the sentence within it.
+            sentenceScreenText = ownResult?.screenText,
             sentenceTranslation = sentenceTranslation,
             sentenceWordResults = wordResults,
             lookupForm = lookupForm,
@@ -518,8 +525,7 @@ class MainActivity :
             // A deferred result's pending rides ONLY when the sentence being
             // passed is that result's own original (resolveAnkiTranslation's
             // caller contract) — the sheet's Anki paths then complete it.
-            sentencePending = (resultVm.result.value as? com.playtranslate.ui.ResultState.Ready)
-                ?.result?.takeIf { it.originalText == sentenceOriginal }?.pendingTranslation,
+            sentencePending = ownResult?.pendingTranslation,
         ).show(supportFragmentManager, WordDetailBottomSheet.TAG)
     }
 
@@ -529,8 +535,6 @@ class MainActivity :
         // boxes are an ephemeral presentation and any interaction ends it.
         hideResultBoxesOnScreen()
     }
-
-    override fun getAnkiPermissionLauncher() = requestAnkiPermission
 
     // The in-app host: the result screen is the persistent app session, so
     // the Clear action (reset to idle) applies here.
@@ -576,11 +580,6 @@ class MainActivity :
 
     override fun captureModeOnScreen(): OverlayMode? =
         CaptureBackendResolver.activeOverlayUi?.capturePresentationMode
-
-    override fun setCaptureModeOnScreen(mode: OverlayMode) {
-        val ui = CaptureBackendResolver.activeOverlayUi
-        if (ui != null) ui.setCaptureMode(mode) else prefs.captureOverlayMode = mode
-    }
 
     override fun liveShowOnScreenState(): Boolean? {
         if (!isLiveMode) return null
@@ -1006,7 +1005,10 @@ class MainActivity :
         // Let a running live session adapt if the viewport predicate flipped.
         // No-op if live mode isn't active.
         CaptureService.instance?.onMultiWindowChanged()
-        // The same predicate gates the "show on screen" toggle's availability.
+        // The same predicate gates the "show on screen" toggle's availability:
+        // on one screen there is no game display apart from this page, so a
+        // capture's window still up goes with the toggle that controls it.
+        if (!supportsShowOnScreen()) hideResultBoxesOnScreen()
         resultFragment?.refreshShowOnScreen()
     }
 
@@ -1598,6 +1600,11 @@ class MainActivity :
                     // without anything outliving the session.
                     _currentCaptureSession.flatMapLatest { it?.stateWithPrevious ?: emptyFlow() }
                         .collect { (previous, state) ->
+                            // The capture's original, read aloud when the
+                            // user asked for that. Auto-translate's results
+                            // come by the other collector and are not read.
+                            com.playtranslate.ui.captureOriginalToRead(previous, state, oneShotModeOverride)
+                                ?.let { resultFragment?.autoPlayOriginal(it) }
                             when (state) {
                                 is CaptureState.InProgress ->
                                     resultVm.showStatus(state.message)
@@ -1671,32 +1678,21 @@ class MainActivity :
                     // "Idle" UI signals from config changes flow through
                     // svc.statusUpdates instead.
                     svc.panelState.collect { state ->
-                        when (state) {
-                            PanelState.Idle -> { /* no-op — see KDoc on _panelState */ }
-                            PanelState.Searching ->
-                                if (isLiveMode) resultVm.showStatus(searchingStatusText())
-                            // A cycle looked and found nothing. Same status the
-                            // one-shot's CaptureState.NoText renders — tappable
-                            // source language, OCR gear over the pinned frame —
-                            // so the in-app page says one thing about no text
-                            // whether a tap or the live loop did the looking.
-                            // Gated on live mode exactly as Searching is: the
-                            // hold-to-preview emission (not live) stays silent
-                            // in-app, and a sticky replay on STOP→START can't
-                            // blank a newer local result.
-                            is PanelState.NoText ->
-                                if (isLiveMode) resultVm.showStatus(
-                                    state.message,
-                                    ocrProvenance = state.ocrProvenance,
-                                )
-                            is PanelState.Result -> {
-                                editTranslationJob?.cancel()
-                                editTranslationJob = null
-                                resultVm.displayServiceResult(state.result, applicationContext)
-                            }
-                            is PanelState.Error ->
-                                resultVm.showError(state.message)
+                        // Searching and "a cycle looked and found nothing"
+                        // are this page's only while auto-translate runs:
+                        // the hold-to-preview emission (not live) stays
+                        // silent in-app, and a sticky replay on STOP→START
+                        // can't blank a newer local result. (Idle is a no-op
+                        // — see KDoc on _panelState.)
+                        val liveOnly = state is PanelState.Searching || state is PanelState.NoText
+                        if (liveOnly && !isLiveMode) return@collect
+                        if (state is PanelState.Result) {
+                            editTranslationJob?.cancel()
+                            editTranslationJob = null
                         }
+                        // What each state shows is one mapping, shared with
+                        // the detached window's page.
+                        resultVm.showPanelState(state, applicationContext, ::searchingStatusText)
                     }
                 }
                 launch {
@@ -1743,7 +1739,7 @@ class MainActivity :
         // The lookup row was already recorded translation-less at the drag
         // release; the flow attaches the translation to it (see
         // SentenceTranslationFlow for the deferral + failure rules).
-        dragSentenceFlow.show(lineText, screenshotPath)
+        dragSentenceFlow.show(lineText, screenshotPath, intent.getStringExtra(EXTRA_DRAG_SCREEN_TEXT))
     }
 
     /**
@@ -1828,13 +1824,20 @@ class MainActivity :
         val svc = captureService ?: return
         oneShotCaptureDisplayId = displayId ?: svc.primaryGameDisplayId()
         oneShotModeOverride = modeOverride
-        // Translation chips go up on the game display as the capture lands
-        // (two screens), so they must have their text; in any other overlay
-        // mode a hidden translation section can defer the backend call, and
-        // a later switch to Translations completes it through the page's
+        // Translation chips that go up on the game display as the capture
+        // lands (two screens, with Show on screen on or a mode the capture
+        // asked for) must have their text; otherwise a hidden translation
+        // section can defer the backend call, and a later Show on screen or
+        // switch to Translations completes it through the page's
         // deferred-completion funnel.
-        val mode = modeOverride ?: prefs.overlayModeFor(OverlaySurface.CAPTURE)
-        val allowDefer = mode != OverlayMode.TRANSLATION
+        val landsInChips = supportsShowOnScreen() &&
+            goesUpAsItLands(modeOverride, prefs.dualScreenShowOnScreen) &&
+            twoScreenMode(
+                modeOverride,
+                prefs.overlayModeFor(OverlaySurface.CAPTURE),
+                prefs.overlayModeFor(OverlaySurface.LIVE),
+            ) == OverlayMode.TRANSLATION
+        val allowDefer = !landsInChips
         followCapture(
             svc,
             if (displayId != null) svc.captureOnce(displayId, allowDeferTranslation = allowDefer)
@@ -1850,8 +1853,10 @@ class MainActivity :
      *  game screen as the icon's captures do. Its result goes up over the
      *  game on the other screen, where nothing else shows a read is under
      *  way, so the icons there spin while it reads
-     *  ([CaptureService.showReadOnIcons]). Every capture this activity starts
-     *  comes through here. */
+     *  ([CaptureService.showReadOnIcons]). Its original is copied when the
+     *  capture reads it, with this activity on show or not
+     *  ([com.playtranslate.ui.copyOriginalWhenRead]). Every capture this
+     *  activity starts comes through here. */
     private fun followCapture(svc: CaptureService, session: CaptureSession, captureId: Long? = null) {
         oneShotCaptureId = if (supportsShowOnScreen()) {
             captureId ?: CaptureBackendResolver.activeOverlayUi
@@ -1860,6 +1865,9 @@ class MainActivity :
             null
         }
         _currentCaptureSession.value = session
+        // lifecycleScope and not the STARTED collector: that one stops with
+        // the activity, and a copy made from it came late or twice.
+        lifecycleScope.copyOriginalWhenRead(applicationContext, session) { oneShotModeOverride }
         if (supportsShowOnScreen()) svc.showReadOnIcons(session)
     }
 
@@ -2252,26 +2260,9 @@ class MainActivity :
             .show()
     }
 
-    private fun maybeCheckForUpdates() {
-        // Only nudge for updates once fully set up. Gate on the readiness state
-        // (not the onboardingContainer view, which route() updates async): when
-        // this runs straight after refreshReadiness() the view may still be stale.
-        if (onboardingVm.state.value !is AppReadiness.Ready) return
-        // A validated APK from a previous session takes this resume cycle —
-        // one-tap install prompt instead of the debounced check.
-        if (updateInstaller.resumeIfPending()) return
-        // Returning from a "View release" browser detour re-shows the update
-        // dialog (the alert dismissed on pause; the debounce would block it).
-        if (updateInstaller.reshowIfPending()) return
-        lifecycleScope.launch {
-            val release = UpdateChecker.maybeCheck(this@MainActivity) ?: return@launch
-            if (!isInForeground || isFinishing || isDestroyed) return@launch
-            if (onboardingVm.state.value !is AppReadiness.Ready) return@launch
-            // 24h debounce timestamp was already committed inside
-            // UpdateChecker.maybeCheck — no per-dismissal bookkeeping needed.
-            updateInstaller.promptUpdate(release)
-        }
-    }
+    /** NeonLens X: the app never looks for or installs a new version of
+     *  itself. A new build is installed by hand. */
+    private fun maybeCheckForUpdates() = Unit
 
     /** Apply [current] readiness to the UI — show the onboarding pages (with the
      *  home surfaces hidden), or the steady-state home (surfaces restored). This
@@ -2333,13 +2324,14 @@ class MainActivity :
     private fun maybeShowKillNotice() {
         val kind = com.playtranslate.diagnostics.KillNotice.pending(this) ?: return
         com.playtranslate.diagnostics.KillNotice.markShown()
-        // Only an icon actually on screen earns the sentence. The summon
+        // Only controls actually on screen (the icon, or the detached
+        // window) earn the sentence. The summon
         // flag behind isActive lifts in onResume before the accessibility
         // service has re-bound (no icon yet), and the MediaProjection
         // restore rides this activity's service start, which lands after
         // this runs; both would claim "back on" over an empty screen, so
         // the sentence is simply omitted then (Codex, 2026-10-06).
-        val restored = CaptureBackendResolver.activeOverlayUi?.hasAnyFloatingIcon == true
+        val restored = CaptureBackendResolver.activeOverlayUi?.hasControlsOnScreen == true
         val body = buildString {
             append(getString(
                 when (kind) {
@@ -2728,9 +2720,6 @@ class MainActivity :
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
-    private fun selectedSourceLang() =
-        SourceLanguageProfiles[prefs.sourceLangId].translationCode
-
     /**
      * Sets tvLiveHint text with an inline play icon ImageSpan.
      * Called once on resume so the span is ready before first display.
@@ -2752,18 +2741,12 @@ class MainActivity :
 
     /** Returns the "Searching for X in the Y area" message for live mode. */
     private fun searchingStatusText(): String {
-        val lang = langDisplayName(selectedSourceLang())
         // The service's active region already folds in the persisted selection,
         // so prefer it outright — an unnamed override (a drawn region) resolves
         // through displayName rather than falling back to the saved entry's name.
         val region = captureService?.activeRegion ?: prefs.primaryDisplayRegion(resolvedPrimaryDisplayId())
-        val label = region.displayName(this)
-        return "Searching for $lang in the \"$label\" area"
+        return com.playtranslate.ui.liveSearchingStatus(this, prefs.sourceLangId, region)
     }
-
-    private fun langDisplayName(langCode: String): String =
-        Locale.forLanguageTag(langCode).getDisplayLanguage(Locale.getDefault())
-            .replaceFirstChar { it.uppercase(Locale.getDefault()) }
 
     private fun showEditOverlay() {
         val displayed = resultFragment?.getDisplayedOriginalText()?.takeIf { it.isNotBlank() }
@@ -3233,6 +3216,11 @@ class MainActivity :
         const val EXTRA_DRAG_WORD = "extra_drag_word"
         const val EXTRA_DRAG_READING = "extra_drag_reading"
         const val EXTRA_DRAG_SENTENCE_ORIGINAL = "extra_drag_sentence_original"
+        /** The screen text [EXTRA_DRAG_LINE_TEXT] was cut from
+         *  ([com.playtranslate.translation.SentenceScreenText]), which the
+         *  dragged sentence is translated within; absent when the sentence
+         *  was all its screen held. */
+        const val EXTRA_DRAG_SCREEN_TEXT = "extra_drag_screen_text"
         const val EXTRA_DRAG_SENTENCE_TRANSLATION = "extra_drag_sentence_translation"
         const val ACTION_REGION_CAPTURE = "com.playtranslate.ACTION_REGION_CAPTURE"
         /** The capture an [ACTION_REGION_CAPTURE] carries, as the controller
@@ -3277,6 +3265,17 @@ class MainActivity :
                 field = value
                 android.util.Log.d("CaptureService", "MainActivity.isInForeground = $value")
                 CaptureService.instance?.updateForegroundState()
+                // The flag is an input of where auto-translate shows
+                // ([CaptureService.liveSurface]): a session in the detached
+                // window's page becomes boxes over the game when the app
+                // comes forward on a second screen or in split-screen, and
+                // goes back into the page when the app leaves. After the
+                // stop rule above on purpose: a session in the app's own
+                // page must still stop when the app leaves the front, and
+                // swapped first it would no longer look like one. The
+                // reconcile below never does this swap for a results-only
+                // session, which it leaves alone.
+                CaptureService.instance?.onLiveSurfaceChanged()
                 CaptureService.instance?.reconcileLiveModes("isInForeground=$value")
             }
 

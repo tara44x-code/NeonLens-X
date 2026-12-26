@@ -494,3 +494,525 @@ No findings.
 #### Verdict (round 2)
 
 **PASS**; nothing is open in the strings. Each of the 39 values was re-derived from zh-rCN's value of the same key. Every table swap these words need is in (伺服器, 裝置, 辨識, 螢幕, 執行, 金鑰, 貼上, 連線, 回應, 開啟, 設定, 搜尋, 拖曳, 載入; 內置 kept), the hand edits 效能, 收費 and 而且 are Hong Kong usage, and the script-only spans (頂尖, 零負載, 多款, 選用, 推理, 作答, 程度, 變位, 變格, 詞形, 裁剪, 該頁面, 該選項, 檢查中, 不可用, 最低 and the rest) hold no Mainland word. The framework's zh-HK strings on disk confirm the Android-facing words: 貼上 (`paste`), 搜尋 (`search_go`), 正在載入 (`loading`), 關 (`capital_off`, exactly the file's Off) and 執行中 for a running app (「%1$s」執行中). Glyphs are Android's (啟動中, 請改為; none of 啓 説 閲 裏 着 爲), every Han character is in Big5, there is no 您, no quote arises, spacing matches zh-rCN, and widths match it (PingFang HK: toast 336 dp, 2 lines at 296 and 256 dp). No swap collides on a shared screen: the cloud page's 執行 (OCR subtitle) and 執行中 (status) agree, and the LLM page's 關 segment and 關閉 close button are different controls. A data point, not raised: zh-HK also uses 運行 for software (停止運行 where zh-TW says 停止執行), so 未執行 is the table's pick between two Hong Kong forms, kept because it pairs with 執行中; round 1's other data points (不可用, 檢查中 / 啟動中, 金鑰) stand. Outside the strings (read in code), the English cooldown description from `PtCloudErrors`, app-wide and already recorded in other locales and reported, can show "Not running · 重試於 15:42" under 未執行.
+
+## Delta review 2026-11-16 (Ask and word explain, voice service, imported recordings, PlayTranslate Cloud account, Anki notes, Japanese part-of-speech labels: 206 new keys and 7 changed)
+
+Mechanical layer: `mech_check.py --locale zh-rHK --aapt2` -> 213 keys checked, 0 errors, 1 warning (`pt_cloud_email_hint` identical to English, judged below), aapt2 ok; `l10n_diff.py` against `l10n-sync` -> missing=0 orphan=0 modified=7 (the 7 MODIFIED keys, each already carrying the new English meaning, read below). (review in progress)
+
+**No 🛑 issues.** The warning is right as it stands: the comment says to keep example.com, and zh-rCN keeps it too.
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| pt_cloud_display_name_alpha | ⚠️ | <xliff:g id="service" example="PlayTranslate Cloud">PlayTranslate Cloud</xliff:g>（Alpha 版） | <xliff:g id="service" example="PlayTranslate Cloud">PlayTranslate Cloud</xliff:g> Alpha 版 | This is the PlayTranslate Cloud page's toolbar title (`activity_pt_cloud_settings.xml:31`). It is a Material3 Toolbar: TitleLarge 22 sp regular, one line, ellipsized. AppCompat 1.7.1 and Material 1.14.0 on disk give the nav button a 56 dp minWidth, a 4 dp titleMargin on each side, contentInsetStartWithNavigation 0, and no end inset or menu. That leaves W − 64 dp: 296 at 360, 320 at 384, 329 at 393. Current: 323.6 dp (Noto Sans CJK and Roboto at 22 sp), so it clips at 360 and 384 to "PlayTranslate Cloud（Alpha…". English: 272.8. Suggested: 285.1, which fits at 360. （Alpha） without 版, at 296.2, misses by a hair. "X Alpha 版" is a normal Chinese version label. It is also the value zh-rCN now holds, so the two files keep one structure. |
+| dictionary_title_builtin | 💬 | 內置 | 內置詞典 | The title over the app's own definitions, standing among imported dictionaries' own names (`DefRowHtml.kt:421`, an HTML title that wraps, so width is no limit). Bare 內置 is an adjective and reads as a tag next to a name such as 大辭林. The comment ties it to what Settings calls the built-in dictionary, which this file calls 內置詞典 (`yomitan_single_dict_subtitle`, and 內置詞典排在最後 in this delta's `anki_content_glossary_primary_desc`). zh-rCN made the same change (内置词典). |
+| word_explain_title | 💬 | 在本句中 | 句中用法 | On the word page this is a group header beside 釋義 / 變位 / 變格 / 詞形 / 漢字 (`word_detail_group_*`), all nouns. A bare prepositional phrase reads as unfinished there. It also sits right above the row 解釋這個詞語在本句中的用法, so 在本句中 shows twice. 句中用法 is a noun of the same four characters. It also works as the small title over a word row's answer and as the question's title (`WordRowList.kt:379`, `AskQuestion.Word`). zh-rCN made the same change. |
+| pt_cloud_sign_out_message | 💬 | 此裝置將清除其金鑰。你的帳戶會保持不變，之後可以用你的電郵地址重新登入。 | 此裝置上的金鑰將被清除。你的帳戶會保持不變，之後可以用你的電郵地址重新登入。 | A device as the agent that clears "its" key mirrors the English "This device forgets its key". Naming what happens to the key on this device reads as written Chinese and keeps the point that only this device is affected. zh-rCN made the same change. |
+| voice_service_remove_confirm_message | 💬 | 其 API 金鑰將被刪除，所有使用其語音的語言都會改回使用裝置語音。 | 該服務的 API 金鑰將被刪除，所有使用其語音的語言都會改回使用裝置語音。 | A sentence-initial 其 calques "Its" and is followed by a second 其 in the same sentence. Naming the service matches `tr_service_remove_message` (該服務) and reads cleanly under the title 移除語音服務？. zh-rCN made the same change. |
+| voice_service_model_none | 💬 | 選擇 | 請選擇 | This is the Model row's value slot (`OnlineTtsServiceActivity.kt:219`), where the Service row shows 兼容 OpenAI. Bare 選擇 reads as a button label. 請選擇 is the usual placeholder for an unset choice and keeps the English's call to action. The file's other unset value, 未選擇 (`anki_deck_not_selected_subtitle`), would also do. zh-rCN made the same change (请选择). |
+
+These six are also the six fixes zh-rCN took in its own round 1. Since this review began, they were applied to `values-zh-rCN` but not to this file. Each was judged here on Hong Kong grounds (the widths are measured above). Applying them keeps zh-rHK what its parameters block says it is: zh-rCN's structure with the Hong Kong swaps. Nothing else in zh-rCN's delta has changed since the translator's fragment.
+
+### Clean areas (checked, no findings)
+
+**Method.** The 213 keys were read by screen against English, the full comments in `delta_en.xml`, their call sites, the neighbours already in this file, and zh-rCN's value of the same key. Against the translator's source (`frag/zh-rCN.xml`), 104 values differ only by glyph conversion. That is the untouched half, and each of those was read for Mainland survivals; it has none (see the appendix). The other 109 carry swaps or hand edits, and each was read against English.
+
+**Ask section and the word page's group.** 提問 is the header (one ellipsized line, 2 characters). The hint 輸入你自己的問題… measures 144.0 dp at 16 sp against English's 172.1, so the EditText between the 36 dp buttons has more room than English. 切換提問可見性 follows `cd_toggle_translation_visibility` (切換譯文可見性). 正在詢問 Gemini… and 由 Gemini 回答 mirror `translation_source_label` (由 X 翻譯). The cut-off line, the spoiler line (譯文 is the Translation section's own name), the out-of-scope line (PlayTranslate Cloud 只回答…), 無法取得回答。 and 重試 (`update_error_retry`) read naturally. Read as one alert, the no-model alert holds together: the title 提問功能需要 AI 模型; the body naming 「翻譯服務」, 新增線上 AI 服務 and 開啟裝置端模型; and the button 翻譯服務. Both the quoted name and the button byte-match `settings_cell_translation_services`. The preset chip 語法解析 is 56 dp at 14 sp. Apart from the title row above, the word-page row and the screen-reader label read correctly.
+
+**Word list and definitions.** 詞語 · 6 matches `section_words` and the `anki_group_words_count` pattern. 顯示釋義需要 Android System WebView。 keeps the app's name in Latin, as zh-rCN does. The 27 `pos_*` labels are the terms Chinese grammars of Japanese use: 他動詞 / 自動詞, 繫詞 (the right Traditional glyph, not a conversion's 系詞), 未分類, the サ變 / カ變 / ナ變 / ラ變 classes, 一段 / 五段 / 二段 / 四段動詞, い / な / の / たる形容詞, ク活用 / シク活用形容詞, ナリ活用形容動詞, 連體詞 and と副詞. They match the existing 動詞 / 形容詞 / 副詞 / 助動詞. Each is about as short as the English, and none contains a separator: （特殊） and （不規則） are full-width parentheses, not a dot or a slash.
+
+**Anki.** The notes alert reads as one alert: 沒有可存放備註的欄位, then a body quoting 「備註」, then 仍然儲存 (= `llm_prompt_save_anyway`) beside 取消. The quoted word byte-matches `anki_content_notes` and `anki_group_notes`. 備註 (the user's note) stays apart from 筆記 (Anki's note object, `anki_first_field_unmapped`). The new content rows sit correctly beside the existing ones. 釋義（Yomitan 格式） stays distinct from `anki_content_definition` 釋義, and 主詞典（Yomitan 格式） sits beside it. The descriptions open on 醒目標示詞語 as every sibling `_desc` does, take 優先次序 from `yomitan_single_dict_subtitle`, and quote Lapis fields in the `anki_content_pitch_position_desc` shape (Lapis 的「Glossary」). `anki_added_voice_fell_back` has the same frame as the other four "Added to Anki" toasts (已新增到 Anki（…）), and its 語音服務 is `audio_source_voice_service_name`'s word.
+
+**Capture overlay and icon actions.** 釋義 and 無 fit the four-segment control beside 翻譯 and 振假名 / 拼音. 疊加層：%1$s。點按以更改。 uses `settings_overlay_mode_title`'s 疊加層 with no space around a placeholder that fills with Chinese. 啟用點按查詞 sits well among the icon actions, and as the Hotkeys row title it mirrors the English (which is not "Tap to …" either).
+
+**PlayTranslate Cloud.** Each state family was read as a set across the pill, the hub digest and the page:
+- Trial ended: 免費試用已結束 / 試用已結束 / 試用已結束 or 試用已於 11月3日結束.
+- Membership inactive: 無有效會籍 in all three, with 會籍已於 11月3日到期 when the date is known.
+- Terms not accepted: 未接受條款 in all three.
+- Closed: 服務已停止營運 / 已停止營運 / PlayTranslate Cloud 已停止營運.
+
+Each state reads as one state, and every one stays distinct from the others and from the last sync's 未執行 / 執行中 / 啟動中 / 無法連線 / 目前離線. On the membership terms: 會籍 (membership), 會員 (member: `pt_cloud_member`, 成為 PlayTranslate Cloud 會員, 已經成為會員？) and 會籍有效至 for "Member until" are Hong Kong usage. They are better than zh-rCN's 开通 / 会员, which a straight swap would have kept. 訂閱 Ko-fi 會籍 matches 訂閱時請使用 in the line under the button. The terms link 《條款與私隱》 fills 我同意%1$s as 我同意《條款與私隱》, with no space, and it is the page title 條款與私隱 in the 《》 Hong Kong uses for a named document. Cross-references hold: 傳送新驗證碼 is echoed in the rate-limit, invalid-code and key-not-stored notices. Sign-in vocabulary is Android zh-HK's and Hong Kong's: 電郵 / 電郵地址, 登入 / 登出, 驗證碼, 今日 / 明日, 連線上網, 聯絡 … 支援團隊, 流動裝置, 伺服器級影像處理 (影像 as in `history_capture_image_toggle_title`), 亦. The plural `pt_cloud_code_sent_to` has `other` only, which is right for zh. Read with real values, it gives 我們已向 you@example.com 傳送驗證碼，10 分鐘內有效。 and 1 分鐘內有效。. The pills are 208.8 to 236.8 dp at 14 sp and wrap to two lines in the two-line pill, as English (261.5) does. 條款與私隱 is 110 dp in its toolbar. The email hint is the English address, as the comment requires.
+
+**Voice service.** The page and its alerts read as sets. The title 語音服務沒有回應 introduces each `voice_service_failure_*` line, and the lines read as one family: 該服務… throughout, 拒絕了 API 金鑰 / 請求, 速率上限 / 配額, 時限內回應, 無法連線至, 發生錯誤（HTTP 503）, 傳回. 傳回 keeps clear of 返回, which is "back" in this file. The quoted names byte-match their rows: 「服務設定」 (`voice_service_settings_row`) and 「模型」 (`voice_service_row_model`) in the type-model and model-not-listed messages, along with 取消 (`btn_cancel`). Save anyway is the file's 仍然儲存. 兼容 OpenAI / 兼容 ElevenLabs is Hong Kong's 兼容 (Taiwan says 相容) and matches the README. 進階 (Advanced), 位址 and 區域網絡 follow `llm_backend_base_url_invalid`. 標頭行 / JSON 主體 replace zh-rCN's Mainland 请求头行 / 正文. 朗讀指令 avoids reading as voice commands. The eight tokens in `voice_service_request_legend`, and those in the two issue lines, are byte-identical. 連接語音服務 is the file's only 連接. That is deliberate and right: it links a service, while every network sense keeps 連線, including this delta's 無法連線至該服務 and 你的網絡連線.
+
+**Imported recordings.** 已匯入的錄音 (匯入 as in 已匯入詞典集合), android.db 檔案, 載入 / 正在載入 / 已載入, 已複製 1.2 GB / 5.8 GB, 讀取此檔案失敗：…, and 移除 for the button with 刪除 for what happens to the file, as the English splits them. The subtitle names no language, no community name and no website. "Source it yourself" is 自行取得, and the fallback is 你的其他 TTS 設定 (TTS as in `tts_no_engine_open_settings`). The digest leads the TTS hub cell at 143.3 dp.
+
+**The 7 MODIFIED keys.** Each carries its new English, and the old meaning is gone. 強大的影像處理 replaces "Read the screen" and matches the headline's 影像處理. 不耗用裝置效能 replaces "all your power goes to the game". 優質翻譯 replaces "Translate the text". "AI" is one word, Latin and Pangu-spaced, across the chip (AI), the header (進階 AI 設定), the two subtitles (線上 AI 翻譯器, 雲端和裝置端 AI 翻譯器), the Ask alert (AI 模型, AI 服務) and the voice subtitle (線上 AI 語音). The debug row keeps 裝置端 LLM, as English does. The two subtitles kept their reviewed Hong Kong sentences and changed only that word.
+
+### Traditional Chinese (Hong Kong) appendix
+
+**HK-vs-Mainland audit.** Each value was compared with the translator's source, zh-rCN's fragment, character by character.
+- **Swap-table entries applied wherever their words occur:** 文件→檔案 (18), 密钥→金鑰 (11), 发送→傳送, 设备→裝置, 加载→載入, 保存 / 存储→儲存, 账号→帳戶, 邮箱 / 邮件→電郵 (地址), 单词→詞語, 获取→取得, 添加→新增, 当前→目前, 列表→清單, 在线→線上, 通过→透過, 设置→設定, 返回→傳回 (data a service returns), 字段→欄位, 创建→建立, 高级→進階, 数据库→資料庫, 仅→只, 隐私→私隱, 运营→營運, 图像→影像, 服务器→伺服器, 移动设备→流動裝置, 额度→配額.
+- **Hand departures where conversion would have left Mainland usage:** 登录 / 退出登录→登入 / 登出, 开通 (a Mainland app verb)→成為…會員 / 訂閱, 会员 (membership)→會籍, 联系 / 支持团队→聯絡 / 支援團隊, 联网→連線上網, 关联→連結, 请求头 / 正文→標頭 / 主體, 规定时间→時限, 含义→意思, 今天 / 明天→今日 / 明日.
+- **The untouched half (104 values):** ordinary Hong Kong text. It includes the 27 POS labels, 提問, 正在詢問, 語法解析, 重新檢查, 查看條款, 驗證碼, 優質翻譯, 朗讀指令, 請求 URL and 兼容. No 質量, 菜單, 屏幕, 默認, 信息, 視頻, 運行, 鏈接, 響應, 重置, 匹配 or 會話 appears anywhere in the 213 values.
+- **Glyphs:** 啟 (×3) and 閱 (×3). None of 啓 説 閲 裏 着 爲 appears, and every Han character is in Big5 (only the English's ⚠ is outside it).
+- **Typography:** quotes are 「」 throughout and 《》 only around the terms link; no “ ” or straight quotes; no 您.
+- **Han/Latin spacing:** identical to zh-rCN's in every key except the six hand edits that changed it (進階 AI 設定 and the like), all correct.
+- **Sense-dependent words:** 支援 appears only in 支援團隊 (support), and the donation 支持 is untouched. 連接 appears only for linking a service. 內置 is Hong Kong's form, not Taiwan's 內建.
+
+**Placeholder contact points**, each read with a real value:
+- Service names (正在詢問 Gemini…, 由 Gemini 回答, PlayTranslate Cloud 只回答…, PlayTranslate Cloud：無有效會籍) are Latin and Pangu-spaced.
+- Dates are formatted by `CooldownTimeLabel` for zh-HK: 試用已於 11月3日結束, and 2025年11月3日 in another year; 會籍已於 11月3日到期; 免費試用至 11月3日 下午3:42; 會籍有效至 12月5日 下午3:42. Each has a space before a digit and none after 日.
+- `settings_pt_cloud_summary_trial` keeps a space before a time that starts with 下午 (免費試用至 下午3:42). That follows the file's precedent for a time placeholder (`note_mlkit_service_cooldown`, `degraded_warning_cooldown`: 下午3:42 前), so it is not raised.
+- The other placeholders: 我同意《條款與私隱》; HTTP 503 inside （）; 模型 tts-1 無法使用…; 已複製 1.2 GB / 5.8 GB; 只有 2.1 GB，完整檔案應為 5.8 GB; the English database causes after ： and inside （）; 疊加層：振假名。.
+- None of these placeholders fills with Chinese text, so none of the no-space rules for Chinese fills applies.
+
+**The translator's term decisions,** judged:
+- 會籍 for membership: kept. It is the Hong Kong word, and 會員 is correctly kept for the person.
+- 《條款與私隱》 for the link: kept, for the reason above. 條款及私隱 would be the more formal Hong Kong title form, but 與 is not wrong and matches the page title, so it is not raised.
+- 標頭行 / 主體: kept.
+- 連接 for the service: kept.
+- 傳回 over 返回: kept, since 返回 is "back" here.
+- 速率上限: kept; it reads better after 達到 than 速率限制 does.
+- 不耗用裝置效能: kept.
+- The translator's note that the legend's comment lists 4 tokens does not match the comment, which lists none. The 8 tokens in the string are right.
+
+### Source-side notes
+
+- `CooldownTimeLabel.format` builds the hub digest's trial-end date (`settings_pt_cloud_summary_trial`), and every existing cooldown "retry on" date, with a fixed `SimpleDateFormat("MMM d")`. In zh-HK, zh-TW, zh-CN and ja that prints 11月 3, with no 日 and a stray space (checked on a JVM; Android's ICU has the same zh `MMM` = 11月). So the digest reads 免費試用至 11月 3. The account card's dates go through `getBestDateTimePattern` and print 11月3日 correctly. A string cannot fix this; the code would need the same skeleton call (`MMMd`).
+
+### Not verified here
+
+- Nothing was seen on a device.
+- The widths are from the Noto Sans CJK and Roboto files Robolectric ships, with the toolbar insets read from the AppCompat and Material resources on disk, not from a running layout.
+- Android System WebView's label on a zh-HK device was not checked. It is kept in Latin, as zh-rCN keeps it, and as far as I know Google does not localize that app name.
+
+### Corrections to this section
+
+Two counts in the appendix above are wrong, and the mechanical line's "(review in progress)" marker is stale; the review is complete. 閱 occurs 5 times in the 213 values, not 3. 啟 does occur 3 times. Against the translator's zh-rCN fragment, Han/Latin spacing differs in one key, not six: `settings_header_advanced_llm` (進階 AI 設定 against 高级配置's word order), and it is correct. Neither error changes a finding.
+
+Totals: 0 🛑, 0 ❌, 1 ⚠️, 5 💬.
+
+### Disposition (2026-11-16)
+
+All 6 findings in the table applied byte-exact (1 ⚠️: `pt_cloud_display_name_alpha`; 5 💬: `dictionary_title_builtin`, `word_explain_title`, `pt_cloud_sign_out_message`, `voice_service_remove_confirm_message`, `voice_service_model_none`). These six are also the six fixes zh-rCN took in its round 1, judged here on Hong Kong grounds, so the carry-over from zh-rCN is complete. The CooldownTimeLabel.format date order is a code finding reported to the developer. After applying: `zh-rHK: 213 keys checked, 0 errors, 1 warnings, aapt2 ok`; only delta keys changed (scope check).
+
+### Round 2 (2026-11-16), final review after applying round 1
+
+Mechanical layer: `mech_check.py --locale zh-rHK --aapt2` -> `zh-rHK: 213 keys checked, 0 errors, 1 warnings, aapt2 ok` (the warning is `pt_cloud_email_hint` identical to English, settled in round 1); `l10n_diff.py` against `git show l10n-sync:…` -> `values-zh-rHK   missing=0  orphan=0  modified=7` (the 7 changed keys, each holding its new English meaning); README `readme_l10n_check.py zh-rHK` -> `[PASS] zh-rHK -> readme/README.zh-HK.md`. (review in progress)
+
+Round-1 changes checked (each value compared byte for byte with the table's `suggested` by script, then read on its screen):
+- `pt_cloud_display_name_alpha`: landed. The toolbar title measures 285.1 dp at 22 sp (Noto Sans CJK and Roboto), inside the 296 dp a 360 dp phone leaves. The other three places that show it (the Capture & overlay card row, the Translation services cloud row, the hub cell) only got shorter, since the parentheses are gone. It is byte-identical to zh-rCN's value.
+- `dictionary_title_builtin`: landed. 內置詞典 matches `yomitan_single_dict_subtitle` and the 內置詞典排在最後 in `anki_content_glossary_primary_desc`. `settings_ocr_note_builtin` stays a bare 內置: it is a badge, a different place.
+- `word_explain_title`: landed. 句中用法 sits as a noun header beside 釋義 / 變位 / 變格 / 詞形 / 漢字. It is also the question's title (`WordRowList.kt:379`, `WordDetailBinder.kt:1322`), where a noun title works. `cd_word_explain` (解釋在本句中的用法) and `word_explain_ask` (解釋這個詞語在本句中的用法) quote no part of the old title, so nothing still refers to 在本句中 as a name.
+- `pt_cloud_sign_out_message`: landed. It reads under 要登出 PlayTranslate Cloud 嗎？, and 金鑰 / 帳戶 / 電郵地址 / 登入 match the rest of the page.
+- `voice_service_remove_confirm_message`: landed. 該服務 matches `tr_service_remove_message` and the voice failure family. One 其 is left (使用其語音), which is natural there.
+- `voice_service_model_none`: landed. 請選擇 in the value slot fits with the issue line `voice_service_issue_no_model` 請選擇模型。 and keeps clear of 未選擇 (`anki_deck_not_selected_subtitle`, the Anki deck row).
+
+#### Findings (round 2)
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| ask_preset_grammar_breakdown | 💬 | 語法解析 | 文法解析 | Optional, a Hong Kong word choice. 語法 is the Mainland word that came with the script conversion. In Hong Kong it is the linguists' and Chinese-curriculum term. Everyday Hong Kong usage, and the HK and Taiwan software UIs this file follows, say 文法 for "grammar" (英文文法, a spelling-and-grammar check written 拼字及文法; this is from memory and was not checked here, since there is no web access). zh-TW users, who also get this file, say only 文法. The width is the same, 56.0 dp at 14 sp. Round 1 listed 語法解析 among the clean untouched values, so this is a judgment call for the developer, not a defect. If it is taken, take the row below as well, so the chip and the out-of-scope line use one word. |
+| ask_out_of_scope | 💬 | <xliff:g id="service_name" example="PlayTranslate Cloud">%1$s</xliff:g> 只回答與這句話有關的問題，例如它的意思、語法或詞彙。 | <xliff:g id="service_name" example="PlayTranslate Cloud">%1$s</xliff:g> 只回答與這句話有關的問題，例如它的意思、文法或詞彙。 | Companion to the row above. It is the only other 語法 in the file. Change both or neither. |
+
+**Fresh read by screen.** All 213 keys were read against English, the comments in `delta_en.xml`, the call sites, this file's neighbours and zh-rCN's final value. Script checks over the 213 values: no Mainland word from the parameters block's swap table (and none of 信息 視頻 軟件 程序 登錄 郵箱 在線 通過 高級 用戶 刷新 緩存 圖像 關聯 聯繫 局域網 額度 運營 開通 性能 移動 默認); no 啓 説 閲 裏 着 爲; every Han character is in Big5 (啟 ×3, 閱 ×5, 為 ×10, 戶 ×7, 內 ×7 in their HK forms); no “ ” or straight quotes, no 您; no ASCII punctuation next to Han; Pangu spacing is the same as zh-rCN's in every key but `settings_header_advanced_llm` (進階 AI 設定, correct). The only places where a fill touches Han with no space are the date fills (試用已於 11月3日結束, 會籍已於 11月3日到期) and 我同意《條款與私隱》, which are all right because those fills are Chinese.
+- **Ask and the word page's group.** The alert reads as one unit: 提問功能需要 AI 模型, a body quoting 「翻譯服務」, and the button 翻譯服務. Both byte-match `settings_cell_translation_services`. 重試 = `update_error_retry`. 切換提問可見性 follows 切換譯文可見性. 正在詢問 Gemini… and 由 Gemini 回答 follow 由 X 翻譯. Only 語法 is raised (above).
+- **Word list and definitions.** 詞語 · 6 matches `section_words`. The 27 `pos_*` labels keep 動詞 / 形容詞 / 副詞 and the HK glyphs (繫詞, 連體詞, サ變 / カ變 / ナ變 / ラ變), and none contains a separator. Android System WebView stays in Latin.
+- **Anki.** The notes alert: title, body quoting 「備註」 (= `anki_content_notes` = `anki_group_notes`), then 仍然儲存 (= `llm_prompt_save_anyway`) beside 取消. 備註 stays apart from 筆記. The voice fallback toast uses the frame of the other four 已新增到 Anki（…） toasts. The two Yomitan rows and their descriptions use 醒目標示詞語 and 優先次序 as their siblings do.
+- **Overlay and icon actions.** 釋義 / 無 join 翻譯 / 振假名 / 拼音 in the four-segment control. 疊加層：無。點按以更改。 reads with each fill. 啟用點按查詞 sits among the other icon actions.
+- **PlayTranslate Cloud.** I read the state families across the pill, the digest and the page. Trial ended is 免費試用已結束 / 試用已結束. Inactive is 無有效會籍, with 會籍已於…到期. Terms is 未接受條款. Closed is 服務已停止營運 / 已停止營運. Each state is one state everywhere, and each differs from the others and from 未執行 / 執行中 / 啟動中 / 無法連線 / 目前離線. Sign-in uses Hong Kong words throughout: 電郵地址, 登入 / 登出, 驗證碼, 今日 / 明日, 連線上網, 聯絡…支援團隊, 流動裝置, 亦. 傳送新驗證碼 is echoed in the three notices that mention it. The plural has `other` only.
+- **Voice service.** 「服務設定」 and 「模型」 byte-match their rows. The failure lines read as one family (該服務…, 傳回, 時限, 速率上限, 配額), with 兼容 / 標頭行 / 主體 / 位址 / 區域網絡 / 字元 / 貼上 throughout. The eight `{…}` tokens are byte-identical.
+- **Imported recordings.** 已匯入的錄音, 載入 / 正在載入 / 已載入, 已複製 1.2 GB / 5.8 GB, and 移除 for the button against 刪除 for the file. No language, community name or website is named.
+- **The 7 MODIFIED keys.** Against the `l10n-sync` values, the three cloud toggles carry the new meanings. The four AI strings changed only LLM→AI inside their reviewed sentences. The debug row alone keeps 裝置端 LLM, as English does.
+
+**README:** the bullet is checked in `l10n-review/readme/zh-rHK.md` (Round 2): no findings.
+
+#### Verdict (round 2)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 2 💬. Both 💬 are optional and are one change, 語法→文法, in two keys.
+
+The review is complete. The "(review in progress)" marker on this round's mechanical line above is stale.
+
+#### Disposition (round 2, 2026-11-16)
+
+Not applied: 語法 → 文法 in `ask_preset_grammar_breakdown` and `ask_out_of_scope`. Round 1 passed 語法解析 and the round-2 note on Hong Kong usage is from memory, unchecked, so it is a word choice left to the developer rather than an obvious fix.
+
+## Delta review 2026-11-23 (translation service picker, detached window, Auto Copy to Clipboard, text-to-speech auto-play, AI Voice Service: 27 new keys, 1 changed, 1 orphan removed)
+
+Mechanical layer: `mech_check.py zh-rHK` -> `zh-rHK: 28 keys checked, 0 problems, 0 warnings`; `l10n_diff.py --english-base en-base.xml` -> `values-zh-rHK   missing=0  orphan=0  modified=1` (`audio_source_voice_service_name`, base "Voice service", now "AI Voice Service", loc AI 語音服務: it holds the new meaning, listed by design). `git diff` on the locale file shows exactly the 27 added lines, the one changed line and the removal of `tts_voices_section_header`; nothing else moved. One `<xliff:g>` span in the delta (`translation_pick_failed_generic`), byte-identical to English. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| (none) | | | | No finding. Each value was read on its screen against English, the key's comment, its call site, this file's neighbours and zh-rCN's value of the same key. |
+
+### Clean areas (checked, no findings)
+
+**Translation service picker, read as one alert.** 選擇翻譯服務 / 你選擇的服務會重新翻譯這段文字。你的設定保持不變。 / 線上翻譯 and 離線翻譯 (the existing headers) / 翻譯服務 and 取消 in the footer. The title mirrors `ocr_picker_title` (選擇 OCR 工具), and `cd_choose_translation_service` is the same text as the title, as `cd_choose_ocr` is. The message's subject is the service the user picks, so it cannot be read as describing the 翻譯服務 button under the lists, and it carries both facts of the comment (this text again; settings unchanged). The failure alert reads 無法翻譯 / Firefox Translations 無法翻譯這段文字。 / 好的; the title is byte-identical to `anki_translation_error` and `hold_translation_failed`. With every example name (DeepL, Gemini, ML Kit, Hunyuan-MT 7B) the Pangu space after the placeholder is right. A custom service named in Chinese would show one space between two Han runs (我的伺服器 無法翻譯…); that is the file's existing pattern for a service-name fill (`%1$s 目前離線`), and dropping the space would jam every Latin name against Han, so it is not raised.
+
+**Detached window.**
+- The window's name: 拉出結果視窗 under 拖曳 on the gestures page (beside 移到詞語上以查看釋義, 擷取螢幕, 開啟快速選單), 轉為視窗 on the panel row beside 開啟 PlayTranslate, and 此視窗 in the hint. One word, 視窗, which is AOSP WM Shell zh-rHK's (新視窗, 管理視窗; fetched) and this file's (上下文視窗).
+- The bar: 擷取 beside 自動 / 暫停. 擷取 is the file's capture verb (擷取\n螢幕, 擷取螢幕). `detached_bar_minimize` 最小化 is AOSP WM Shell zh-rHK's `minimize_button_text` (fetched, beside 最大化 / 關閉).
+- The idle text 點按「擷取」以翻譯遊戲畫面 mirrors `status_idle` (點按「翻譯」以擷取遊戲畫面), and its quoted word byte-matches `detached_bar_capture`.
+- The hint: 拖曳 (drag), 調整大小 (AOSP zh-rHK `accessibility_action_pip_resize`, fetched), 選單, 操作 (as in `cd_more_actions` 更多操作), and the ⋯ kept with spaces as `a11y_restricted_settings_addendum` writes 點按 ⋮ 選單. 頂部列 was weighed: 列 is Android zh-HK's word for a UI bar (狀態列, 導覽列), and in Hong Kong and Taiwan usage 列 is a row, which is what this bar is (a row of buttons). 標題列 would be wrong, since the bar has no title. The translator's 頂部按鈕列 is also fine, but the current text is not unclear, so nothing is raised.
+- The menu, read as a set: 目前結果 / 文字 / 螢幕擷取 / PlayTranslate. 目前 follows the swap table (目前版本, 保留目前引擎). 螢幕擷取 is the noun (`notif_channel_name`, `history_capture_screen_cd`), so it stays apart from the command 擷取, which shows as a row under it when the bar folds. 文字 heads a group whose last row is 文字大小. The rows: 新增到 Anki, 朗讀; the reading-hint switch, 隱藏原文 / 顯示原文, 隱藏譯文 / 顯示譯文, 文字大小; 編輯區域 and the rest. One verb pair, 隱藏 / 顯示, used identically in both pairs; 原文 and 譯文 are `section_original` and `section_translation`; 隱藏譯文 is also `history_hide_translations_toggle_title`.
+
+**Auto Copy to Clipboard.** 自動複製到剪貼簿 under 邊緣指示器 and its subtitle. 剪貼簿 is AOSP SystemUI zh-rHK's word (`clipboard` = 剪貼簿, `build_number_copy_toast` = 版本號碼已複製到剪貼簿。; fetched), and 複製 is this file's (`toast_copied` 已複製). No title case problem in Han. The subtitle 擷取後複製原文。自動翻譯期間除外。 shares 擷取後 and 自動翻譯期間除外 byte for byte with `tts_auto_play_original_subtitle`. 原文 is `tts_auto_play_original_title` and `section_original`; 自動翻譯 is `settings_header_auto_translate`. X除外 is a native construction under a switch, not a calque of "Not during".
+
+**Text-to-speech page, read as a page.** The header AI 語音服務 over 連接語音服務 / 透過你自己的 API 金鑰使用線上 AI 語音; the device voices' header 文字轉語音 with subtitles that now read "High quality · 線上" and "High quality · 離線 · 需要下載"; 速度; the header 自動播放 over 詞語 / 查詢詞語時播放發音 and 原文 / 擷取後朗讀。自動翻譯期間除外。.
+- 線上 / 離線 are the picker headers' words (線上翻譯 / 離線翻譯) and the file's 目前離線, short standalone status words beside 需要下載.
+- The titles are nouns: 詞語 (`section_words`) and 原文 (not 譯文).
+- 播放發音 for words against 朗讀 for the original text is a real distinction, not drift: a word can be played from a recording, while the original text is spoken by text-to-speech (朗讀 as in `header_action_read_aloud`, `cd_read_original_aloud` 朗讀原文). 查詢詞語 is `onboarding_a11y_row_lookup_title`; 發音 is `yomitan_category_pronunciation`. Neither subtitle is a fragment.
+- AI 語音服務: "AI" is the file's one word (`service_llm_badge` AI, 進階 AI 設定, AI 模型), Pangu-spaced, and not 線上, so it stays apart from the device rows' 線上. The other `voice_service_*` strings and `anki_added_voice_fell_back` keep the generic 語音服務, as English keeps "voice service".
+
+**Widths** (Measure.java, `--lang zh-rHK`, Noto Sans CJK and Roboto; font scale 1, with 1.3 where noted):
+
+| widget | style | room | measured |
+|---|---|---|---|
+| menu rows `header_action_*` | 15 sp medium, one line | ≤ 208 dp | 隱藏原文 / 顯示原文 / 隱藏譯文 / 顯示譯文 60.0 each (78.0 at 1.3) |
+| menu row `detached_bar_minimize` | same | ≤ 208 | 最小化 45.0 (58.5 at 1.3) |
+| menu row `detached_bar_capture` (folded) | same | ≤ 208 | 擷取 30.0; neighbours 新增到 Anki 78.7, 文字大小 60.0, 編輯區域 60.0 |
+| menu headings | 12 sp medium, one line | ≤ 248 | 目前結果 48.0, 文字 24.0, 螢幕擷取 48.0 (PlayTranslate 74.0) |
+| toolbar title `audio_source_voice_service_name` | 22 sp regular, one line | 296 (360 dp phone) | AI 語音服務 113.8 (147.9 at 1.3) |
+| bar pill label `detached_bar_capture` | 14 sp medium (`DetachedWindowBar.iconAndLabel`) | drops its name when narrow | 擷取 28.0 = 自動 28.0 = 暫停 28.0 (36.4 at 1.3); pill 77 dp against English Capture 49.5 (98.5 dp) |
+
+Nothing is near a limit. The bar keeps its names longer than English does.
+
+### Traditional Chinese (Hong Kong) appendix
+
+**Against zh-rCN, key by key.** 15 of the 28 values are glyph conversions of zh-rCN's (or identical to it): the picker title, the gear's label, the failure title and message, the message apart from 设置→設定, 最小化, 文字, the four hide/show rows, 離線, 自動播放, 原文 and AI 語音服務. Each of those was read for a surviving Mainland word, and none has one: 選擇, 重新翻譯, 這段文字, 保持不變, 無法翻譯, 隱藏 / 顯示, 播放 are ordinary Hong Kong text. The other 13 carry swaps, each right: 窗口→視窗 (3), 截取→擷取 (5), 屏幕→螢幕, 当前→目前, 拖动→拖曳 (2), 栏→列, 菜单→選單, 剪贴板→剪貼簿, 在线→線上, 单词→詞語 (2), “ ”→「」.
+
+**Script checks over the 28 values.** No 设置 屏幕 截取 保存 打开 设备 菜单 拖动 当前 单词 在线 窗口 剪贴板 质量 网络 信息 视频 默认 栏 響應 重置 or their converted forms; no 啓 説 閲 裏 着 爲 (為 in 轉為 is the Hong Kong form); every Han character is in Big5, the only character outside it being the English's ⋯ (U+22EF), kept as the comment asks; quotes are 「」 only; no 您; no straight quotes; Han/Latin spacing matches zh-rCN's in every key (the only Latin contacts are AI 語音服務 and the placeholder in `translation_pick_failed_generic`).
+
+**Android wording, fetched for this review** (AOSP `main`, frameworks/base, `values-zh-rHK`; 3 fetches): WindowManager Shell `minimize_button_text` 最小化, `new_window_text` 新視窗, `manage_windows_text` 管理視窗, `accessibility_action_pip_resize` 調整大小; SystemUI `clipboard` 剪貼簿, `build_number_copy_toast` 版本號碼已複製到剪貼簿。, `clipboard_overlay_text_copied` 已複製. They agree with the translator's hand-back.
+
+**Settled decisions not reopened.** 點按 over AOSP's 輕按 (decided 2026-10-05). The open 語法 / 文法 word choice from 2026-11-16 is outside this delta.
+
+**zh-TW and zh-MO readers**, who also get this file: 視窗, 剪貼簿, 最小化, 線上 / 離線, 選單, 調整大小 are their words too. Nothing in this delta is Hong Kong-only vocabulary.
+
+### Source-side notes
+
+- `DetachedWindow.kt:750` sets the bar Capture button's screen-reader label to `floating_menu_capture_screen` (or `floating_menu_btn_capture_region`) with `replace('\n', ' ')`. In this file that gives 擷取 螢幕 / 擷取 區域, with a space between two Han runs. TalkBack reads it fine, so it is cosmetic. A string cannot fix it without breaking the two-line icon-menu button; the code would need a CJK-aware join or a label of its own.
+- `TtsVoiceLabels.subtitle` hard-codes the quality part in English, so a voice row reads "High quality · 線上 · 需要下載", half English. That is already known (CONTEXT); a string cannot fix it.
+
+### Verdict (round 1)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. Nothing to apply. Not checked here: nothing was seen on a device; the widths come from the fonts Measure.java ships, not from a running layout.
+
+### Disposition (round 1, 2026-11-23)
+
+No findings. Applied by the coordinator, carried from zh-rCN (zh-rHK follows zh-rCN): `settings_auto_copy_subtitle` and `tts_auto_play_original_subtitle` join the 除外 clause with a comma (擷取後複製原文，自動翻譯期間除外。 / 擷取後朗讀，自動翻譯期間除外。), as the zh-rCN reviewer's 💬 did there. Noted for the developer, not string-fixable: the bar's Capture screen-reader label is built by replacing the icon-menu label's line break with a space (DetachedWindow.kt:750), so it reads 擷取 螢幕. Mechanical check after the change: `zh-rHK: 28 keys checked, 0 problems, 0 warnings`.
+
+### Round 2 (2026-11-23), final review after applying round 1
+
+Mechanical layer: `mech_check.py zh-rHK` -> `zh-rHK: 28 keys checked, 0 problems, 0 warnings`; `l10n_diff.py --english-base en-base.xml` -> `values-zh-rHK   missing=0  orphan=0  modified=1` (`audio_source_voice_service_name`, base "Voice service", now "AI Voice Service", loc AI 語音服務: the new meaning, listed by design). `git diff` on the locale file: the 27 added keys at English's anchors, the changed key replaced in place, and the removal of `tts_voices_section_header` (0 occurrences left in this file, in English and in `app/src/main/java`); nothing else. The one `<xliff:g>` span (`translation_pick_failed_generic`) is byte-identical to English. **No 🛑 issues.**
+
+Round-1 change checked: round 1 had no findings; the coordinator carried zh-rCN's 💬 here, joining the 除外 clause with a comma in `settings_auto_copy_subtitle` (擷取後複製原文，自動翻譯期間除外。) and `tts_auto_play_original_subtitle` (擷取後朗讀，自動翻譯期間除外。). Both landed and are byte-identical to a script conversion of zh-rCN's current values (截取→擷取 aside). The two still mirror each other word for word (擷取後 … ，自動翻譯期間除外。). 自動翻譯期間 is the file's phrase (`settings_capture_interval_hint` 在自動翻譯期間擷取遊戲畫面的頻率。) and 自動翻譯 is `settings_header_auto_translate`. Under 邊緣指示器, whose subtitle also ends in 。 (疊加層顯示期間，螢幕四周會出現柔和的光暈。), the auto-copy row reads alike. On the TTS page 查詢詞語時播放發音 (no 。) sits over 擷取後朗讀，自動翻譯期間除外。, the same mix English has and the page already has (`tts_voice_default_subtitle` without 。, `tts_no_engine_row_subtitle` with it). The fix broke no neighbour.
+
+#### Findings (round 2)
+
+None.
+
+#### Clean areas (round 2)
+
+A fresh read of all 28 values against English and its comments, zh-rCN's value of the same key, this file's neighbours, and the call sites (`DetachedWindow.kt:242/267/334`, `DetachedPage.kt:252-253`).
+
+- **Picker, as one alert:** 選擇翻譯服務 / 你選擇的服務會重新翻譯這段文字。你的設定保持不變。 / 線上翻譯 and 離線翻譯 over the buttons / 翻譯服務 and 取消. The title has `ocr_picker_title`'s shape (選擇 OCR 工具), the gear's label equals it as `cd_choose_ocr` does, and TalkBack reads 由 DeepL 翻譯 then 選擇翻譯服務. The message carries both facts and its subject is the picked service, so it cannot be read as describing the footer button; the footer is `settings_cell_translation_services` exactly.
+- **Failure alert:** 無法翻譯 (= `anki_translation_error` = `hold_translation_failed`) / Firefox Translations 無法翻譯這段文字。 / 好的. Read with DeepL, Gemini, ML Kit and Hunyuan-MT 7B: one Pangu space, natural. The space a Chinese custom name would get is the file's settled pattern for service-name slots (由 %1$s 翻譯).
+- **Bar and idle text:** 自動 / 暫停 beside 擷取 (the file's capture command, as in 擷取\n螢幕 and 擷取螢幕); 點按「擷取」以翻譯遊戲畫面 mirrors `status_idle` 點按「翻譯」以擷取遊戲畫面 and quotes `detached_bar_capture` byte for byte in 「」. The hint uses 拖曳 (`icon_gesture_drag`), 頂部列 (Android zh-HK's 列 for a bar, as this file's 狀態列; round 1 weighed it, no new evidence), 此視窗, 調整大小, 其他操作 (cf. 更多操作) and keeps ⋯ spaced as 點按 ⋮ 選單. 最小化 is the window-control word.
+- **Menu, as a set:** headings 目前結果 / 文字 / 螢幕擷取 / PlayTranslate; 螢幕擷取 is the noun (`notif_channel_name`), apart from the command row 擷取 under it when the bar folds. Rows 隱藏原文 / 顯示原文 / 隱藏譯文 / 顯示譯文: one verb pair used identically, 原文 / 譯文 = `section_original` / `section_translation`, matching the eye labels 切換原文可見性 / 切換譯文可見性 and `history_hide_translations_toggle_title`.
+- **Entry points:** 拉出結果視窗 under 拖曳 beside 移到詞語上以查看釋義 and the other `icon_action_*` commands; 轉為視窗 on the panel beside 開啟 PlayTranslate, 語言, 疊加層. One window name, 視窗, across the three strings and the file's 上下文視窗.
+- **Auto Copy:** 自動複製到剪貼簿, 剪貼簿 being AOSP zh-rHK's word (round 1 and translator fetched it; not refetched) and 複製 the file's (已複製, 複製).
+- **TTS page:** 自動播放 over 詞語 / 查詢詞語時播放發音 and 原文 / 擷取後朗讀，自動翻譯期間除外。; titles are nouns equal to `section_words` / `section_original`; 播放 (words may be recordings) against 朗讀 (spoken text) is a real distinction. 線上 / 離線 are the picker headers' words and short status words before 需要下載. AI 語音服務 uses the file's one Latin "AI" (AI, 進階 AI 設定, AI 模型), Pangu-spaced, not 線上; the other `voice_service_*` keep 語音服務, as English does.
+- **Widths** re-measured (Measure.java, `--lang zh-rHK`): menu rows at 15 sp medium 60.0 / 45.0 (最小化) / 30.0 (擷取) against ≤ 208 dp; headings at 12 sp medium 48.0 / 24.0 / 48.0 against 248; toolbar title AI 語音服務 at 22 sp 113.8 against 296; bar pill labels at 14 sp medium 擷取 = 自動 = 暫停 = 28.0 (36.4 at 1.3). Nothing near a limit.
+- **Script, by script over the 28 values:** 105 distinct Han characters, all in Big5 (the only non-Big5 character is the English's ⋯ U+22EF); none of 啓 説 閲 裏 着 爲 綫 户 衞 衆 峯 羣 or other OpenCC HK variants (線 in 線上 / 離線, 為 in 轉為); no Mainland word from the parameters block's swap table; 「」 only, no “ ” or straight quotes, no 您, no dash. Every value is zh-rCN's structure with the Hong Kong swaps, and nothing in the delta is Hong Kong-only vocabulary that a zh-TW or zh-MO reader would trip on.
+
+#### Verdict (round 2)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. The coordinator's carried comma fix landed byte-exact and keeps the two subtitles mirrored. Not checked: nothing was seen on a device; widths are from Measure.java's fonts, not a running layout.
+
+### Disposition (round 2, 2026-11-23)
+
+Round 2 found nothing; nothing applied.
+
+## Feature-time review 2026-11-23 (voice quality levels, the detached Capture button's spoken name: 7 keys localized with the code change)
+
+Mechanical: `scripts/l10n_diff.py` missing=0 orphan=0; the 5 `tts_voice_quality_*` keys sit between `tts_voice_needs_download` and `tts_voice_online`, and the 2 `cd_detached_capture_*` keys between `detached_bar_capture` and `detached_bar_minimize`, as in English; no raw quote or apostrophe, no em dash, no leading or trailing space, no line break; each spoken name contains `detached_bar_capture` (case-insensitive, as `DetachedCaptureSpokenNameTest` checks). **No 🛑.**
+
+### Findings
+
+None.
+
+### Clean areas
+
+- **Scale.** 極高質素 / 高質素 / 標準質素 / 低質素 / 極低質素: 質素 is this file's word (`note_mlkit_*` 質素較低, `offline_backend_quality_label` 質素, `deepl_settings_about` 高質素), the 质量→質素 swap applied; no 質量 or 品質 survives. Five distinct values, symmetric around 標準質素. As the subtitle reads: 「極高質素 · 線上 · 需要下載」. Traditional characters only; no glyph from the 啓 説 閲 裏 着 set occurs.
+- **Mainland vocabulary.** Read against the Hong Kong swap list: 擷取 (not 截取), 螢幕 (not 屏幕), 區域; nothing on the list survives in the 7 values.
+- **Spoken names.** 擷取螢幕 is byte-identical to `icon_action_capture_screen`; 擷取區域 uses 區域, the word of `floating_menu_btn_capture_region` 擷取\n區域. Both hold 擷取 (`detached_bar_capture`), are one line, verb-object commands.
+- **Render.** Both surfaces put the subtitle in `settings_row_choice`'s `tvRowSubtitle` (13 sp, no maxLines, no ellipsize: `TtsVoiceActivity.addChoiceRow`, `AudioSourcePickerView`), so a long level wraps and never clips; no width finding is possible here.
+
+### Verdict
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. Nothing for the coordinator to decide.
+
+## Delta review 2026-12-08 (Ask answer picker, saved questions and the Ask settings page, the Anki page for any Anki app, the audio recording alert, the built-in dictionary row: 46 new keys, 11 changed, 8 orphans removed)
+
+Mechanical layer: `mech.py values-zh-rHK` -> `values-zh-rHK: 0 problems, 0 notes` (57 keys). `widths.py values-zh-rHK` -> `HARD rows over budget: 0`, and no SOFT row is marked `wide`. `git diff` on the locale file shows the 46 insertions at English's anchors, the 11 reworked values replaced in place, and the 8 orphans gone (`anki_not_installed_title` / `_message` / `_get`, `anki_permission_rationale_title` / `_message`, `btn_continue`, `settings_anki_get_app_summary`, `settings_anki_grant_summary`). Nothing else moved. Every `<xliff:g>` span matches today's English (`brand_anki` in the reworded Anki keys, one span in `anki_send_failed_message`). `{word}` is the bare Latin literal, as `{strings}` is in its sibling. `\n\n` occurs once in `fast_path_alert_message`. The plural has `other` only, in the file's format. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| anki_page_description | 💬 | …因此難記的內容會經常複習，容易的內容則很少複習。 | …因此難記的內容會經常複習，易記的內容則很少複習。 | Only this word changes; the rest of the value stays byte for byte. 難記 ("hard to remember") pairs with 易記 ("easy to remember"). A bare 容易 ("easy") leaves the two halves of the spaced-repetition sentence as a mixed pair. zh-rCN has the same 难记 / 容易 pair, so this is a word change, not a structural one. |
+
+### Clean areas (checked, no findings)
+
+**Method.** I read all 57 values by screen, in the ten groups of the brief. Each was read against the English and its full comment (`delta-en.md`), the precedent file, its neighbours in this file and zh-rCN's value of the same key (`git diff` of `values-zh-rCN`). I also checked the call sites where a reading depended on them (`AskPresetEditorView.kt:137`, `AskPicker.kt:43`, `AnkiAppPicker.kt:29`, `OverlayUiController.kt:3336`, `AskPreset.kt`).
+
+**1. Ask answer picker, read as one alert.**
+- The alert reads 選擇由誰回答 / 你選擇的 AI 會重新回答這個問題。你的設定保持不變。 / 線上 AI 服務 and 裝置端模型 over the two lists.
+- The second sentence is byte-identical to `translation_picker_message`'s.
+- "The one you pick" is 你選擇的 AI, which fits a service and a model alike, and the first sentence mirrors the twin's 你選擇的服務會重新翻譯這段文字.
+- The headers take `ask_no_llm_message`'s own words (新增線上 AI 服務, 開啟裝置端模型). They do not reuse 線上翻譯 / 離線翻譯.
+- The gear's label equals the title, as `cd_choose_translation_service` does. TalkBack reads 由 Gemini 回答, then 選擇由誰回答.
+
+**2. Saved questions.**
+- **The term.** 常用問題 is one noun phrase in all nine keys that carry "saved question", plus the header, the add row, the plural and the system-prompt subtitle. I tested the translator's FAQ worry. `AskPreset.kt` puts the built-in 語法解析 in the same list and orders the list by use (`markAsked`), so "frequently used questions" describes these buttons exactly. 常見問題 is the FAQ term, and nothing on these screens reads as one. A term that left out the built-in presets (自訂問題) would be wrong.
+- **Add row and editor titles.** `cd_ask_add_question` = `ask_settings_add_title` = 新增常用問題, with 新增 being the 添加→新增 swap. The editor titles 新建常用問題 / 編輯常用問題 keep "saved" and measure 132 dp, against 296 / 232 dp (228 while typing). 新建 is judged in the appendix.
+- **Hints.** 標題 for the button's name. 關於擷取到的文字要問的問題 for the question; 擷取到的文字 is the file's capture phrase (`history_hide_translations_toggle_subtitle`), and it does not say "sentence".
+- **Delete alert.** The trash label and the alert's button are 刪除 (`history_action_delete`, `yomitan_delete_confirm`), and the body's 移除 follows the English's own "removes".
+- **The title with a user-typed value.** It reads 刪除「Grammar breakdown」？ and 刪除「語法解析」？. The corner quotes settle Pangu spacing for a title in either script, which the spaced `yomitan_delete_title` pattern could not do for a Chinese title, so it is the better form here. It is also the file's form for a user-named item (`anki_first_field_empty` 該卡片的「%1$s」欄位).
+- **The section's name.** The body names the section as 「提問」, the `section_ask` word.
+
+**3. Ask settings page.**
+- **Header, cell and summary.** 語言學習 is a natural header over Ask, Anki 抽認卡, Yomitan and 文字轉語音. `settings_cell_ask` is 提問 exactly. The summary reads 0 / 1 / 3 / 21 個常用問題, at 83 dp of 216 for "12 個常用問題".
+- **Advanced.** 進階 = `voice_service_advanced_header`.
+- **System prompt row.** 適用於所有問題的系統提示詞 attaches "for all questions" to the prompt and uses `llm_prompt_row_system_title`'s 系統提示詞. It measures 195 of 264 dp.
+- **Its subtitle.** This is a full noun phrase, not a calque of the English's verbless line. It lists the three kinds with 無論是…還是…, and its 解釋按鈕 takes `cd_word_explain`'s verb (解釋在本句中的用法).
+- **Word question row.** 詞語問題 is read in place, under 進階, right below a row where 問題 can only mean "question", and over the subtitle 點按詞語的解釋按鈕時提出的問題。. On this screen it does not read as "a vocabulary problem". The subtitle's 上方的系統提示詞也會隨之傳送，所有問題都是如此。 says "as with every question" naturally.
+- **The two prompt editor titles.**
+  - 提問功能的系統提示詞 measures 220 dp of 244, and 提問功能的詞語問題 198. Both are whole on a 360 dp phone beside 重設.
+  - Neither reads as an order to ask. 提問功能 is the file's established form when Ask is named inside a phrase (`ask_no_llm_title` 提問功能需要 AI 模型), since a bare 提問的系統提示詞 would read as "asking's prompt".
+  - Nothing was dropped: the system-prompt title tells this prompt apart from the Translation services page's 系統提示詞, and the word title names the question asked about a word.
+
+**4. Prompt editor.**
+- **Reset dialog.** 重設此提示詞？ uses the button's verb (`llm_prompt_reset` 重設) in the file's confirm-title form (放棄更改？). 你的修改將被替換為內置提示詞。 uses 修改 as `llm_prompt_discard_message` does and 內置 as the file's built-in word.
+- **Context legend.** 啟用上下文時的最近幾行文字，以及所查句子周圍的螢幕文字 starts with `llm_prompt_kw_context_desc` byte for byte.
+- **Answer-language legend.** 回答所用的語言：英文名稱、該語言本身的名稱和代碼 uses the 英文名稱 and 代碼 of the `_target` siblings. 本身 is the natural Hong Kong word for zh-rCN's 自身.
+- **Word legend.** In 所問的詞語，及其讀音和在句中的詞形, 讀音 is the pronunciation reading (`anki_content_reading` 詞語讀音（假名）), not the act of reading. 詞形 is the word page's own header (`word_detail_group_forms`).
+- **Fatal line.** 提示詞必須包含 {word}——否則模型永遠不會知道你問的是哪個詞語。 has the ——否則 frame of `llm_prompt_fatal_missing_strings`.
+
+**5. Anki page and its errors.**
+- **Description.** It is plain enough for someone who has never heard of Anki. 間隔重複 is the term of the retired, reviewed `anki_not_installed_message`, and 應用程式 is never a bare 應用. The one word raised is above.
+- **Row, picker and buttons.**
+  - Anki 應用程式 works as a row title with AnkiDroid or kuma3 Anki as its value, and as the alert's title.
+  - 選擇 PlayTranslate 儲存卡片的應用程式。 is a normal Chinese relative clause with a locative gap.
+  - 下載 AnkiDroid / 下載 kuma3 Anki uses the file's Download verb. It measures 120 dp of 284.
+  - 允許存取 uses 存取, the Hong Kong and Taiwan word for zh-rCN's 访问. Its 允許 is Android's own answer; see the appendix.
+- **Denied toast.** 未獲允許存取。你可以在 PlayTranslate 的「應用程式權限」中允許。 fits 2 lines of 296 dp. The quoted name is AOSP zh-HK's page title (appendix). The translator's order 未獲允許存取 reads as naturally as 存取未獲允許.
+- **"Your Anki app".** It is one phrase, 你的 Anki 應用程式, in all four keys. 找不到 and 無法連線至 are not departures in effect: they are the words of this file's reviewed values (precedent part C), kept while only the brand phrase changed. `anki_send_failed_message` 請確保它正在執行 replaces the second brand span as the English does. The four toasts fit two lines.
+- **Card too large.** `anki_card_too_large_prompt` / `_failed` differ from the reviewed text only in the span, and 傳送到 Anki / Anki 無法接受 read correctly with the shorter name.
+- **Audio offer.** 錄製遊戲音訊？ is the question form of the switch title, in the file's bare confirm-title form, over the buttons 錄製音訊 / 取消. The body reuses the subtitle's 最近幾分鐘 and 語音台詞.
+- **Setup summary.** 將詞語和句子儲存為抽認卡 measures 156 of 216 dp, so nothing is cut.
+
+**6. Audio recording alert.**
+- **Title.** 音訊錄製出錯 is short and sits beside `audio_recording_row_failed` 音訊錄製失敗. Its 音訊錄製 is PlayTranslate's game-audio recording, not a screen recording.
+- **Body, first paragraph.** It puts the fix first: 徹底關閉遊戲 (closed for good) and 重新開啟遊戲. The state is phrased 在 PlayTranslate 已在執行的情況下, so the reader is told PlayTranslate is already running, not given an extra step. I tested the translator's departures from zh-rCN:
+  - 要解決音訊錄製問題 is how Chinese says "to fix", where zh-rCN's 修复 would read as repairing a feature.
+  - 重新開啟遊戲 removes the ambiguity of zh-rCN's 它, which could point at PlayTranslate.
+  - 遊戲啟動前 avoids 開啟 twice in one clause (開啟錄製).
+- **Body, second paragraph.** It is one plain sentence of why, with no audio terms. Its topic-comment shape (有些遊戲播放音訊的方式，只有…才能被錄下來) is as loose as the English "a way that can only be recorded" and reads normally.
+
+**7. Yomitan page.**
+- 內置詞典 = `dictionary_title_builtin`, at 60 dp of 182.
+- 關閉後，僅用於其他詞典均未收錄的詞語 fills exactly the 2 lines allowed. It says the off state correctly: used only for words no other dictionary has.
+- `yomitan_single_dict_subtitle` lost only "；內置詞典作為最後的後備" and keeps its reviewed 。.
+- `anki_content_glossary_primary_desc` lost only 內置詞典排在最後。.
+
+**8. Translation services.**
+- `settings_llm_context_subtitle` adds only 和 DeepL, Pangu-spaced.
+- `llm_backend_index_translate_note` adds only 你針對這些文字提出的問題也可能會傳送至 Bilibili。. 這些文字 points back to 擷取到的文字, 也可能會 keeps "may", and 傳送至 Bilibili repeats the previous sentence's verb. Naming Bilibili again is clearer than a bare "there".
+
+**9. Text-to-speech.** 該服務沒有為此帳戶列出任何語音。請在該服務的網站上為你的帳戶新增語音，或在「服務設定」中輸入語音 ID。
+- 「服務設定」 byte-matches `voice_service_settings_row`, in the file's way of naming a row (as `voice_service_failure_rejected_asked` does).
+- 語音 ID is `voice_service_manual_voices_label`'s word.
+- 帳戶 and 新增 are the Hong Kong swaps.
+
+**10. One label.** 在應用程式中開啟 is the screen-reader label, with 應用程式 and 開啟 as the swap table has them.
+
+### Traditional Chinese (Hong Kong) appendix
+
+**Against zh-rCN, key by key.**
+- **Conversion only.** These values are a glyph conversion of zh-rCN's: 選擇由誰回答, the picker message apart from 设置→設定, 編輯常用問題, 標題, 刪除, 新建常用問題, 適用於所有問題的系統提示詞, the two editor titles, 錄製遊戲音訊？, the audio-offer message apart from 设置/音频, 語言學習, 提問, the plural, 內置詞典, the two lost-clause keys (apart from the reviewed HK text they keep), and 重設此提示詞？ apart from 重置→重設.
+- **Swaps, each right, wherever the word occurs.** 在线→線上, 设备端→裝置端, 添加→新增, 截取→擷取, 高级→進階, 发送→傳送, 单词→詞語, 音频→音訊, 应用→應用程式 (never a bare 應用), 保存→儲存, 下载→下載, 访问→存取, 应用权限→應用程式權限, 运行→執行, 连接→連線至, 重置→重設, 文本→文字, 屏幕→螢幕, 自身→本身, 账号→帳戶, 打开→開啟, 设置→設定, and “ ”→「」. In the reworded keys, the reviewed Hong Kong wording stands where zh-rCN differs: 找不到 for 未找到, 優先次序 and 醒目標示詞語 in the Yomitan keys.
+- **Meaning.** No departure from zh-rCN changes the meaning.
+
+**Script checks over the 57 values** (by script):
+- 291 distinct Han characters, all in Big5.
+- None of 啓 説 閲 裏 着 爲 綫 户.
+- No Mainland word from the parameters block's swap table, and none of 訪問 默認 運行 信息 屏幕 菜單 響應 重置 在線 高級 創建 獲取 加載 當前 單詞 帳號 自身 內建.
+- No “ ” or straight quotes in any text, and no 您.
+- No ASCII punctuation next to Han.
+- Han/Latin spacing is identical to zh-rCN's in all 57 keys.
+
+**Android wording, fetched for this review** (AOSP `main`, `packages/modules/Permission/PermissionController/res/values-zh-rHK/strings.xml`):
+- `grant_dialog_button_allow` 允許 and `grant_dialog_button_deny` 不允許. So `anki_allow_access_button`'s verb is the prompt's own.
+- `app_permissions` 應用程式權限, the App permissions page title. So the quoted 「應用程式權限」 in `anki_permission_denied` names it exactly.
+
+This confirms the translator's two from-memory calls.
+
+**新建 (judged, not raised).** AOSP Contacts `values-zh-rHK` (fetched) titles its new-contact editor 建立新聯絡人 and its new-label dialog 建立標籤, and has no 新建 anywhere. 新建 is the Mainland UI form (新建文件夹), where Hong Kong and Taiwan software says 新增 or 建立. It is kept here because the file's reviewed `anki_sheet_title_new_card` (新建 Anki 卡片) is the precedent for a "New X" page title, as the translator said. Changing this key alone would split the file's two "New X" titles. If the developer wants the Hong Kong form, it is one change in two keys: `ask_question_editor_new_title` 新增常用問題 and `anki_sheet_title_new_card` 新增 Anki 卡片. The second is outside this delta.
+
+**zh-TW and zh-MO readers**, who also get this file, use 常用問題, 存取, 允許, 應用程式權限 (Taiwan's own Android has the same page name), 線上, 裝置端, 下載 and 帳戶 too. Nothing in the delta is Hong Kong-only vocabulary.
+
+**Settled, not reopened.** The 語法 / 文法 choice from 2026-11-16 is outside this delta.
+
+### Source-side notes
+
+- `values/strings.xml:1333`: the fast-path block's comment still ends "Pending l10n batch." Once this sync lands, that marker is stale for `fast_path_alert_*`.
+
+### Verdict (round 1)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 1 💬 (`anki_page_description`, 容易→易記). Not checked here: nothing was seen on a device; the widths are `widths.py`'s font measurements on a 360 dp phone at font scale 1, not a running layout; whether AnkiDroid's custom permission shows directly on the 應用程式權限 page or under its 其他權限 group was not checked.
+
+### Disposition (round 1, 2026-12-08)
+
+Applied by the coordinator. The one finding applied byte-exact (💬 `anki_page_description` 易記的內容). Two more changes were carried here from the zh-rCN review, in the Hong Kong forms that review gave: `ask_prompt_system_row_subtitle` now ends 還是透過詞語的解釋按鈕提出的問題。 and the second paragraph of `fast_path_alert_message` begins 有些遊戲播放的音訊，. The appendix note on 新建 (Mainland form, shared with the reviewed `anki_sheet_title_new_card`) is left as noted, no change. Afterwards the analyzer reads missing=0 orphan=0 for the locale, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+### Round 2 (2026-12-08), final review after applying round 1
+
+Mechanical layer: `mech.py values-zh-rHK` -> `values-zh-rHK: 0 problems, 0 notes` (57 keys). `widths.py values-zh-rHK` -> `HARD rows over budget: 0`, and no SOFT row is marked `wide`. `git diff` on the locale file (70 lines in, 20 out) shows the 46 new keys at English's anchors and the 11 reworded values replaced in place. The 8 orphans are gone: each name occurs 0 times. Nothing else moved. A script over the 57 values checked three things:
+- Every `<xliff:g>` span is identical to today's English. The plural carries English's `other` span, since zh has no `one`.
+- `\n\n` occurs once in `fast_path_alert_message`.
+- `{word}` is a bare Latin literal.
+
+**No 🛑 issues.**
+
+**Round-1 changes, each checked in place.**
+- `anki_page_description` reads …難記的內容會經常複習，易記的內容則很少複習。, byte for byte as round 1 proposed. zh-rCN now has the same 难记 / 易记 pair, so both Chinese files say the sentence one way. It is a paragraph with no line limit.
+- `ask_prompt_system_row_subtitle` is the zh-rCN review's Hong Kong text, byte for byte. Under 無論是…還是, all three items are now kinds of 問題. The third uses the row below's own words (點按詞語的解釋按鈕時提出的問題), with 透過 and 詞語 as this file writes them. The subtitle wraps: `Text.PT.RowSubtitle` in `settings_row_nav.xml` has no maxLines, and `AskSettingsActivity.wireNavRow` sets none. So the added length costs nothing.
+- `fast_path_alert_message`: the second paragraph is the carried text, byte for byte. The first paragraph and its span are unchanged, and it still names the game (重新開啟遊戲). The title 音訊錄製出錯 still matches the body's 音訊錄製問題.
+
+None of the three changes touches a term that another key shares. The one exception is the subtitle's 詞語的解釋按鈕, which now matches the row under it.
+
+#### Findings
+
+None.
+
+#### Checked
+
+I read all 57 values by screen. Each was read against the English and its comment, the precedent file, its neighbours in this file and zh-rCN's value of the same key (printed side by side). Where a reading depended on the code, I read the call site (`AskSettingsActivity.kt`, `AskPresetEditorView.kt:22`, `AskPreset.kt:77-91`).
+
+- **Ask answer picker.**
+  - The title is 選擇由誰回答, and the gear's label is the same text.
+  - The message is 你選擇的 AI 會重新回答這個問題。你的設定保持不變。 Its second sentence is `translation_picker_message`'s, and 你選擇的 AI fits a service and a model alike.
+  - The headers are 線上 AI 服務 and 裝置端模型, the words of `ask_no_llm_message`.
+- **Saved questions.**
+  - **The term.** 常用問題 is used in every key that carries "saved question". The list holds the built-in presets and puts recently used ones first (`AskPreset.ordered` / `order`), so "questions you use often" fits. It is not the FAQ word 常見問題.
+  - **Labels.** The + button and the add row are both 新增常用問題. The editor is titled 新建常用問題 / 編輯常用問題. The hints are 標題 and 關於擷取到的文字要問的問題 (the file's 擷取到的文字).
+  - **Delete alert.** The trash label and the button are 刪除. The title reads 刪除「Grammar breakdown」？ and 刪除「語法解析」？. The body is 這會將此常用問題從「提問」部分移除。: 「提問」 is `section_ask`'s word, and 部分 is a plain word for a section.
+- **新建.** I agree with round 1. It is the Mainland UI form, but it is not wrong:
+  - every Hong Kong reader understands it;
+  - the file's reviewed `anki_sheet_title_new_card` (新建 Anki 卡片) uses it for the other "New X" title.
+
+  Switching to the Hong Kong form is the two-key change round 1 described. I do not raise it again.
+- **Ask settings page.**
+  - 語言學習 sits over 提問, Anki 抽認卡, Yomitan and 文字轉語音.
+  - 提問 is `section_ask`.
+  - %d 個常用問題 reads correctly with 0, 1, 3 and 21.
+  - 進階 is `voice_service_advanced_header`.
+  - The rows are 適用於所有問題的系統提示詞, and 詞語問題 under it. The word row's subtitle is 點按詞語的解釋按鈕時提出的問題。上方的系統提示詞也會隨之傳送，所有問題都是如此。 In that place 詞語問題 reads as the question asked about a word.
+- **The four editor titles.**
+  - 提問功能的系統提示詞 measures 220 of 244 dp, and 提問功能的詞語問題 198. Both are whole on a 360 dp phone beside 重設.
+  - Neither reads as an order to ask, and neither dropped a part of the title.
+  - 新建常用問題 and 編輯常用問題 measure 132 dp, against 296 and 232 (228 while typing). Both keep "saved".
+- **Prompt editor.**
+  - **Reset dialog.** 重設此提示詞？ / 你的修改將被替換為內置提示詞。 uses `llm_prompt_reset`'s verb and the file's 修改 and 內置.
+  - **Legend lines.** They are built on their siblings (啟用上下文時的最近幾行文字…; 英文名稱 / 代碼). 讀音 is the pronunciation reading (`anki_content_reading`), and 詞形 is `word_detail_group_forms`.
+  - **Fatal line.** It has the ——否則 frame of `llm_prompt_fatal_missing_strings`.
+- **Anki page.**
+  - **Description.** It is plain enough for someone who has never heard of Anki. 間隔重複 is the term of the retired, reviewed `anki_not_installed_message`.
+  - **Row, picker and buttons.** Anki 應用程式 / 選擇 PlayTranslate 儲存卡片的應用程式。 / 下載 kuma3 Anki (120 of 284 dp) / 允許存取 (AOSP zh-HK's 允許, as fetched in round 1).
+  - **Denied toast.** 未獲允許存取。你可以在 PlayTranslate 的「應用程式權限」中允許。 echoes the button's words and fits 2 lines.
+  - **"Your Anki app".** 你的 Anki 應用程式 is one phrase in all four keys, and those toasts fit 2 lines.
+  - **Card too large.** The two keys changed only the span.
+  - **Audio offer.** 錄製遊戲音訊？ sits over 錄製音訊 / 取消. The body reuses 最近幾分鐘 and 語音台詞, and 你隨時可以在設定中… is `slow_ocr_prompt_message`'s phrase.
+  - **Setup summary.** 將詞語和句子儲存為抽認卡 measures 156 of 216 dp.
+- **Audio alert.** The fix comes first: 徹底關閉遊戲, then 重新開啟遊戲. PlayTranslate is 已在執行, a state the reader is in, not a step. Then comes one plain sentence of why, with no audio terms.
+- **Yomitan.**
+  - 內置詞典 is `dictionary_title_builtin`.
+  - The subtitle fills its 2 lines exactly.
+  - The two lost-clause keys lost only that clause.
+- **Translation services.** The only additions are 和 DeepL and the Bilibili questions sentence.
+- **Text-to-speech.** 「服務設定」 byte-matches its row, and 語音 ID, 帳戶 and 新增 are the file's words.
+- **One label.** `cd_open_in_app` is 在應用程式中開啟.
+- **Against zh-rCN.** Every value keeps zh-rCN's structure, with these Hong Kong swaps:
+  - 在线→線上, 设备端→裝置端, 添加→新增, 截取→擷取, 高级→進階, 发送→傳送, 单词→詞語;
+  - 音频→音訊, 应用→應用程式, 保存→儲存, 访问→存取, 运行→執行, 连接→連線至, 重置→重設;
+  - 文本→文字, 屏幕→螢幕, 账号→帳戶, 打开→開啟, 设置→設定, 通过→透過, “ ”→「」.
+
+  The other departures:
+  - the word order of 未獲允許存取;
+  - 找不到, and the reworded keys' reviewed Hong Kong text;
+  - 本身 for 自身;
+  - in the alert, 要解決…問題, 已在執行 and 遊戲啟動前已.
+
+  None of them changes the meaning.
+- **Script.**
+  - 292 distinct Han characters, all in Big5.
+  - None of 啓 説 閲 裏 着 爲 綫 户.
+  - No word from the swap table except 新建 (above).
+  - 「」 only, no 您, and no ASCII punctuation next to Han.
+  - Han/Latin spacing is identical to zh-rCN's in all 57 values.
+
+#### Source-side notes
+
+- `values/strings.xml:1333`: the fast-path block's comment still ends "Pending l10n batch." This is round 1's note, and it still stands.
+
+#### Verdict
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. All three round-1 changes landed byte-exact and broke nothing on their screens. Not checked:
+- Nothing was seen on a device.
+- The widths are `widths.py`'s font measurements on a 360 dp phone at font scale 1.
+- The AOSP wording was not fetched again; this section relies on round 1's fetch.
+
+## Delta review 2026-12-15 (the Anki editor's Sentence header, the Yomitan page's Hanzi headers: 2 new keys, 1 existing key on a new screen)
+
+Mechanical layer: `l10n_diff.py --all` -> `values-zh-rHK missing=0 orphan=0`. `git diff` on the locale file shows exactly two insertions, each at English's anchor: `anki_group_sentence` between `anki_group_notes` and `anki_notes_hint`, and `yomitan_category_hanzi_frequency` between `yomitan_category_kanji_frequency` and `yomitan_category_pitch_accent`. Nothing else moved, and `word_detail_group_hanzi` is unchanged (漢字). A script over the file found: each of the three names exactly once; 1362 names, no duplicates, none that English lacks; the file parses as XML; no unescaped quote or apostrophe in any value. The three values hold no placeholder, markup, quote, Latin letter or ASCII space, so no `<xliff:g>`, escape or Pangu spacing question arises. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Clean areas (checked, no findings)
+
+- **`anki_group_sentence` 句子.** Byte-identical to `anki_mode_sentence` 句子, the editor's Sentence-side chip (`WordAnkiReviewBinder.kt:353`) and the Sentence page's title (`WorkspaceSentencePage.kt:69`), as the English comment asks. The Word tab reads 釋義 / 備註 / 句子 / 更多例句 / 截圖 (`WordAnkiReviewBinder.kt:695-725`): five short nouns. 句子 followed by 更多例句 says "the sentence, then more example sentences", which matches the English, where the sentence is the card's first example. 句子 is the file's sentence word in every Anki key (句子卡片, 原文句子, 句子音訊). zh-rCN has the same two characters, so no conversion question.
+- **`yomitan_category_hanzi_frequency` 漢字頻率.** It takes `word_detail_group_hanzi`'s 漢字 for the character, as the comment asks. It is byte-identical to `yomitan_category_kanji_frequency`. That is right: Chinese has one word for kanji and hanzi, and `yomitanCategoryTitle` (`YomitanSettingsActivity.kt:58-72`) shows only one of the two keys, chosen by source language. Under a Chinese source the page reads 詞語 / 漢字 / 詞頻 / 漢字頻率 / 音高重音 / 發音.
+  - *Judged, not raised:* 詞頻 and 漢字頻率 are not the same shape; the parallel short form would be 字頻. The comment asks for the 漢字 word, and the reviewed `yomitan_category_kanji_frequency` is 漢字頻率, so this key follows both. Both headers are clear. Changing it would be a two-key change.
+- **`word_detail_group_hanzi` 漢字 on the new screen.** On the Yomitan page under a Chinese source it heads the imported character dictionaries. 漢字 is the standard Chinese word for Chinese characters, and it reads as "characters" beside 詞語 ("words") above it. `yomitan_category_kanji` is also 漢字, so in this locale the header is the same under every source language. That matches the code's rule that a kanji dictionary imported beside a hanzi one stands under the same header (`YomitanSettingsActivity.kt:50-57`). On the word page (`WordDetailBinder.kt:1421`) it still sits beside 釋義 / 變位 / 變格 / 詞形, as earlier reviews found. English needs two loanwords here; Chinese needs none.
+- **Width.** All three are two- to four-character headers in `settings_group_header` (`Text.PT.GroupHeader`, wrap_content). Nothing can clip, and textAllCaps does nothing to Han text.
+
+### Traditional Chinese (Hong Kong) appendix
+
+- **Against zh-rCN.** 句子 is identical. 汉字频率 → 漢字頻率 and 汉字 → 漢字 are glyph conversions only, and no word from the swap table is involved.
+- **Script.** 句 子 漢 字 頻 率 are all Traditional and in Big5. None of 啓 説 閲 裏 着 occurs. There is no Latin, so no spacing question.
+- **zh-TW and zh-MO readers** say 句子, 漢字 and 頻率 too. Nothing here is Hong Kong-only vocabulary.
+
+### Source-side notes
+
+- `values/strings.xml:4433`: the comment on `yomitan_category_kanji_frequency` does not say that the header becomes `yomitan_category_hanzi_frequency` under a Chinese source. The comment on `yomitan_category_kanji` (4427-4429) gives that note for its own swap. The next key's comment ("The same header while the source language is Chinese") covers it for a translator reading in order, so this is minor.
+
+### Verdict (round 1)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. Not checked: nothing was seen on a device.
+
+### Round 2 (2026-12-15), final review after applying round 1
+
+Mechanical layer: a script given the folder name `values-zh-rHK` parsed the file as XML and found 1362 names, no duplicates, none missing against English's translatable set and none that English lacks. Each of the three keys occurs once. None holds a placeholder, tag, quote, Latin letter or space, so there is no `<xliff:g>`, escape or Pangu spacing question. `git diff` on the locale file shows only the two insertions, at English's anchors and at the same places as in zh-rCN's diff. `word_detail_group_hanzi` is untouched (漢字). No 啓 説 閲 裏 着 爲 綫 户 anywhere in the file, and no “ ”. **No 🛑 issues.**
+
+#### Findings
+
+None.
+
+#### Checked
+
+- **`anki_group_sentence` 句子.** It is the same word as `anki_mode_sentence` 句子, as its comment asks. That chip sits beside 詞語 (`WordAnkiReviewBinder.kt:353`, `TranslationResultActivity.kt:475`, `WorkspaceLookupPage.kt:145`). The header is built by `ankiGroupHeader` (`WordAnkiReviewBinder.kt:723`). The Word side reads 釋義 / 備註 / 句子 / 更多例句 / 截圖. 句子 then 更多例句 says the same as English, where the sentence is the card's first example. 句子 is the file's word in the other Anki keys too (句子卡片, 原文句子, 句子音訊). `Text.PT.GroupHeader`'s textAllCaps does nothing to Han text.
+- **`yomitan_category_hanzi_frequency` 漢字頻率.** It uses `word_detail_group_hanzi`'s 漢字, as its comment asks, and matches `yomitan_category_kanji_frequency`. `yomitanCategoryTitle` shows only one of the pair, chosen by source language. Under a Chinese source the page reads 詞語 / 漢字 / 詞頻 / 漢字頻率 / 音高重音 / 發音. 頻率 is the ordinary word in Hong Kong and Taiwan.
+- **`word_detail_group_hanzi` 漢字 on both screens.** On the Yomitan page it heads the character dictionaries and reads as "characters" beside 詞語. It is the same as `yomitan_category_kanji`, so the header does not change with the source language. That fits the code's rule that every character dictionary stands under one header (`YomitanSettingsActivity.kt:47-57`). On the word page (`WordDetailBinder.kt:1421`) it reads 漢字 with the suffix 3 個字, among 釋義 / 變位 / 變格 / 詞形.
+- **The two extended English comments.** `anki_mode_sentence` is now also the workspace Sentence page's title (`WorkspaceSentencePage.kt:69`) and the word of `anki_group_sentence`. 句子 fits as a page title for a sentence and its translation, and it is that word. `yomitan_category_kanji_frequency` now names its Chinese-source twin, and the twin is the same text, 漢字頻率. Both locale strings agree with the comments as written now.
+- **Against zh-rCN.** 句子 is the same. 汉字频率 → 漢字頻率 and 汉字 → 漢字 are glyph conversions only. No swap-table word is involved, and zh-TW and zh-MO readers use the same words.
+- **Round 1.** I agree with every point. That includes leaving 字頻 unraised: the comment asks for the 漢字 word, and the reviewed kanji key is 漢字頻率. One update: round 1's source-side note (that `yomitan_category_kanji_frequency`'s comment did not name its twin) is now dealt with. The comment, at `values/strings.xml:4435-4438`, names `yomitan_category_hanzi_frequency`.
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. Not checked: nothing was seen on a device.

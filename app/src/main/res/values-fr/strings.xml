@@ -147,6 +147,8 @@
          ═══════════════════════════════════════════════════════════════ -->
 
     <string name="word_detail_no_definitions">Aucune définition trouvée.</string>
+    <string name="definitions_need_webview">Les définitions nécessitent Android System WebView.</string>
+    <string name="dictionary_title_builtin">Intégré</string>
 
     <string name="word_detail_more_examples">Plus d\'exemples</string>
 
@@ -297,9 +299,19 @@
 
     <string name="ocr_picker_title">Choisir l\'outil OCR</string>
 
-    <string name="ocr_picker_message">L\'OCR sert à extraire le texte d\'une capture d\'écran. Différents outils peuvent mieux convenir à différentes polices</string>
+    <string name="ocr_picker_message">L\'OCR sert à extraire le texte d\'une capture d\'écran. Différents outils peuvent mieux convenir à différentes polices.</string>
 
     <string name="cd_choose_ocr">Choisir l\'outil OCR</string>
+
+    <string name="translation_picker_title">Choisir le service de traduction</string>
+
+    <string name="translation_picker_message">Le service que vous choisissez traduit à nouveau ce texte. Vos paramètres restent inchangés.</string>
+
+    <string name="cd_choose_translation_service">Choisir le service de traduction</string>
+
+    <string name="translation_pick_failed_title">Impossible de traduire</string>
+
+    <string name="translation_pick_failed_generic"><xliff:g id="service" example="Firefox Translations">%1$s</xliff:g> n\'a pas pu traduire ce texte.</string>
 
     <string name="cd_change_source_language">Changer la langue du jeu</string>
 
@@ -344,11 +356,54 @@
     <string name="section_translation">Traduction</string>
 
     <string name="section_words">Mots</string>
+    <string name="section_words_count">Mots · <xliff:g id="count" example="6">%1$d</xliff:g></string>
+    <string name="section_ask">Questions</string>
+    <string name="ask_question_hint">Posez votre propre question…</string>
+    <string name="cd_ask_send">Envoyer la question</string>
+    <string name="cd_ask_close">Fermer la réponse</string>
+    <string name="cd_toggle_ask_visibility">Afficher ou masquer les questions</string>
+    <string name="ask_status_asking">Question posée à <xliff:g id="service_name" example="Gemini">%1$s</xliff:g>…</string>
+    <string name="ask_status_asking_unnamed">Envoi de la question…</string>
+    <string name="ask_answered_by">Réponse fournie par <xliff:g id="service_name" example="Gemini">%1$s</xliff:g></string>
+    <string name="ask_picker_title">Choisir l\'IA qui répond</string>
+    <string name="ask_picker_message">L\'IA que vous choisissez répond à nouveau à cette question. Vos paramètres restent inchangés.</string>
+    <string name="ask_picker_header_online">Services d\'IA en ligne</string>
+    <string name="ask_picker_header_offline">Modèles sur l\'appareil</string>
+    <string name="cd_choose_ask_service">Choisir l\'IA qui répond</string>
+    <string name="ask_answer_cut">Cette réponse a atteint la limite de longueur et a été tronquée.</string>
+    <string name="ask_spoiler_warning">⚠ Les réponses peuvent dévoiler la traduction masquée.</string>
+    <string name="ask_out_of_scope"><xliff:g id="service_name" example="PlayTranslate Cloud">%1$s</xliff:g> ne répond qu\'aux questions sur cette phrase, comme son sens, sa grammaire ou son vocabulaire.</string>
+    <string name="ask_failed">Impossible d\'obtenir une réponse.</string>
+    <string name="ask_retry">Réessayer</string>
+    <string name="ask_no_llm_title">Les questions nécessitent un modèle d\'IA</string>
+    <string name="ask_no_llm_message">Vos questions sur cette phrase sont envoyées à un modèle d\'IA. Ajoutez un service d\'IA en ligne, ou activez un modèle sur l\'appareil, dans « Services de traduction ».</string>
+    <string name="ask_no_llm_open_services">Services de traduction</string>
+    <string name="ask_preset_grammar_breakdown">Analyse grammaticale</string>
+    <string name="cd_ask_add_question">Ajouter une question enregistrée</string>
+    <string name="ask_question_editor_new_title">Nouvelle question enregistrée</string>
+    <string name="ask_question_editor_edit_title">Modifier la question</string>
+    <string name="ask_question_editor_title_hint">Titre</string>
+    <string name="ask_question_editor_question_hint">Question à poser sur le texte capturé</string>
+    <string name="ask_question_editor_delete">Supprimer</string>
+    <string name="ask_question_delete_title">Supprimer « <xliff:g id="title" example="Grammar breakdown">%1$s</xliff:g> » ?</string>
+    <string name="ask_question_delete_message">Cette action retire la question enregistrée de la section « Questions ».</string>
+    <string name="ask_question_delete_confirm">Supprimer</string>
+    <string name="ask_settings_header_saved">Questions enregistrées</string>
+    <string name="ask_settings_add_title">Ajouter une question enregistrée</string>
+    <string name="ask_settings_header_advanced">Avancé</string>
+    <string name="ask_prompt_system_row_title">Prompt système pour toutes les questions</string>
+    <string name="ask_prompt_system_row_subtitle">Les instructions envoyées avec chaque question, qu\'il s\'agisse d\'une question enregistrée, d\'une question que vous saisissez ou de celle du bouton qui explique un mot.</string>
+    <string name="ask_prompt_word_row_title">Question sur un mot</string>
+    <string name="ask_prompt_word_row_subtitle">La question posée lorsque vous appuyez sur le bouton qui explique un mot. Le prompt système ci-dessus l\'accompagne, comme pour toute question.</string>
+    <string name="ask_prompt_word_editor_title">Question sur un mot</string>
+    <string name="ask_prompt_system_editor_title">Prompt Questions</string>
+    <string name="cd_word_explain">Expliquer le mot dans cette phrase</string>
+    <string name="word_explain_title">Dans cette phrase</string>
+    <string name="word_explain_ask">Expliquer comment ce mot est employé</string>
 
     <string name="words_loading">Recherche des mots…</string>
 
     <string name="lens_loading">Recherche…</string>
-    <string name="lens_also_matches">Autre correspondance</string>
     <string name="load_more_count">Charger plus (<xliff:g id="count" example="2">%1$d</xliff:g>)</string>
     <string name="section_other_matches">Autres correspondances</string>
 
@@ -407,6 +462,9 @@
     <string name="audio_recording_row_active">Enregistrement audio en cours</string>
     <string name="audio_recording_row_failed">Échec de l\'enregistrement audio</string>
 
+    <string name="fast_path_alert_title">Erreur d\'enregistrement audio</string>
+    <string name="fast_path_alert_message">Pour rétablir l\'enregistrement audio, fermez complètement votre jeu, puis rouvrez-le pendant que <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> est déjà lancé.\n\nCertains jeux diffusent leur audio de telle sorte qu\'il ne peut être enregistré que si l\'enregistrement est activé avant l\'ouverture du jeu.</string>
+
     <!-- ═══════════════════════════════════════════════════════════════
          MEDIAPROJECTION OVERLAY-PERMISSION DIALOG
          ═══════════════════════════════════════════════════════════════ -->
@@ -429,6 +487,8 @@
 
     <string name="icon_action_lookup_words">Survoler un mot pour voir sa définition</string>
 
+    <string name="icon_action_pull_out_window">Sortir la fenêtre de résultats</string>
+
     <string name="icon_action_show_translations">Afficher les traductions à l\'écran</string>
 
     <string name="icon_action_open_quick_menu">Ouvrir le menu rapide</string>
@@ -442,6 +502,7 @@
     <string name="icon_action_swap_pinyin">Basculer entre traduction et pinyin</string>
 
     <string name="icon_action_change_game_language">Changer la langue du jeu</string>
+    <string name="icon_action_tap_to_lookup">Activer la recherche au toucher</string>
 
     <string name="icon_action_translating_from">Langue du jeu : <xliff:g id="language" example="Japanese">%1$s</xliff:g></string>
 
@@ -497,23 +558,22 @@
 
     <string name="anki_card_type_picker_loading">Chargement des types de carte…</string>
 
-    <string name="anki_not_installed_title">Créer une carte pour réviser</string>
+    <string name="anki_page_description"><xliff:g id="brand_anki" example="Anki">Anki</xliff:g> est une application gratuite et populaire de cartes de révision, pour mémoriser entre autres du vocabulaire. Elle repose sur la répétition espacée : chaque carte vous est présentée juste au moment où vous alliez l\'oublier, si bien que vous révisez souvent ce qui est difficile et rarement ce qui est facile.</string>
 
-    <string name="anki_not_installed_message">Enregistrez les mots que vous découvrez en jouant et révisez-les plus tard.\n\n<xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> peut enregistrer les phrases traduites, le vocabulaire et les captures d\'écran directement dans <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>, une application gratuite de cartes à répétition espacée.</string>
+    <string name="anki_app_row_label">Application <xliff:g id="brand_anki" example="Anki">Anki</xliff:g></string>
 
-    <string name="anki_not_installed_get">Obtenir <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <string name="anki_app_picker_message">Choisissez l\'application dans laquelle <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> enregistre les cartes.</string>
 
-    <string name="anki_permission_rationale_title">Autorisation <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> requise</string>
+    <string name="anki_download_button">Télécharger <xliff:g id="anki_app_name" example="AnkiDroid">%1$s</xliff:g></string>
 
-    <string name="anki_permission_rationale_message">Pour ajouter des cartes à <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>, <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g> a besoin de l\'autorisation d\'accéder à <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>.\n\nAppuyez sur Continuer pour accorder cette autorisation.</string>
+    <string name="anki_allow_access_button">Autoriser l\'accès</string>
 
-    <string name="btn_continue">Continuer</string>
+    <string name="anki_permission_denied">Accès non autorisé. Vous pouvez l\'autoriser dans les autorisations de l\'appli <xliff:g id="app_name" example="NeonLens X">NeonLens X</xliff:g>.</string>
 
-    <string name="anki_permission_denied">Autorisation refusée — accordez-la dans les paramètres de <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
-
-    <string name="anki_no_deck_selected">Aucun paquet trouvé dans <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <string name="anki_no_deck_selected">Aucun paquet trouvé dans votre application <xliff:g id="brand_anki" example="Anki">Anki</xliff:g></string>
 
     <string name="anki_added_no_audio">Ajouté à <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (audio indisponible)</string>
+    <string name="anki_added_voice_fell_back">Ajouté à <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (service vocal indisponible, voix de l\'appareil utilisée)</string>
 
     <string name="anki_added_no_screenshot">Ajouté à <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (capture d\'écran indisponible)</string>
 
@@ -527,15 +587,18 @@
 
     <string name="anki_send_failed_title">Impossible d\'ajouter la carte</string>
 
-    <string name="anki_send_failed_message"><xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> n\'a pas accepté la carte. Assurez-vous que <xliff:g id="brand_ankidroid2" example="AnkiDroid">AnkiDroid</xliff:g> est en cours d\'exécution, puis réessayez.</string>
+    <string name="anki_send_failed_message">Votre application <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> n\'a pas accepté la carte. Vérifiez qu\'elle est lancée, puis réessayez.</string>
 
     <string name="anki_card_too_large_title">Carte trop volumineuse</string>
 
-    <string name="anki_card_too_large_prompt">Les définitions du dictionnaire de cette carte sont trop volumineuses pour être envoyées à <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>. Enregistrer une carte simplifiée avec des définitions en texte brut ?</string>
+    <string name="anki_card_too_large_prompt">Les définitions du dictionnaire de cette carte sont trop volumineuses pour être envoyées à <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>. Enregistrer une carte simplifiée avec des définitions en texte brut ?</string>
 
     <string name="anki_card_too_large_simplify">Enregistrer en version simplifiée</string>
 
-    <string name="anki_card_too_large_failed">Cette carte est trop volumineuse pour <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g>, même avec des définitions simplifiées. Essayez de retirer quelques mots ou de raccourcir la phrase.</string>
+    <string name="anki_card_too_large_failed">Cette carte est trop volumineuse pour <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>, même avec des définitions simplifiées. Essayez de retirer quelques mots ou de raccourcir la phrase.</string>
+    <string name="anki_notes_no_field_title">Aucun champ pour votre remarque</string>
+    <string name="anki_notes_no_field_message">Ce type de carte n\'a aucun champ mappé sur « Remarques » : votre remarque ne peut donc pas être enregistrée sur la carte. Enregistrer la carte sans elle ?</string>
+    <string name="anki_notes_no_field_save_anyway">Enregistrer quand même</string>
 
     <string name="anki_added_simplified">Ajouté à <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> (définitions simplifiées pour tenir)</string>
 
@@ -564,6 +627,10 @@
     <string name="anki_group_words_count">Mots sur la carte · <xliff:g id="words_count" example="3">%d</xliff:g></string>
 
     <string name="anki_group_definitions">Définitions</string>
+    <string name="anki_group_notes">Remarques</string>
+    <string name="anki_group_sentence">Phrase</string>
+    <string name="anki_notes_hint">Ajoutez une remarque à cette carte</string>
+    <string name="cd_anki_notes_clear">Effacer la remarque</string>
 
     <string name="anki_group_screenshot">Capture d\'écran</string>
 
@@ -592,6 +659,10 @@
 
     <string name="anki_game_audio_permission_denied">Autorisation refusée — l\'enregistrement de l\'audio du jeu reste désactivé</string>
 
+    <string name="anki_audio_offer_title">Enregistrer l\'audio du jeu ?</string>
+
+    <string name="anki_audio_offer_message">PlayTranslate peut conserver les dernières minutes de l\'audio du jeu, afin que les nouvelles cartes de phrase puissent inclure un extrait de la réplique. Vous pouvez modifier ce choix à tout moment dans les paramètres.</string>
+
     <string name="audio_source_game_name">Audio du jeu</string>
 
     <string name="audio_source_game_ready">Extrait de votre partie récente</string>
@@ -614,7 +685,7 @@
 
     <string name="anki_card_type_pick_title">Sélectionner le type de carte</string>
 
-    <string name="anki_card_type_no_models">Aucun type de carte trouvé dans <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g></string>
+    <string name="anki_card_type_no_models">Aucun type de carte trouvé dans votre application <xliff:g id="brand_anki" example="Anki">Anki</xliff:g></string>
 
     <string name="anki_card_type_stale_fallback">Le type de carte n\'existe plus ; utilisation du type par défaut</string>
 
@@ -634,7 +705,7 @@
 
     <string name="anki_first_field_empty">Le champ « <xliff:g id="field_name" example="Key">%1$s</xliff:g> » est vide sur cette carte. <xliff:g id="brand_anki" example="Anki">Anki</xliff:g> utilise le premier champ pour identifier la note : ce champ doit donc contenir une valeur sur chaque carte.</string>
 
-    <string name="anki_models_unavailable">Impossible de joindre <xliff:g id="brand_ankidroid" example="AnkiDroid">AnkiDroid</xliff:g> pour récupérer les types de carte. Réessayez dans un instant.</string>
+    <string name="anki_models_unavailable">Impossible d\'obtenir les types de carte de votre application <xliff:g id="brand_anki" example="Anki">Anki</xliff:g>. Réessayez dans un instant.</string>
 
     <string name="anki_card_type_basic_no_mapping">Les types de carte basiques n\'ont pas besoin de mappage de champs — le recto et le verso sont remplis automatiquement selon que vous enregistrez un mot ou une phrase.</string>
 
@@ -702,6 +773,12 @@
 
     <string name="anki_content_frequency_harmonic">Numéro de tri par fréquence</string>
     <string name="anki_content_frequency_harmonic_desc">Un nombre unique pour trier les cartes par fréquence, la moyenne harmonique des fréquences du mot dans les dictionnaires (plus bas = plus fréquent). Pour le champ « FreqSort » de <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g> ou « FrequencySort » de <xliff:g id="brand_jpmn" example="JPMN">JPMN</xliff:g>.</string>
+    <string name="anki_content_glossary">Définitions (format <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>)</string>
+    <string name="anki_content_glossary_desc">Les définitions du mot mis en évidence dans chaque dictionnaire, écrites comme <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> les écrit. Pour les types de carte conçus pour <xliff:g id="brand_yomitan2" example="Yomitan">Yomitan</xliff:g>, comme le champ « Glossary » de <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>.</string>
+    <string name="anki_content_glossary_primary">Dictionnaire principal (format <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>)</string>
+    <string name="anki_content_glossary_primary_desc">Uniquement les définitions du dictionnaire le plus prioritaire qui contient le mot mis en évidence, écrites comme <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g> les écrit. Pour le champ « MainDefinition » de <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>.</string>
+    <string name="anki_content_notes">Remarques</string>
+    <string name="anki_content_notes_desc">La remarque que vous saisissez sur la carte avant de l\'enregistrer. Vide si vous n\'en saisissez aucune.</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          CARD-TYPE STATE FLAGS
@@ -763,6 +840,7 @@
     <string name="deepl_settings_get_key_subtitle">Le forfait gratuit inclut 500 000 caractères par mois, mais nécessite une carte de crédit pour s\'inscrire</string>
 
     <string name="deepl_settings_about"><xliff:g id="brand_deepl" example="DeepL">DeepL</xliff:g> est un service de traduction réputé pour sa qualité élevée, en particulier pour les langues européennes.</string>
+    <string name="pt_cloud_display_name_alpha"><xliff:g id="service" example="PlayTranslate Cloud">PlayTranslate Cloud</xliff:g> (alpha)</string>
 
     <string name="llm_backend_preset_custom">Personnalisé</string>
 
@@ -771,7 +849,7 @@
          ═══════════════════════════════════════════════════════════════ -->
 
     <string name="llm_backend_api_key_label">Clé d\'API</string>
-    <string name="llm_backend_index_translate_note">Gratuit, sans clé d\'API. Service géré par Bilibili, qui ne publie aucune limite d\'utilisation. Le texte capturé est envoyé à Bilibili pour être traduit.</string>
+    <string name="llm_backend_index_translate_note">Gratuit, sans clé d\'API. Service géré par Bilibili, qui ne publie aucune limite d\'utilisation. Le texte capturé est envoyé à Bilibili pour être traduit. Les questions que vous posez sur ce texte peuvent aussi lui être envoyées.</string>
 
     <string name="llm_backend_model_label">Modèle</string>
 
@@ -807,15 +885,15 @@
 
     <string name="llm_backend_invalid_key_alert_button">OK</string>
 
-    <string name="settings_header_advanced_llm">Configuration LLM avancée</string>
+    <string name="settings_header_advanced_llm">Configuration IA avancée</string>
 
     <string name="settings_llm_context_title">Utiliser les lignes récentes comme contexte</string>
 
-    <string name="settings_llm_context_subtitle">En ligne uniquement. Fournit aux traducteurs LLM en ligne les dernières lignes du texte enregistré, pour des pronoms et des noms plus cohérents.</string>
+    <string name="settings_llm_context_subtitle">En ligne uniquement. Fournit aux traducteurs IA en ligne et à DeepL les dernières lignes du texte enregistré, pour des pronoms et des noms plus cohérents.</string>
 
     <string name="llm_prompt_row_system_title">Prompt système</string>
 
-    <string name="llm_prompt_row_system_subtitle">Le rôle et les instructions envoyés aux traducteurs LLM, en ligne comme sur l\'appareil.</string>
+    <string name="llm_prompt_row_system_subtitle">Le rôle et les instructions envoyés aux traducteurs IA, en ligne comme sur l\'appareil.</string>
 
     <string name="llm_prompt_row_translation_title">Prompt de traduction</string>
 
@@ -826,6 +904,10 @@
     <string name="llm_prompt_row_batch_subtitle">La requête utilisée par les services en ligne pour traduire tout un écran d\'un coup.</string>
 
     <string name="llm_prompt_reset">Réinitialiser</string>
+
+    <string name="llm_prompt_reset_confirm_title">Réinitialiser ce prompt ?</string>
+
+    <string name="llm_prompt_reset_confirm_message">Vos modifications seront remplacées par le prompt intégré.</string>
 
     <string name="llm_prompt_keywords_header">Mots-clés</string>
 
@@ -843,9 +925,15 @@
 
     <string name="llm_prompt_kw_context_desc">Les lignes récentes, lorsque le contexte est activé</string>
 
+    <string name="llm_prompt_kw_context_translation_desc">Les lignes récentes, lorsque le contexte est activé, et le texte de l\'écran autour d\'une phrase que vous recherchez</string>
+
     <string name="llm_prompt_kw_count_desc">Le nombre d\'expressions dans le lot</string>
 
     <string name="llm_prompt_kw_strings_desc">Les expressions à traduire, sous forme de tableau JSON</string>
+
+    <string name="llm_prompt_kw_answer_language_desc">La langue des réponses : son nom anglais, son nom dans cette langue et son code</string>
+
+    <string name="llm_prompt_kw_word_desc">Le mot concerné, avec sa lecture et les formes qu\'il prend dans la phrase</string>
 
     <string name="llm_prompt_invalid_title">Impossible d\'enregistrer ce prompt</string>
 
@@ -854,6 +942,8 @@
     <string name="llm_prompt_fatal_missing_text">Le prompt doit contenir {text} — sans lui, l\'expression à traduire n\'est jamais envoyée au modèle.</string>
 
     <string name="llm_prompt_fatal_missing_strings">Le prompt doit contenir {strings} — sans lui, les expressions à traduire ne sont jamais envoyées au modèle.</string>
+
+    <string name="llm_prompt_fatal_missing_word">Le prompt doit contenir {word} — sans lui, le modèle ne sait jamais sur quel mot porte votre question.</string>
 
     <string name="llm_prompt_warning_title">Vérifiez ce prompt</string>
 
@@ -883,7 +973,7 @@
 
     <string name="add_online_service_title">Ajouter un service de traduction</string>
 
-    <string name="service_llm_badge">LLM</string>
+    <string name="service_llm_badge">IA</string>
 
     <string name="service_account_required">Compte requis</string>
 
@@ -1192,7 +1282,11 @@
 
     <string name="translation_error_unreachable"><xliff:g id="service" example="Lingva">%1$s</xliff:g> : connexion impossible</string>
 
-    <string name="translation_error_not_running"><xliff:g id="service" example="NeonLens X Cloud">%1$s</xliff:g> : arrêté</string>
+    <string name="translation_error_not_running"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> : arrêté</string>
+    <string name="translation_error_trial_ended"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> : essai gratuit terminé</string>
+    <string name="translation_error_membership_inactive"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> : abonnement inactif</string>
+    <string name="translation_error_terms_required"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> : conditions non acceptées</string>
+    <string name="translation_error_closed"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> : service fermé</string>
 
     <string name="translation_error_discard_card_title">Abandonner la carte ?</string>
 
@@ -1300,6 +1394,24 @@
 
     <string name="floating_menu_panel_open_app">Ouvrir <xliff:g id="app_name" example="NeonLens X">%1$s</xliff:g></string>
 
+    <string name="floating_menu_panel_detach">Détacher</string>
+
+    <string name="detached_bar_capture">Capturer</string>
+    <string name="cd_detached_capture_screen">Capturer l\'écran</string>
+    <string name="cd_detached_capture_region">Capturer la zone</string>
+
+    <string name="detached_bar_minimize">Réduire</string>
+
+    <string name="detached_status_idle">Appuyez sur « Capturer » pour traduire l\'écran de jeu</string>
+
+    <string name="detached_status_idle_hint">Faites glisser la barre du haut pour déplacer cette fenêtre. Faites glisser un coin inférieur pour la redimensionner. Tout le reste se trouve dans le menu ⋯.</string>
+
+    <string name="detached_menu_group_result">Ce résultat</string>
+
+    <string name="detached_menu_group_text">Texte</string>
+
+    <string name="detached_menu_group_capture">Capture</string>
+
     <string name="floating_menu_drag_instruction">Faites glisser le doigt pour capturer une zone spécifique</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
@@ -1327,6 +1439,10 @@
     <string name="overlay_mode_option_furigana">Furigana</string>
 
     <string name="overlay_mode_option_pinyin">Pinyin</string>
+    <string name="overlay_mode_option_definitions">Définitions</string>
+    <string name="overlay_mode_option_none">Aucune</string>
+    <string name="capture_overlay_pill_collapsed_cd">Superpositions : <xliff:g id="mode" example="Translation">%1$s</xliff:g>. Appuyez pour modifier.</string>
+    <string name="capture_overlay_pill_collapse_cd">Masquer les options de superposition</string>
 
     <string name="settings_hide_overlays_during_auto_mode">Masquer les superpositions en mode automatique</string>
 
@@ -1352,6 +1468,10 @@
     <string name="settings_edge_indicator_title">Indicateur de bordure</string>
 
     <string name="settings_edge_indicator_subtitle">Affiche une légère lueur autour de l\'écran tant que la superposition est visible.</string>
+
+    <string name="settings_auto_copy_title">Copie automatique dans le presse-papiers</string>
+
+    <string name="settings_auto_copy_subtitle">Copie le texte original après chaque capture, sauf pendant la traduction automatique.</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          HOTKEY SETUP DIALOG
@@ -1397,9 +1517,19 @@
 
     <string name="cd_toggle_original_visibility">Afficher ou masquer l\'original</string>
 
+    <string name="header_action_hide_original">Masquer l\'original</string>
+
+    <string name="header_action_show_original">Afficher l\'original</string>
+
+    <string name="header_action_hide_translation">Masquer la traduction</string>
+
+    <string name="header_action_show_translation">Afficher la traduction</string>
+
     <string name="cd_toggle_words_visibility">Afficher ou masquer les mots</string>
 
     <string name="cd_close">Fermer</string>
+
+    <string name="cd_open_in_app">Ouvrir dans l\'application</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          REGION-PICKER ROW — per-row icon contentDescriptions
@@ -1579,11 +1709,17 @@
     <string name="settings_header_support">Assistance</string>
 
     <string name="settings_header_configure">Configurer</string>
+    <string name="settings_header_learning">Apprentissage des langues</string>
     <string name="settings_cell_appearance">Apparence</string>
     <string name="settings_cell_hotkeys">Raccourcis</string>
     <string name="settings_cell_capture_overlay">Capture et superposition</string>
     <string name="settings_cell_anki">Cartes Anki</string>
     <string name="settings_cell_translation_services">Services de traduction</string>
+    <string name="settings_cell_ask">Questions</string>
+    <plurals name="settings_ask_summary">
+        <item quantity="one"><xliff:g id="count" example="1">%d</xliff:g> question enregistrée</item>
+        <item quantity="other"><xliff:g id="count" example="3">%d</xliff:g> questions enregistrées</item>
+    </plurals>
     <string name="settings_cell_tts">Synthèse vocale</string>
     <string name="settings_yomitan_empty_summary">Importez des dictionnaires pour enrichir la recherche de mots</string>
     <plurals name="settings_yomitan_count_summary">
@@ -1603,22 +1739,27 @@
     <string name="settings_pt_cloud_summary_translation_only">Traduction uniquement</string>
 
     <string name="settings_pt_cloud_summary_ocr_only">OCR côté serveur uniquement</string>
+    <string name="settings_pt_cloud_summary_trial">Fin de l\'essai gratuit : <xliff:g id="end" example="Nov 3">%1$s</xliff:g></string>
+    <string name="settings_pt_cloud_summary_trial_ended">Essai terminé</string>
+    <string name="settings_pt_cloud_summary_inactive">Abonnement inactif</string>
+    <string name="settings_pt_cloud_summary_terms_required">Conditions non acceptées</string>
+    <string name="pt_cloud_headline">La puissance d\'un serveur pour le traitement d\'image et la traduction</string>
+    <string name="pt_cloud_intro">Les modèles de reconnaissance de texte et de traduction les plus précis sont trop lourds pour un appareil mobile. <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> les exécute plutôt sur un serveur : vous obtenez de meilleurs résultats, et tout le travail se fait hors de votre appareil.</string>
+    <string name="pt_cloud_features_title">Fonctionnalités</string>
 
-    <string name="pt_cloud_ocr_toggle_title">Reconnaître le texte</string>
+    <string name="pt_cloud_ocr_toggle_title">Traitement d\'image puissant</string>
 
-    <string name="pt_cloud_ocr_toggle_subtitle">Reconnaissance plus performante sur un GPU de serveur. Toute la puissance de votre appareil est réservée au jeu.</string>
+    <string name="pt_cloud_ocr_toggle_subtitle">Reconnaissance plus performante sur un GPU de serveur, sans solliciter votre appareil.</string>
 
-    <string name="pt_cloud_translate_toggle_title">Traduire le texte</string>
+    <string name="pt_cloud_translate_toggle_title">Traductions premium</string>
 
     <string name="pt_cloud_translate_toggle_subtitle">Modèles de traduction payants inclus : le meilleur est choisi pour chaque tâche.</string>
+    <string name="pt_cloud_privacy_features">Les captures d\'écran et le texte ne sont jamais stockés ni vendus.</string>
+    <string name="pt_cloud_features_paused_terms">En pause jusqu\'à l\'acceptation des conditions.</string>
 
     <string name="pt_cloud_ocr_row_subtitle">OCR côté serveur, aucune charge pour l\'appareil</string>
 
     <string name="pt_cloud_translate_row_subtitle_no_key">Les meilleurs modèles de traduction payants, déjà inclus</string>
-
-    <string name="pt_cloud_key_label">Clé client</string>
-
-    <string name="pt_cloud_key_hint">Collez la clé que vous avez reçue</string>
 
     <string name="pt_cloud_status_title">Service</string>
 
@@ -1629,12 +1770,72 @@
     <string name="pt_cloud_status_not_running">Arrêté</string>
 
     <string name="pt_cloud_status_unreachable">Connexion impossible</string>
+    <string name="pt_cloud_status_offline">Hors ligne pour le moment</string>
+    <string name="pt_cloud_status_closed">Fermé</string>
 
     <string name="pt_cloud_status_other">Réponse inattendue (<xliff:g id="http_code" example="500">%1$s</xliff:g>)</string>
 
     <string name="pt_cloud_status_checking">Vérification en cours</string>
 
     <string name="pt_cloud_status_unchecked">Non vérifié</string>
+    <string name="pt_cloud_account_title">Compte</string>
+    <string name="pt_cloud_email_label">Adresse e-mail</string>
+    <string name="pt_cloud_email_hint">vous@example.com</string>
+    <string name="pt_cloud_free_trial">Essayer <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> gratuitement</string>
+    <plurals name="pt_cloud_code_sent_to">
+        <item quantity="one">Nous avons envoyé un code à <xliff:g id="email" example="you@example.com">%1$s</xliff:g>. Il est valable <xliff:g id="minutes" example="1">%2$d</xliff:g> minute.</item>
+        <item quantity="other">Nous avons envoyé un code à <xliff:g id="email" example="you@example.com">%1$s</xliff:g>. Il est valable <xliff:g id="minutes" example="10">%2$d</xliff:g> minutes.</item>
+    </plurals>
+    <string name="pt_cloud_code_label">Code</string>
+    <string name="pt_cloud_start_free_trial">Commencer l\'essai gratuit</string>
+    <string name="pt_cloud_send_new_code">Envoyer un nouveau code</string>
+    <string name="pt_cloud_change_email">Utiliser une autre adresse e-mail</string>
+    <string name="pt_cloud_signed_in_with_key">Connecté avec une clé</string>
+    <string name="pt_cloud_trial_until">Essai gratuit jusqu\'au <xliff:g id="end" example="Nov 3, 3:42 PM">%1$s</xliff:g></string>
+    <string name="pt_cloud_member_until">Membre jusqu\'au <xliff:g id="end" example="Dec 5, 3:42 PM">%1$s</xliff:g></string>
+    <string name="pt_cloud_member">Membre</string>
+    <string name="pt_cloud_trial_ended_on">Essai terminé le <xliff:g id="date" example="Nov 3">%1$s</xliff:g></string>
+    <string name="pt_cloud_trial_ended">Essai terminé</string>
+    <string name="pt_cloud_inactive_since">Abonnement inactif depuis le <xliff:g id="date" example="Nov 3">%1$s</xliff:g></string>
+    <string name="pt_cloud_inactive">Aucun abonnement actif</string>
+    <string name="pt_cloud_terms_required">Conditions non acceptées</string>
+    <string name="pt_cloud_check_again">Vérifier à nouveau</string>
+    <string name="pt_cloud_join_pending">Déjà membre ? La prise en compte peut prendre quelques secondes.</string>
+    <string name="pt_cloud_terms_pending">Lisez et acceptez les conditions pour continuer à utiliser <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>.</string>
+    <string name="pt_cloud_show_terms">Consulter</string>
+    <string name="pt_cloud_join_title">Rejoindre <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g></string>
+    <string name="pt_cloud_after_trial_title">Après l\'essai</string>
+    <string name="pt_cloud_join_nudge_trial">Ajoutez un abonnement Ko-fi pour continuer à utiliser <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> après l\'essai.</string>
+    <string name="pt_cloud_join_title_lapsed">Continuez à utiliser <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g></string>
+    <string name="pt_cloud_join_nudge_lapsed">Ajoutez un abonnement Ko-fi pour réactiver ces fonctionnalités.</string>
+    <string name="pt_cloud_join_email_hint">Abonnez-vous avec l\'adresse <xliff:g id="email" example="you@example.com">%1$s</xliff:g> pour que votre abonnement soit rattaché automatiquement à ce compte.</string>
+    <string name="pt_cloud_join_email_hint_no_email">Abonnez-vous avec l\'adresse e-mail associée à votre clé pour que votre abonnement soit rattaché automatiquement à ce compte.</string>
+    <string name="pt_cloud_sign_out">Se déconnecter</string>
+    <string name="pt_cloud_sign_out_title">Se déconnecter de <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> ?</string>
+    <string name="pt_cloud_sign_out_message">Cet appareil oubliera sa clé. Votre compte reste inchangé, et vous pourrez vous reconnecter avec votre adresse e-mail.</string>
+    <string name="pt_cloud_signin_bad_email">Cela ne ressemble pas à une adresse e-mail.</string>
+    <string name="pt_cloud_signin_rate_limited">Trop de requêtes. Si vous avez reçu un code, saisissez-le ci-dessous ; sinon, envoyez-en un nouveau dans une minute.</string>
+    <string name="pt_cloud_signin_too_many_codes">Trop de codes ont été envoyés à cette adresse aujourd\'hui. Réessayez demain.</string>
+    <string name="pt_cloud_signin_offline_new"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> est hors ligne pour le moment : aucun nouveau compte ne peut être créé. Réessayez plus tard.</string>
+    <string name="pt_cloud_signin_mail_failed">Impossible d\'envoyer l\'e-mail. Réessayez dans une minute.</string>
+    <string name="pt_cloud_signin_unavailable">La connexion n\'est pas disponible pour le moment. Réessayez plus tard.</string>
+    <string name="pt_cloud_signin_unreachable">Impossible de joindre <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>. Vérifiez que vous êtes en ligne et réessayez.</string>
+    <string name="pt_cloud_signin_disabled">Ce compte ne peut pas se connecter. Si vous pensez qu\'il s\'agit d\'une erreur, contactez l\'assistance PlayTranslate.</string>
+    <string name="pt_cloud_code_invalid">Ce code n\'a pas fonctionné. Il est peut-être mal saisi ou expiré. Vérifiez-le, ou envoyez un nouveau code.</string>
+    <string name="pt_cloud_verify_offline"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> est hors ligne pour le moment. Votre code reste valable : réessayez dans une minute.</string>
+    <string name="pt_cloud_key_not_stored">Impossible d\'enregistrer la clé sur cet appareil. Envoyez un nouveau code.</string>
+    <string name="pt_cloud_account_unchecked">Impossible de vérifier le compte pour le moment.</string>
+    <string name="pt_cloud_key_no_longer_accepted">La clé de cet appareil n\'est plus acceptée. Reconnectez-vous.</string>
+    <string name="pt_cloud_terms_unavailable">Impossible de charger les conditions. Réessayez dans une minute.</string>
+    <string name="pt_cloud_terms_not_recorded">Impossible d\'enregistrer votre acceptation. Réessayez.</string>
+    <string name="pt_cloud_closed_title"><xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g> a fermé</string>
+    <string name="pt_cloud_closed_default">Le service n\'est plus disponible.</string>
+    <string name="pt_cloud_privacy_signin">Votre adresse e-mail sert à vous envoyer un code de connexion.</string>
+    <string name="pt_cloud_terms_title">Conditions et confidentialité</string>
+    <string name="pt_cloud_terms_agree">Accepter</string>
+    <string name="pt_cloud_agree_terms">J\'accepte les <xliff:g id="terms" example="Terms and Privacy">%1$s</xliff:g></string>
+    <string name="pt_cloud_terms_link">conditions d\'utilisation et la politique de confidentialité</string>
+    <string name="pt_cloud_agree_required">Acceptez les conditions pour continuer.</string>
 
     <string name="floating_menu_pt_cloud_available"><xliff:g id="service" example="NeonLens X Cloud">%1$s</xliff:g> : disponible</string>
 
@@ -1662,6 +1863,7 @@
     <string name="yomitan_category_kanji">Kanji</string>
     <string name="yomitan_category_frequency">Fréquence</string>
     <string name="yomitan_category_kanji_frequency">Fréquence des kanji</string>
+    <string name="yomitan_category_hanzi_frequency">Fréquence des hanzi</string>
     <string name="yomitan_category_pitch_accent">Accent tonal</string>
     <string name="yomitan_category_pronunciation">Prononciation</string>
     <string name="yomitan_importing_title">Importation du dictionnaire</string>
@@ -1687,7 +1889,9 @@
     <string name="yomitan_no_space_title">Espace insuffisant</string>
     <string name="yomitan_no_space_message">L\'importation de ce dictionnaire nécessite environ <xliff:g id="needed" example="180 MB">%1$s</xliff:g> d\'espace libre, mais seuls <xliff:g id="available" example="42 MB">%2$s</xliff:g> sont disponibles. Libérez de l\'espace et réessayez.</string>
     <string name="yomitan_single_dict_title">N\'afficher les définitions que d\'un seul dictionnaire</string>
-    <string name="yomitan_single_dict_subtitle">Les définitions proviennent du dictionnaire prioritaire ayant des résultats ; le dictionnaire intégré est la solution de secours finale</string>
+    <string name="yomitan_single_dict_subtitle">Les définitions proviennent du dictionnaire prioritaire ayant des résultats</string>
+    <string name="yomitan_builtin_title">Dictionnaire intégré</string>
+    <string name="yomitan_builtin_subtitle">Désactivé, il ne sert que pour les mots introuvables ailleurs</string>
     <string name="yomitan_styling_title">Style du dictionnaire</string>
     <string name="yomitan_styling_subtitle">Afficher les définitions avec la mise en page et le style propres à chaque dictionnaire. S\'applique aux dictionnaires importés à partir de maintenant ; désactivez cette option pour toujours utiliser du texte brut</string>
     <string name="yomitan_auto_update_label">Mise à jour automatique</string>
@@ -1882,8 +2086,7 @@
 
     <string name="settings_anki_digest">Paquet <xliff:g id="deck_name" example="Vocabulary">%1$s</xliff:g> · Type de carte <xliff:g id="card_type_name" example="Lapis sentence">%2$s</xliff:g></string>
     <string name="settings_anki_default">Par défaut</string>
-    <string name="settings_anki_get_app_summary">Téléchargez AnkiDroid gratuitement sur Google Play</string>
-    <string name="settings_anki_grant_summary">Accordez les autorisations pour utiliser AnkiDroid</string>
+    <string name="settings_anki_setup_summary">Enregistrez mots et phrases à réviser</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          SETTINGS — Text-to-Speech section
@@ -1898,13 +2101,29 @@
     <string name="tts_voice_default_subtitle">La voix par défaut du moteur</string>
 
     <string name="tts_voice_needs_download">Téléchargement requis</string>
+    <string name="tts_voice_quality_very_high">Très haute qualité</string>
+    <string name="tts_voice_quality_high">Haute qualité</string>
+    <string name="tts_voice_quality_normal">Qualité standard</string>
+    <string name="tts_voice_quality_low">Basse qualité</string>
+    <string name="tts_voice_quality_very_low">Très basse qualité</string>
+
+    <string name="tts_voice_online">En ligne</string>
+
+    <string name="tts_voice_offline">Hors ligne</string>
 
     <string name="tts_no_engine_row_subtitle">Aucun moteur vocal disponible. Appuyez pour en ajouter un.</string>
 
-    <string name="tts_voice_picker_title">Voix</string>
-
-    <string name="tts_voices_section_header">VOIX EN <xliff:g id="language" example="JAPANESE">%1$s</xliff:g></string>
     <string name="tts_speed_title">Vitesse</string>
+
+    <string name="tts_auto_play_header">Lecture automatique</string>
+
+    <string name="tts_auto_play_words_title">Mots</string>
+
+    <string name="tts_auto_play_words_subtitle">Lit à voix haute chaque mot que vous recherchez.</string>
+
+    <string name="tts_auto_play_original_title">Texte original</string>
+
+    <string name="tts_auto_play_original_subtitle">Lit à voix haute le texte original après chaque capture, sauf pendant la traduction automatique.</string>
 
     <string name="tts_no_engine_dialog_title">Pas de synthèse vocale</string>
 
@@ -2135,10 +2354,79 @@
 
     <string name="audio_source_tts_name">Synthèse vocale</string>
     <string name="audio_source_commons_name">Wikimedia Commons</string>
+    <string name="audio_source_voice_service_name">Service vocal IA</string>
+    <string name="audio_error_playing">Impossible de lire cet audio</string>
+    <string name="voice_service_connect_title">Connecter un service vocal</string>
+    <string name="voice_service_connect_subtitle">Utilisez une voix IA en ligne avec votre propre clé d\'API</string>
+    <string name="voice_service_settings_row">Paramètres du service</string>
+    <string name="voice_service_no_voices">Aucune voix</string>
+    <string name="voice_service_no_voices_subtitle">Le service n\'a renvoyé aucune voix pour ce compte. Ajoutez des voix à votre compte sur le site du service, ou saisissez des identifiants de voix dans « Paramètres du service ».</string>
+    <string name="tts_no_engine_row_title">Aucun moteur de synthèse vocale</string>
+    <string name="voice_service_failed_title">Le service vocal n\'a pas répondu</string>
+    <string name="voice_service_failure_auth">Le service a refusé la clé d\'API.</string>
+    <string name="voice_service_failure_rate_limited">Le service a atteint sa limite de requêtes ou épuisé son quota.</string>
+    <string name="voice_service_failure_timeout">Le service n\'a pas répondu à temps.</string>
+    <string name="voice_service_failure_unreachable">Impossible de joindre le service. Vérifiez l\'URL et votre connexion.</string>
+    <string name="voice_service_failure_server_error">Le service a rencontré une erreur (HTTP <xliff:g id="status" example="503">%1$d</xliff:g>).</string>
+    <string name="voice_service_failure_rejected">Le service a refusé la requête (HTTP <xliff:g id="status" example="400">%1$d</xliff:g>).</string>
+    <string name="voice_service_failure_rejected_asked">La requête demandait la voix <xliff:g id="voice" example="Coral">%1$s</xliff:g> et le modèle <xliff:g id="model" example="gpt-4o-mini-tts">%2$s</xliff:g>. Si le service ne propose pas l\'un des deux, choisissez une autre voix ici, ou un autre modèle dans « Paramètres du service ».</string>
+    <string name="voice_service_failure_no_request">La requête n\'a pas pu être envoyée. Vérifiez l\'URL du service.</string>
+    <string name="voice_service_failure_bad_response">Le service n\'a pas renvoyé d\'audio utilisable par l\'application (MP3, WAV, Ogg ou M4A).</string>
+    <string name="voice_service_failure_bad_list">La réponse du service n\'est pas une liste que l\'application peut lire.</string>
+    <string name="voice_service_row_service">Service</string>
+    <string name="voice_service_preset_openai">Compatible <xliff:g id="brand_openai" example="OpenAI">OpenAI</xliff:g></string>
+    <string name="voice_service_preset_elevenlabs">Compatible <xliff:g id="brand_elevenlabs" example="ElevenLabs">ElevenLabs</xliff:g></string>
+    <string name="voice_service_url_label">URL de la requête</string>
+    <string name="voice_service_api_key_label">Clé d\'API</string>
+    <string name="voice_service_row_model">Modèle</string>
+    <string name="voice_service_model_none">Choisir</string>
+    <string name="voice_service_instructions_label">Instructions pour la voix</string>
+    <string name="voice_service_advanced_header">Avancé</string>
+    <string name="voice_service_request_label">Requête</string>
+    <string name="voice_service_request_legend">Lignes d\'en-tête, puis le corps JSON. L\'application remplit {text}, {voice}, {model}, {instructions}, {speed}, {language}, {language_name} et {key}.</string>
+    <string name="voice_service_manual_voices_label">Identifiants de voix, un par ligne</string>
+    <string name="voice_service_manual_voices_hint">Pour un service qui ne peut pas lister ses propres voix. Ces identifiants s\'ajoutent aux voix que l\'application connaît déjà pour ce service.</string>
+    <string name="voice_service_remove">Retirer le service</string>
+    <string name="voice_service_remove_confirm_title">Retirer le service vocal ?</string>
+    <string name="voice_service_remove_confirm_message">Sa clé d\'API est supprimée, et chaque langue qui utilise l\'une de ses voix revient à la voix de l\'appareil.</string>
+    <string name="voice_service_cannot_save_title">Impossible d\'enregistrer pour l\'instant</string>
+    <string name="voice_service_issue_bad_url">L\'URL de la requête doit être une adresse https, ou une adresse http sur votre propre réseau.</string>
+    <string name="voice_service_issue_no_text">La requête doit contenir {text}, dans l\'URL ou dans le corps.</string>
+    <string name="voice_service_issue_text_in_header">{text} et {instructions} ne peuvent pas figurer dans une ligne d\'en-tête.</string>
+    <string name="voice_service_issue_header_not_ascii">La clé d\'API contient un caractère qui ne peut pas être envoyé. Collez-la à nouveau sans espaces ni sauts de ligne.</string>
+    <string name="voice_service_issue_no_model">Choisissez un modèle.</string>
+    <string name="voice_service_no_model_list_type_model">Le service n\'a pas renvoyé de liste de modèles. Appuyez sur « Modèle » et saisissez l\'identifiant du modèle.</string>
+    <string name="voice_service_unchecked_title">La clé n\'a pas pu être vérifiée</string>
+    <string name="voice_service_unchecked_message">Le service n\'a pas renvoyé de liste de modèles : l\'URL et la clé d\'API n\'ont donc pas pu être vérifiées.</string>
+    <string name="voice_service_no_key_entered">Aucune clé d\'API n\'est saisie.</string>
+    <string name="voice_service_model_not_listed_title">Ce modèle ne figure pas dans la liste du service</string>
+    <string name="voice_service_model_not_listed_message">La liste des modèles du service ne contient pas <xliff:g id="model" example="tts-1-hd">%1$s</xliff:g>. Si vous enregistrez, les requêtes de synthèse vocale risquent d\'être refusées. Pour choisir un modèle de la liste, annulez et appuyez sur « Modèle ».</string>
+    <string name="voice_service_voices_not_taken_title">Certaines voix ne fonctionnent pas avec ce modèle</string>
+    <string name="voice_service_voices_not_taken_message">Le modèle <xliff:g id="model" example="tts-1">%1$s</xliff:g> ne peut pas utiliser les voix ci-dessous. Si vous enregistrez, chacune de ces langues reviendra à la voix de l\'appareil.</string>
+    <string name="voice_service_key_not_stored">La clé d\'API n\'a pas pu être stockée de façon sécurisée sur cet appareil : rien n\'a été enregistré.</string>
+    <string name="voice_service_model_other_label">Autre identifiant de modèle</string>
+    <string name="voice_service_model_use">Utiliser</string>
     <string name="audio_no_results">Aucun résultat</string>
     <string name="audio_source_picker_title">Audio</string>
     <string name="audio_loading">Chargement…</string>
     <string name="audio_error_loading">Chargement impossible</string>
+    <string name="audio_source_local_name">Fichier android.db</string>
+    <string name="tts_recordings_section_header">Enregistrements importés</string>
+    <string name="local_audio_load_title">Charger un fichier android.db</string>
+    <string name="local_audio_load_subtitle">Si vous avez un fichier android.db d\'enregistrements vocaux, vous pouvez le charger ici. Vous devez vous procurer ce fichier vous-même. Cela ne fonctionne que pour les mots, et tout mot sans entrée dans le fichier android.db sera lu selon vos autres paramètres de synthèse vocale.</string>
+    <string name="local_audio_loaded_digest">Fichier android.db chargé</string>
+    <string name="local_audio_importing_title">Chargement du fichier android.db</string>
+    <string name="local_audio_copying_message"><xliff:g id="copied" example="1.2 GB">%1$s</xliff:g> sur <xliff:g id="total" example="5.8 GB">%2$s</xliff:g> copiés</string>
+    <string name="local_audio_checking_message">Vérification du fichier…</string>
+    <string name="local_audio_read_problem">Échec de la lecture de ce fichier : <xliff:g id="cause" example="database disk image is malformed">%1$s</xliff:g></string>
+    <string name="local_audio_remove">Supprimer le fichier android.db</string>
+    <string name="local_audio_remove_confirm_title">Supprimer le fichier android.db ?</string>
+    <string name="local_audio_remove_confirm_message">Le fichier est supprimé de l\'application, et chaque mot est de nouveau prononcé par la synthèse vocale.</string>
+    <string name="local_audio_import_failed_title">Impossible de charger le fichier</string>
+    <string name="local_audio_error_not_database">Ce n\'est pas un fichier android.db d\'enregistrements vocaux.</string>
+    <string name="local_audio_error_invalid_format">Cette base de données n\'est pas un fichier android.db d\'enregistrements vocaux (<xliff:g id="reason" example="no such table: android">%1$s</xliff:g>).</string>
+    <string name="local_audio_error_incomplete">Ce fichier est incomplet : <xliff:g id="have" example="2.1 GB">%1$s</xliff:g> sur <xliff:g id="expected" example="5.8 GB">%2$s</xliff:g>. Procurez-vous le fichier complet, puis chargez-le à nouveau.</string>
+    <string name="local_audio_error_copy">Le fichier n\'a pas pu être copié.</string>
 
     <string name="process_text_translation_failed">Impossible de traduire le texte sélectionné. Vérifiez votre connexion ou vos paramètres de langue.</string>
 
@@ -2165,6 +2453,32 @@
     <string name="pos_abbreviation">Abréviation</string>
     <string name="pos_contraction">Contraction</string>
     <string name="pos_auxiliary">Auxiliaire</string>
+    <string name="pos_transitive">Transitif</string>
+    <string name="pos_intransitive">Intransitif</string>
+    <string name="pos_copula">Copule</string>
+    <string name="pos_unclassified">Non classé</string>
+    <string name="pos_suru_verb">Verbe suru</string>
+    <string name="pos_su_verb">Verbe su</string>
+    <string name="pos_kuru_verb">Verbe kuru</string>
+    <string name="pos_zuru_verb">Verbe zuru</string>
+    <string name="pos_ichidan_verb">Verbe ichidan</string>
+    <string name="pos_ichidan_verb_special">Verbe ichidan (spécial)</string>
+    <string name="pos_godan_verb">Verbe godan</string>
+    <string name="pos_godan_verb_special">Verbe godan (spécial)</string>
+    <string name="pos_godan_verb_irregular">Verbe godan (irrégulier)</string>
+    <string name="pos_nidan_verb">Verbe nidan</string>
+    <string name="pos_yodan_verb">Verbe yodan</string>
+    <string name="pos_nu_verb">Verbe en -nu</string>
+    <string name="pos_ri_verb">Verbe ri</string>
+    <string name="pos_i_adjective">Adjectif en -i</string>
+    <string name="pos_na_adjective">Adjectif en -na</string>
+    <string name="pos_no_adjective">Adjectif en -no</string>
+    <string name="pos_taru_adjective">Adjectif en -taru</string>
+    <string name="pos_ku_adjective">Adjectif en -ku</string>
+    <string name="pos_shiku_adjective">Adjectif en -shiku</string>
+    <string name="pos_nari_adjective">Adjectif en -nari</string>
+    <string name="pos_prenominal">Prénominal</string>
+    <string name="pos_to_adverb">Adverbe en -to</string>
     <string name="misc_kana_only">Kana uniquement</string>
     <string name="misc_kanji_only">Kanji uniquement</string>
     <string name="misc_colloquial">Familier</string>

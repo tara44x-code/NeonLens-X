@@ -88,17 +88,6 @@ class SettingsBottomSheet : DialogFragment() {
     private var healthRecorder: com.playtranslate.capture.GameAudioRecorder? = null
     private val onGameAudioHealthChanged: () -> Unit = { renderer?.refreshOverlayIconState() }
 
-    private val requestAnkiPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            // Unlock the cell, then push the detail page as if the now-unlocked
-            // cell were tapped. See [openAnkiSettingsPage].
-            rootVm.refresh()
-            openAnkiSettingsPage()
-        }
-    }
-
     /** RECORD_AUDIO for the audio row's repair tap (mirrors
      *  AnkiSettingsActivity's RequestPermission idiom). The mic is the one
      *  gate the recorder can never prompt for itself, and it can go missing
@@ -119,22 +108,6 @@ class SettingsBottomSheet : DialogFragment() {
                 android.widget.Toast.LENGTH_LONG,
             ).show()
         }
-    }
-
-    /** Voice picker now returns the choice via setResult rather than
-     *  writing the pref directly — Settings persists from its callback
-     *  and refreshes the TTS row. The pref key is keyed by source lang;
-     *  we snapshot the lang at launch time. */
-    private var ttsVoicePickerLang: com.playtranslate.language.SourceLangId? = null
-    private val ttsVoicePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val lang = ttsVoicePickerLang.also { ttsVoicePickerLang = null }
-            ?: return@registerForActivityResult
-        if (result.resultCode != android.app.Activity.RESULT_OK) return@registerForActivityResult
-        val picked = result.data?.getStringExtra(TtsVoiceActivity.EXTRA_PICKED_VOICE)
-        Prefs(requireContext()).setTtsVoiceName(lang, picked)
-        rootVm.refresh()
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────
@@ -339,6 +312,11 @@ class SettingsBottomSheet : DialogFragment() {
                         android.content.Intent(requireContext(), TranslationServicesActivity::class.java)
                     )
                 }
+                override fun openAskSettings() {
+                    startActivity(
+                        android.content.Intent(requireContext(), AskSettingsActivity::class.java)
+                    )
+                }
                 override fun openCloudSettings() {
                     startActivity(
                         android.content.Intent(requireContext(), PtCloudSettingsActivity::class.java)
@@ -346,24 +324,16 @@ class SettingsBottomSheet : DialogFragment() {
                 }
                 override fun onSourceLangChanged() { this@SettingsBottomSheet.onSourceLangChanged?.invoke() }
                 override fun onScreenModeChanged() { this@SettingsBottomSheet.onScreenModeChanged?.invoke() }
-                override fun requestAnkiPermission() {
-                    requestAnkiPermission.launch(AnkiManager.PERMISSION)
-                }
                 override fun openLanguageSetup(mode: String) {
                     setLanguageDelegate()
                     LanguageSetupActivity.launch(requireContext(), mode)
                 }
                 override fun openTtsVoicePicker() {
+                    // The page reads the language's stored voice and writes
+                    // its own Save; this sheet's onResume refresh redraws
+                    // the Text-to-speech row when it returns.
                     val ctx = requireContext()
-                    val lang = Prefs(ctx).sourceLangId
-                    ttsVoicePickerLang = lang
-                    ttsVoicePickerLauncher.launch(
-                        TtsVoiceActivity.intent(ctx, lang, Prefs(ctx).ttsVoiceName(lang)),
-                    )
-                }
-                override fun openTtsSetup() {
-                    val act = activity ?: return
-                    showTtsNoEngineDialog(TtsAlertTarget.InActivity(act)) { }
+                    startActivity(TtsVoiceActivity.intent(ctx, Prefs(ctx).sourceLangId))
                 }
                 override fun onUpdateLanguagePacksTapped(
                     stalePacks: List<com.playtranslate.language.StalePack>
@@ -419,12 +389,9 @@ class SettingsBottomSheet : DialogFragment() {
         }
     }
 
-    /** Push the Anki detail page (deck / card-type / field-mapping). Shared by
-     *  the [SettingsRenderer.Callbacks.openAnkiSettings] cell tap and the
-     *  post-grant path in [requestAnkiPermission], so granting access from the
-     *  Settings cell lands the user straight in setup — exactly as if they'd
-     *  tapped the now-unlocked cell. The word-review and translation-result
-     *  grant flows use their own launchers and are unaffected. */
+    /** Push the Anki page (the Anki app, deck / card-type / field-mapping,
+     *  audio): the [SettingsRenderer.Callbacks.openAnkiSettings] cell tap,
+     *  in every state of the chosen Anki app. */
     private fun openAnkiSettingsPage() {
         startActivity(
             android.content.Intent(requireContext(), AnkiSettingsActivity::class.java)

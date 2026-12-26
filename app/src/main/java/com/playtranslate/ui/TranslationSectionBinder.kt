@@ -13,7 +13,6 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import com.google.android.material.card.MaterialCardView
 import com.playtranslate.Prefs
 import com.playtranslate.R
@@ -31,8 +30,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** A results section card's fill at [alpha] (0 to 1) of the theme's card
- *  colour: what the capture sheet tints every section's card with so its
- *  frosted backdrop shows faintly through. */
+ *  colour: what the capture sheet tints its section cards with so its
+ *  frosted backdrop shows faintly through. Its Words card is the exception:
+ *  this fill over the sheet's own colour, opaque ([WordRowsBinder]). */
 internal fun sectionCardFill(ctx: Context, alpha: Float): Int {
     val card = ctx.themeColor(R.attr.ptCard)
     return Color.argb(
@@ -97,6 +97,10 @@ class TranslationSectionBinder(
     private val sourceNoteRow: View = root.findViewById(R.id.sourceNoteRow)
     private val tvSourceNote: TextView = root.findViewById(R.id.tvSourceNote)
     private val btnSourceOcr: ImageView = root.findViewById(R.id.btnSourceOcr)
+    // "Translated by <service>" + gear, under the translation: the row
+    // [tvTranslationNote] sits in.
+    private val translationNoteRow: View = root.findViewById(R.id.translationNoteRow)
+    private val btnTranslationService: ImageView = root.findViewById(R.id.btnTranslationService)
 
     // ── Header actions (fold priority order; eyes pinned) ────────────────
 
@@ -114,9 +118,6 @@ class TranslationSectionBinder(
         R.id.btnEditOriginal, R.drawable.ic_edit,
         ctx.getString(R.string.header_action_edit),
         ctx.getString(R.string.cd_edit_original),
-    )
-    private val sourceAnki = HeaderAction(
-        R.id.btnAnkiOriginal, R.drawable.ic_card_stack_add, ctx.getString(R.string.cd_add_to_anki),
     )
     private val sourceEye = HeaderAction(
         R.id.btnToggleOriginal, R.drawable.ic_visibility,
@@ -137,9 +138,6 @@ class TranslationSectionBinder(
     private val textSizeInSource = HeaderAction(
         R.id.btnFontSizeOriginal, R.drawable.ic_format_size, ctx.getString(R.string.cd_text_size),
     )
-    private val targetAnki = HeaderAction(
-        R.id.btnAnkiTranslation, R.drawable.ic_card_stack_add, ctx.getString(R.string.cd_add_to_anki),
-    )
     private val textSize = HeaderAction(
         R.id.btnFontSize, R.drawable.ic_format_size, ctx.getString(R.string.cd_text_size),
     )
@@ -157,6 +155,8 @@ class TranslationSectionBinder(
         // are tinted by their row for the same reason.)
         btnSourceOcr.imageTintList =
             ColorStateList.valueOf(ctx.themeColor(R.attr.ptTextHint))
+        btnTranslationService.imageTintList =
+            ColorStateList.valueOf(ctx.themeColor(R.attr.ptTextHint))
         // Neither whole-result action is offered until a host says so
         // (show-on-screen via setShowOnScreenAvailable, text size via
         // onChooseFontSize), which is what [syncResultActions] then decides.
@@ -166,10 +166,10 @@ class TranslationSectionBinder(
         // The Original header takes the two whole-result actions at its
         // tail, so they are the first to fold behind ⋯ in the busier header.
         sourceRow.setActions(
-            listOf(furigana, speak, edit, sourceAnki, showOnScreenInSource, textSizeInSource, sourceEye),
+            listOf(furigana, speak, edit, showOnScreenInSource, textSizeInSource, sourceEye),
             R.id.btnMoreOriginal,
         )
-        targetRow.setActions(listOf(showOnScreen, targetAnki, textSize, targetEye), R.id.btnMoreTranslation)
+        targetRow.setActions(listOf(showOnScreen, textSize, targetEye), R.id.btnMoreTranslation)
         sourceRow.onMoreClick = ::toggleOverflow
         targetRow.onMoreClick = ::toggleOverflow
     }
@@ -217,6 +217,44 @@ class TranslationSectionBinder(
      *  Each surface opens its own OCR picker. Null → the row is inert. */
     var onChooseOcr: (() -> Unit)? = null
 
+    /** Invoked when the user taps the translation's attribution row (text
+     *  or gear). Each surface opens its translation service picker
+     *  ([TranslationPicker]), whose pick runs the result on show through
+     *  that one service. Null → no gear and the row is inert. */
+    var onChooseTranslation: (() -> Unit)? = null
+        set(value) {
+            field = value
+            applyTranslationServiceGear()
+        }
+
+    /** Whether the surface offers the translation service picker right now:
+     *  false where a pick could not stand (auto-translate is feeding the
+     *  page, whose next read would replace it) or could not reach what the
+     *  surface shows (the camera and import reviews paint their boxes from
+     *  translations of their own). The gear goes and comes with it on the
+     *  row already bound. */
+    var translationPickerOffered: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            applyTranslationServiceGear()
+        }
+
+    /** Whether the row bound last credits a translation a service can be
+     *  picked for: a label on show, and no pick of this result still
+     *  running ([bindTargetReady]). */
+    private var translationCredited = false
+
+    /** The gear and the row's tap, from everything that decides them: the
+     *  row as bound ([translationCredited]), the surface's offer
+     *  ([translationPickerOffered]) and its having a picker to open
+     *  ([onChooseTranslation]). */
+    private fun applyTranslationServiceGear() {
+        val canChoose = translationCredited && translationPickerOffered && onChooseTranslation != null
+        btnTranslationService.visibility = if (canChoose) View.VISIBLE else View.GONE
+        translationNoteRow.isClickable = canChoose
+    }
+
     /** Invoked when the user taps a language section header — `isSource = true` for the
      *  source (original) header, false for the target (translation) header. Each surface
      *  opens the language picker for that side. Null → the headers are inert. */
@@ -250,14 +288,18 @@ class TranslationSectionBinder(
         val inTarget = !prefs.hideTranslationSection
         val inSource = !inTarget && !prefs.hideOriginalSection
         val sizeOffered = onChooseFontSize != null
-        textSize.available = sizeOffered && inTarget
-        textSizeInSource.available = sizeOffered && inSource
+        // The compact page has no headers to choose between: its one Text
+        // size stands for both, so whoever lists it holds one model.
+        textSize.available = sizeOffered && (inTarget || (compact && inSource))
+        textSizeInSource.available = sizeOffered && inSource && !compact
         showOnScreen.available = showOnScreenOffered && inTarget
         showOnScreenInSource.available = showOnScreenOffered && inSource
     }
 
     init {
         sourceNoteRow.setOnClickListener { onChooseOcr?.invoke() }
+        translationNoteRow.setOnClickListener { onChooseTranslation?.invoke() }
+        applyTranslationServiceGear()
         labelOriginal.setOnClickListener { onChooseLanguage?.invoke(true) }
         labelTranslation.setOnClickListener { onChooseLanguage?.invoke(false) }
         for (size in listOf(textSize, textSizeInSource)) {
@@ -328,7 +370,6 @@ class TranslationSectionBinder(
     fun applyOriginalVisibility() {
         val hidden = prefs.hideOriginalSection
         cardOriginal.visibility = if (hidden) View.GONE else View.VISIBLE
-        sourceAnki.available = !hidden
         edit.available = editAvailable && !hidden
         speak.available = !hidden
         val hintKind = SourceLanguageProfiles[prefs.sourceLangId].hintTextKind
@@ -345,6 +386,11 @@ class TranslationSectionBinder(
             )
         }
         sourceEye.icon = if (hidden) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+        // The eye's name where it is listed in a menu (the compact page's);
+        // inline it is its icon and its spoken name, which stay.
+        sourceEye.label = ctx.getString(
+            if (hidden) R.string.header_action_show_original else R.string.header_action_hide_original,
+        )
         sourceRow.labelDimmed = hidden
         syncResultActions()
     }
@@ -438,13 +484,14 @@ class TranslationSectionBinder(
     fun applyTranslationVisibility() {
         val hidden = prefs.hideTranslationSection
         cardTranslation.visibility = if (hidden) View.GONE else View.VISIBLE
-        // The add-to-Anki action goes with the card; its space returns to the
-        // fit, and the eye stays put either way (pinned at the end).
-        targetAnki.available = !hidden
         // Text size and Show on screen survive the hide, in the Original
         // header: the size range governs the SOURCE text too, and the boxes
-        // present the whole result.
+        // present the whole result. The eye stays put either way (pinned at
+        // the end).
         targetEye.icon = if (hidden) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+        targetEye.label = ctx.getString(
+            if (hidden) R.string.header_action_show_translation else R.string.header_action_hide_translation,
+        )
         targetRow.labelDimmed = hidden
         syncResultActions()
     }
@@ -491,37 +538,56 @@ class TranslationSectionBinder(
 
     /** Bind the target text + note for a Ready result. A blank translation means a
      *  re-translate is in flight (edit commit): show the "Translating…"
-     *  placeholder and suppress the now-stale backend label. */
-    fun bindTargetReady(result: TranslationResult) {
+     *  placeholder and suppress the now-stale backend label.
+     *
+     *  [picking]: a service the user picked is translating this result again
+     *  ([ChosenServiceTranslation]). The result is not changed while it runs,
+     *  so its translation stays on show, dimmed, and the row under it says
+     *  "Translating…" in place of the credit, without the gear. The card
+     *  keeps its size, and what lands replaces the whole of it at once. */
+    fun bindTargetReady(result: TranslationResult, picking: Boolean = false) {
         val retranslating = result.translatedText.isBlank()
         tvTranslation.text =
             if (retranslating) ctx.getString(R.string.status_translating)
             else result.translatedText
+        tvTranslation.alpha = if (picking && !retranslating) PICKING_TEXT_ALPHA else 1f
         val warning = result.note
         val sourceLabel = result.backendDisplayName?.let {
             ctx.getString(R.string.translation_source_label, it)
         }
-        val bottomLabel = if (retranslating) null else (warning ?: sourceLabel)
+        val credit = if (retranslating) null else (warning ?: sourceLabel)
+        val bottomLabel = if (picking && credit != null) ctx.getString(R.string.status_translating) else credit
         tvTranslationNote.text = bottomLabel ?: ""
-        tvTranslationNote.visibility = if (bottomLabel != null) View.VISIBLE else View.GONE
+        translationNoteRow.visibility = if (bottomLabel != null) View.VISIBLE else View.GONE
         tvTranslationNote.setTypeface(
             null,
-            if (warning == null && sourceLabel != null) Typeface.ITALIC else Typeface.NORMAL,
+            if (!picking && warning == null && sourceLabel != null) Typeface.ITALIC else Typeface.NORMAL,
         )
+        translationCredited = credit != null && !picking
+        applyTranslationServiceGear()
     }
 
     /** Target placeholder while a translation is still pending (drag-sentence /
      *  Translating state). */
     fun setTargetTranslatingPlaceholder() {
         tvTranslation.text = ctx.getString(R.string.status_translating)
+        tvTranslation.alpha = 1f
         tvTranslationNote.text = ""
-        tvTranslationNote.visibility = View.GONE
+        translationNoteRow.visibility = View.GONE
+        translationCredited = false
+        applyTranslationServiceGear()
     }
 
-    /** Update both section headers to the current source/target language names. */
+    /** Update both section headers to the current source/target languages.
+     *  A header names the language alone, "Chinese" and never "Chinese
+     *  (Simplified)": it shares its row with the section's actions, which fold
+     *  behind ⋯ as the name grows, and a tap on it opens the picker, where the
+     *  script is named. */
     fun updateLabels() {
-        labelOriginal.text = sourceLangLocalizedDisplayName()
-        labelTranslation.text = targetLangDisplayName()
+        labelOriginal.text = prefs.sourceLangId.languageName(Locale.forLanguageTag(prefs.targetLang))
+        labelTranslation.text = prefs.targetLang.let { code ->
+            ChineseScriptVariant.targetLanguageName(code, Locale.forLanguageTag(code))
+        }
     }
 
     // ── Convenience for surfaces that bind a whole result at once (panel) ─
@@ -529,11 +595,16 @@ class TranslationSectionBinder(
     /** Bind a Ready result: source + attribution row + target + labels +
      *  the persisted section visibilities. [canReOcr]: whether a switch of
      *  OCR tool can act on this result (the host still holds the capture);
-     *  the panel's default is "a cached screenshot exists". */
-    fun bindResult(result: TranslationResult, canReOcr: Boolean = result.screenshotPath != null) {
+     *  the panel's default is "a cached screenshot exists". [picking]: a
+     *  service the user picked is translating it again ([bindTargetReady]). */
+    fun bindResult(
+        result: TranslationResult,
+        canReOcr: Boolean = result.screenshotPath != null,
+        picking: Boolean = false,
+    ) {
         bindSource(result.segments)
         bindSourceOcr(result.ocrProvenance, canReOcr = canReOcr)
-        bindTargetReady(result)
+        bindTargetReady(result, picking)
         updateLabels()
         applyOriginalVisibility()
         applyTranslationVisibility()
@@ -581,32 +652,111 @@ class TranslationSectionBinder(
         )
     }
 
+    // ── The compact page ─────────────────────────────────────────────────
+
+    /**
+     * The compact look, for a host with a bar of its own to hold the
+     * headers' actions (the detached window): the two language headers are
+     * gone and the Original and the Translation are plain text on the
+     * surface, their cards' frames and inner side padding dropped. Nothing
+     * else changes: the same views, the same models, the same eyes. Applied
+     * once, when the page is built.
+     */
+    fun applyCompactLook() {
+        compact = true
+        // The host lists the eyes by name before there is any result, so
+        // their names and where Text size lives are read now, as the first
+        // result would read them.
+        applyOriginalVisibility()
+        applyTranslationVisibility()
+        sourceRow.visibility = View.GONE
+        targetRow.visibility = View.GONE
+        val v = (COMPACT_TEXT_V_PAD_DP * ctx.resources.displayMetrics.density).toInt()
+        for ((card, content) in listOf(cardOriginal to originalContent, cardTranslation to translationContent)) {
+            card.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+            card.strokeWidth = 0
+            card.radius = 0f
+            content.setPadding(0, v, 0, v)
+        }
+    }
+
+    /** Whether [applyCompactLook] was applied. */
+    private var compact = false
+
+    /**
+     * The headers' actions for a host that lists them itself, the compact
+     * page's with its headers gone ([applyCompactLook]): the same models the
+     * headers hold, so each runs, reads and comes and goes exactly as its
+     * button would. [speakAction] is Read aloud; [textActions] are the ones
+     * about how the texts show, in the order a list gives them: the ruby
+     * switch where the game language has one (read now), the two eyes, Text
+     * size. An action that is not [HeaderAction.available] there has nothing
+     * to act on for now (the Original hidden, both texts hidden); the host
+     * says so in its own way.
+     */
+    val speakAction: HeaderAction get() = speak
+    fun textActions(): List<HeaderAction> {
+        val hasRuby = SourceLanguageProfiles[prefs.sourceLangId].hintTextKind != HintTextKind.NONE
+        return listOfNotNull(furigana.takeIf { hasRuby }, sourceEye, targetEye, textSize)
+    }
+
+    /** The two header rows, which own those models: what follows the
+     *  actions' changes listens here. */
+    fun actionRows(): List<FoldingActionRow> = listOf(sourceRow, targetRow)
+
+    /** The two languages' whole names, script included ("Chinese
+     *  (Simplified)"), read now: for a host that names them where there is
+     *  room, as the detached window's menu rows do. The headers themselves
+     *  show less ([updateLabels]). */
+    val sourceLanguageName: CharSequence get() = sourceLangLocalizedDisplayName()
+    val targetLanguageName: CharSequence get() = targetLangDisplayName()
+
+    /**
+     * The compact page's fit to its scroll viewport, [viewportHeightPx]
+     * tall: stacked, the texts on show share it, an equal part each of what
+     * their own chrome (padding, the "Translated by" and "Scanned by" rows)
+     * leaves; [paired], side by side, each has the viewport's height less
+     * its own chrome to itself. Either way the two fit in view together down
+     * to the smallest text size. The source is measured with its ruby, as
+     * the capture sheet does: here the point is that it fits.
+     */
+    fun fitToRoom(viewportHeightPx: Int, paired: Boolean) {
+        val showTarget = !prefs.hideTranslationSection
+        val showSource = !prefs.hideOriginalSection
+        val shown = (if (showTarget) 1 else 0) + (if (showSource) 1 else 0)
+        if (shown == 0) return
+        if (paired) {
+            fitText(
+                translationTargetPx = (viewportHeightPx - targetContentOverhead()).coerceAtLeast(1),
+                sourceTargetPx = (viewportHeightPx - sourceContentOverhead()).coerceAtLeast(1),
+            )
+            return
+        }
+        val chrome = (if (showTarget) targetContentOverhead() else 0) +
+            (if (showSource) sourceContentOverhead() else 0)
+        val each = ((viewportHeightPx - chrome) / shown).coerceAtLeast(1)
+        fitText(translationTargetPx = each, sourceTargetPx = each)
+    }
+
     // ── Buttons + text fitting ───────────────────────────────────────────
 
-    /** Wire the header actions: Add to Anki (tap = review, long-press =
-     *  one-tap) on both headers, Edit, the eyes, the furigana toggle and speak.
-     *  [onEdit] is what the source's Edit action does — the surface decides
-     *  what editing means (an Activity overlay in-app, an in-place IME over
-     *  the game). Copying lives on a long-press of each text. */
-    fun setupSectionButtons(
-        onEdit: () -> Unit,
-        onAddToAnki: () -> Unit,
-        onAnkiOneTap: () -> Unit,
-    ) {
-        for (anki in listOf(sourceAnki, targetAnki)) {
-            anki.onClick = { onAddToAnki() }
-            anki.onLongClick = { onAnkiOneTap() }
-        }
+    /** Wire the header actions: Edit, the eyes, the furigana toggle and
+     *  speak. [onEdit] is what the source's Edit action does — the surface
+     *  decides what editing means (an Activity overlay in-app, an in-place
+     *  IME over the game). Copying lives on a long-press of each text; Anki
+     *  is each surface's floating pill ([PillAnkiButton]), not a header
+     *  action. */
+    fun setupSectionButtons(onEdit: () -> Unit) {
         // TODO(device): tvOriginal is a ClickableTextView whose onTouchEvent
         // routes through a GestureDetector and always consumes the event. Long-
         // press copy relies on View.onTouchEvent's own long-press timer firing
         // via super.onTouchEvent; verify on-device that the word-tap path doesn't
         // suppress this long-click. Do NOT remove the word-tap handling.
         tvOriginal.setOnLongClickListener {
-            copyToClipboard(tvOriginal.text?.toString() ?: return@setOnLongClickListener true); true
+            copyToClipboard(ctx, tvOriginal.text?.toString() ?: return@setOnLongClickListener true); true
         }
         tvTranslation.setOnLongClickListener {
-            copyToClipboard(tvTranslation.text?.toString() ?: return@setOnLongClickListener true); true
+            copyToClipboard(ctx, tvTranslation.text?.toString() ?: return@setOnLongClickListener true); true
         }
         edit.onClick = { onEdit() }
         targetEye.onClick = { toggleTranslationHidden() }
@@ -622,6 +772,18 @@ class TranslationSectionBinder(
         }
         speaker = s
         speak.onClick = { s.toggle() }
+    }
+
+    /** A new capture's original [text] has arrived ([captureOriginalToRead]):
+     *  reads it aloud by itself when the user asked for that
+     *  ([Prefs.autoPlayOriginal]) and the section's Read aloud is on offer.
+     *  A hidden Original offers none ([applyOriginalVisibility]), so nothing
+     *  would show the read or stop it. The text is given, not read from the
+     *  view: the in-app page binds a result after the state that carries
+     *  it. Spoken in the language the Read aloud action speaks. */
+    fun autoPlayOriginal(text: String) {
+        if (!prefs.autoPlayOriginal || prefs.hideOriginalSection || text.isBlank()) return
+        speaker?.play(OriginalSpeaker.Request(text, prefs.sourceLangId))
     }
 
     /** Side-by-side / results-page: fit each text to its own target height with a
@@ -709,17 +871,18 @@ class TranslationSectionBinder(
      */
     fun targetContentOverhead(): Int {
         val live = translationContent.height - tvTranslation.height
-        if (tvTranslationNote.visibility == View.VISIBLE && tvTranslationNote.height == 0 &&
-            tvTranslationNote.text.isNotEmpty()
-        ) {
+        if (translationNoteRow.visibility == View.VISIBLE && translationNoteRow.height == 0) {
             val w = (translationContent.width - translationContent.paddingLeft - translationContent.paddingRight)
                 .coerceAtLeast(0)
-            tvTranslationNote.measure(
+            translationNoteRow.measure(
                 View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
-            val topMargin = (tvTranslationNote.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-            return live + tvTranslationNote.measuredHeight + topMargin
+            // As [sourceContentOverhead]: the row's bottom padding is tap
+            // area a negative bottom margin cancels, so both margins count.
+            val lp = translationNoteRow.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+            val vMargins = (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+            return live + translationNoteRow.measuredHeight + vMargins
         }
         return live
     }
@@ -798,12 +961,6 @@ class TranslationSectionBinder(
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
-    private fun copyToClipboard(text: String) {
-        val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PlayTranslate", text))
-        Toast.makeText(ctx, ctx.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-    }
-
     private fun sourceLangLocalizedDisplayName(): String =
         prefs.sourceLangId.displayName(Locale.forLanguageTag(prefs.targetLang))
 
@@ -826,5 +983,13 @@ class TranslationSectionBinder(
          *  selectable span (16sp) that resolves to ~0.06sp — still continuous
          *  enough for the panel's height animation to scale text smoothly. */
         const val BISECT_STEPS = 8
+
+        /** The room above and below each text of the compact page. */
+        const val COMPACT_TEXT_V_PAD_DP = 6f
+
+        /** The translation on show while a service the user picked is
+         *  translating it again: still readable, plainly not the final
+         *  word. */
+        const val PICKING_TEXT_ALPHA = 0.4f
     }
 }

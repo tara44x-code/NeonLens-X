@@ -73,6 +73,12 @@ class OverlayWorkspace(
     /** Invoked once, on any dismissal path. */
     var onDismiss: (() -> Unit)? = null
 
+    /** The top page went to its screen in the app (the header's
+     *  open-in-full button, [openTopPageInApp]), which is already started:
+     *  the owner closes this workspace as a teardown of its own, not the
+     *  user's close. Unset, the workspace closes itself. */
+    var onOpenedInApp: (() -> Unit)? = null
+
     private var dismissed = false
     private var animatingOut = false
 
@@ -117,6 +123,13 @@ class OverlayWorkspace(
      *  [updateHeader] swaps [leftIcon] per depth. */
     private val backBtn = FrameLayout(ctx)
     private val leftIcon = ImageView(ctx)
+
+    /** The header's right button, on a page that has a screen of its own
+     *  in the app ([WorkspacePage.appScreen]): it starts that screen and
+     *  the workspace closes ([openTopPageInApp]). The mirror of [backBtn]
+     *  on the other side; [updateHeader] shows it per top page, at any
+     *  depth, and never beside a page's own end control. */
+    private val openInAppBtn = FrameLayout(ctx)
     private val titleView = TextView(ctx)
     private val headerFrame = FrameLayout(ctx)
     private val headerHairline = View(ctx)
@@ -127,6 +140,18 @@ class OverlayWorkspace(
      *  title is hidden — the header IS the page's navigation bar, never a
      *  second one stacked above the content's own. */
     private var currentHeaderView: View? = null
+
+    /** The top page's control at the header's end
+     *  ([WorkspaceHost.setHeaderEndView]), swapped by [updateHeader] like
+     *  [currentHeaderView]; it sits beside the title, which stays. */
+    private var currentHeaderEndView: View? = null
+
+    /** The end control changed width (the saved-question editor swaps a
+     *  trash can for a Save): the title makes room again. */
+    private val headerEndWidthWatch =
+        View.OnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) syncTitleClearance()
+        }
     val modalLayer = FrameLayout(ctx)
     private val focusRing = FocusRingView(ctx)
 
@@ -203,6 +228,28 @@ class OverlayWorkspace(
             FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.LEFT or Gravity.CENTER_VERTICAL)
                 .apply { leftMargin = dp(4f) },
         )
+        // The open-in-full button: the back button's mirror at the absolute
+        // RIGHT, in the well the title already keeps clear on that side
+        // (TITLE_SIDE_DP), so no title or centred control moves for it.
+        openInAppBtn.addView(
+            ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_open_in_full)
+                imageTintList = ColorStateList.valueOf(ctx.themeColor(R.attr.ptText))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val inset = dp(12f)
+                setPadding(inset, inset, inset, inset)
+            },
+            FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.CENTER),
+        )
+        openInAppBtn.contentDescription = ctx.getString(R.string.cd_open_in_app)
+        openInAppBtn.foreground = borderlessRipple()
+        openInAppBtn.isVisible = false
+        openInAppBtn.setOnClickListener { openTopPageInApp() }
+        header.addView(
+            openInAppBtn,
+            FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.RIGHT or Gravity.CENTER_VERTICAL)
+                .apply { rightMargin = dp(HEADER_END_INSET_DP) },
+        )
         titleView.setTextColor(ctx.themeColor(R.attr.ptText))
         titleView.textSize = 16f
         titleView.setTypeface(null, android.graphics.Typeface.BOLD)
@@ -215,9 +262,11 @@ class OverlayWorkspace(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER,
             ).apply {
-                // Keep a long title clear of the chevron well on either side.
-                leftMargin = dp(56f)
-                rightMargin = dp(56f)
+                // Keep a long title clear of the chevron well on either
+                // side; [syncTitleClearance] widens both for an end control
+                // wider than the well.
+                leftMargin = dp(TITLE_SIDE_DP)
+                rightMargin = dp(TITLE_SIDE_DP)
             },
         )
         card.addView(
@@ -284,6 +333,10 @@ class OverlayWorkspace(
         /** The page's custom header content ([WorkspaceHost.setHeaderView]);
          *  null = the plain title from [WorkspacePage.title]. */
         var headerView: View? = null
+
+        /** The page's control at the header's end
+         *  ([WorkspaceHost.setHeaderEndView]); null = none. */
+        var headerEndView: View? = null
     }
 
     private val stack = ArrayList<PageEntry>()
@@ -386,6 +439,18 @@ class OverlayWorkspace(
         nav?.clearCursor()
     }
 
+    /** [WorkspaceHost.finish]. */
+    private fun finish(page: WorkspacePage) {
+        if (dismissed) return
+        val index = stack.indexOfFirst { it.page === page }
+        if (index < 0) return
+        // What the page pushed over itself goes at once; then the page
+        // leaves as Back takes it, which closes the workspace where it is
+        // the first page ([pop]).
+        while (stack.size - 1 > index) destroyEntry(stack.removeAt(stack.size - 1))
+        pop()
+    }
+
     private fun destroyEntry(entry: PageEntry) {
         pageContainer.removeView(entry.view)
         entry.page.onDestroy()
@@ -409,6 +474,32 @@ class OverlayWorkspace(
             }
             currentHeaderView = custom
         }
+        // The end slot the same way: opposite the back button (absolute
+        // RIGHT, as the back button is absolute LEFT), as tall as it and at
+        // the control's own width, which the title keeps clear of.
+        val end = top.headerEndView
+        if (currentHeaderEndView !== end) {
+            currentHeaderEndView?.let {
+                it.removeOnLayoutChangeListener(headerEndWidthWatch)
+                headerFrame.removeView(it)
+            }
+            end?.let {
+                (it.parent as? ViewGroup)?.removeView(it)
+                headerFrame.addView(
+                    it,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(48f), Gravity.RIGHT or Gravity.CENTER_VERTICAL,
+                    ).apply { rightMargin = dp(HEADER_END_INSET_DP) },
+                )
+                it.addOnLayoutChangeListener(headerEndWidthWatch)
+            }
+            currentHeaderEndView = end
+            syncTitleClearance()
+        }
+        // The open-in-full button, for a top page with a screen of its own
+        // in the app. The header's end is one control wide: a page that
+        // put its own there keeps it, and gets no button.
+        openInAppBtn.isVisible = end == null && top.page.appScreen(ctx, displayId) != null
         titleView.visibility = if (custom != null) View.GONE else View.VISIBLE
         titleView.text = top.page.title(ctx)
         // Left button dual-role: X on the root page (dismiss), chevron when
@@ -417,6 +508,40 @@ class OverlayWorkspace(
         leftIcon.setImageResource(if (atRoot) R.drawable.ic_close else R.drawable.ic_arrow_back)
         backBtn.contentDescription =
             ctx.getString(if (atRoot) R.string.cd_close else R.string.cd_back)
+    }
+
+    /** The title's room: clear of the back button's well on the left and
+     *  of the end control on the right, however wide that is now, and the
+     *  same on both sides, so the title stays centred and a long one ends
+     *  in an ellipsis before the control instead of running under it. */
+    private fun syncTitleClearance() {
+        val endWidth = currentHeaderEndView?.width ?: 0
+        val side = maxOf(
+            dp(TITLE_SIDE_DP),
+            if (endWidth > 0) endWidth + dp(HEADER_END_INSET_DP) + dp(TITLE_END_GAP_DP) else 0,
+        )
+        val lp = titleView.layoutParams as FrameLayout.LayoutParams
+        if (lp.leftMargin == side && lp.rightMargin == side) return
+        lp.leftMargin = side
+        lp.rightMargin = side
+        titleView.layoutParams = lp
+    }
+
+    /** The header's open-in-full button: the top page's screen in the app
+     *  takes over from this workspace. The page starts it first, while it
+     *  is still up, so the launch reads the page as it stands; then the
+     *  workspace goes, every page of it, as its owner's teardown
+     *  ([onOpenedInApp]) and not as the user's close, so nothing that
+     *  stepped aside for the workspace comes back under the app's screen.
+     *  Nothing happens under a modal (its scrim covers the header for a
+     *  finger, and a controller's cursor could still be on the button) or
+     *  while the workspace is on its way out. */
+    private fun openTopPageInApp() {
+        if (dismissed || animatingOut || hasModal) return
+        val open = stack.lastOrNull()?.page?.appScreen(ctx, displayId) ?: return
+        open()
+        val closeAsOwner = onOpenedInApp
+        if (closeAsOwner != null) closeAsOwner() else dismiss()
     }
 
     /** Modal → page.onBack → pop (dismiss at depth 1) — the workspace mirror
@@ -473,6 +598,7 @@ class OverlayWorkspace(
         override fun push(page: WorkspacePage) = this@OverlayWorkspace.push(page)
         override fun pop() = this@OverlayWorkspace.pop()
         override fun dismiss() = animateOutAndDismiss()
+        override fun finish(page: WorkspacePage) = this@OverlayWorkspace.finish(page)
 
         override fun setTitle(title: CharSequence) {
             titleView.text = title
@@ -483,6 +609,12 @@ class OverlayWorkspace(
             entry.headerView = view
             // During onCreateView the entry isn't on the stack yet — the
             // push's own updateHeader applies it once it is.
+            if (pushTarget == null) updateHeader()
+        }
+
+        override fun setHeaderEndView(view: View?) {
+            val entry = pushTarget ?: stack.lastOrNull() ?: return
+            entry.headerEndView = view
             if (pushTarget == null) updateHeader()
         }
 
@@ -536,7 +668,10 @@ class OverlayWorkspace(
         // into the header (the Sentence/Word toggle), nor may the empty-page
         // fallback land a fresh cursor there.
         override fun headerNavActions(): List<NavAction> =
-            if (isPopoverOpen) emptyList() else collectWorkspaceNavActions(currentHeaderView)
+            if (isPopoverOpen) emptyList()
+            else collectWorkspaceNavActions(currentHeaderView) +
+                collectWorkspaceNavActions(currentHeaderEndView) +
+                collectWorkspaceNavActions(openInAppBtn)
 
         override fun viewInScrollViewport(v: View): Boolean {
             val sv = stack.lastOrNull()?.page?.scrollView() ?: return false
@@ -568,11 +703,7 @@ class OverlayWorkspace(
         override fun ensureVisible(itemOnScreen: Rect) {
             val viewport = Rect()
             if (!scrollViewportOnScreen(viewport)) return
-            val dy = when {
-                itemOnScreen.bottom > viewport.bottom -> itemOnScreen.bottom - viewport.bottom
-                itemOnScreen.top < viewport.top -> itemOnScreen.top - viewport.top
-                else -> 0
-            }
+            val dy = SheetNavGeometry.revealScrollDelta(itemOnScreen.top, itemOnScreen.bottom, viewport.top, viewport.bottom)
             if (dy != 0) scrollBy(dy)
         }
 
@@ -817,8 +948,9 @@ class OverlayWorkspace(
     // ── Root ─────────────────────────────────────────────────────────────
 
     /** Full-screen transparent host: owns tap-outside dismissal (consuming
-     *  the DOWN so it can never leak to the game) and the key ladder. */
-    private inner class WorkspaceRoot(c: Context) : FrameLayout(c) {
+     *  the DOWN so it can never leak to the game) and the key ladder. Its
+     *  text fields' Cut / Copy / Paste bar is [OverlayWindowRoot]'s. */
+    private inner class WorkspaceRoot(c: Context) : OverlayWindowRoot(c) {
         val keyGuard = WindowKeyPairGuard()
 
         /** Hardware back/Escape when controller nav is off (IME editing via a
@@ -883,6 +1015,19 @@ class OverlayWorkspace(
         const val CARD_RADIUS_MULT = 1.5f
         const val CARD_ELEVATION_DP = 12f
         const val HEADER_H_DP = 44f
+
+        /** The title's margin on each side, at the least: the back
+         *  button's well, and the open-in-full button's on the other
+         *  side (48dp, set [HEADER_END_INSET_DP] in). */
+        const val TITLE_SIDE_DP = 56f
+
+        /** A page's end control sits this far in from the card's edge, as
+         *  the back button does on its side. */
+        const val HEADER_END_INSET_DP = 4f
+
+        /** Between the title and an end control wider than the well. */
+        const val TITLE_END_GAP_DP = 8f
+
         const val SCRIM_ALPHA = 0x80
         /** Live pages kept on the back stack (see [push]'s retirement rule). */
         const val MAX_STACK_DEPTH = 6

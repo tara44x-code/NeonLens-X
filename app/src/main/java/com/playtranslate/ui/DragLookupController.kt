@@ -21,6 +21,7 @@ import com.playtranslate.OcrManager
 import com.playtranslate.overlay.OverlayHost
 import com.playtranslate.Prefs
 import com.playtranslate.translation.ChineseScriptConverter
+import com.playtranslate.translation.SentenceScreenText
 import com.playtranslate.language.DefinitionResolver
 import com.playtranslate.language.DefinitionResult
 import com.playtranslate.language.InflectedForm
@@ -58,11 +59,10 @@ class DragLookupController(
     private val magnifier: MagnifierLens,
     private val overlayHost: OverlayHost,
     /** In-activity hosts (the camera snapshot's frozen-frame lookup) route
-     *  TTS alerts and the Anki-not-installed dialog through activity
-     *  surfaces — the overlay-window defaults need a permission an
-     *  activity flow may not hold. Null = the over-game defaults. */
+     *  TTS alerts through activity surfaces — the overlay-window default
+     *  needs a permission an activity flow may not hold. Null = the
+     *  over-game default. */
     private val ttsAlertTarget: TtsAlertTarget? = null,
-    private val showAnkiNotInstalled: (() -> Unit)? = null,
     /** How the lens's open/Anki actions reach the floating workspace (see
      *  [SourceLensActions]): a fresh workspace over the game by default;
      *  [WorkspaceRoute.None] keeps in-activity hosts (the camera's
@@ -76,6 +76,21 @@ class DragLookupController(
      *  that launches a lookup defers the signal — popup.onDismiss fires it
      *  later when the user closes the popup. */
     var onSettled: (() -> Unit)? = null
+
+    /** An action of the lens is closing it to put a page or an Activity in
+     *  front of the user (true), and has returned (false):
+     *  [SourceLensActions]' bracket. [onSettled] fires inside it, the lens
+     *  going first, and [onLaunched] after that when something was put up.
+     *  For an owner whose presentation ends with its card
+     *  ([WordLookupSession]); the drag flow sets neither, its lens being
+     *  the whole surface. */
+    var onLaunching: ((Boolean) -> Unit)? = null
+
+    /** What an action of the lens put in front of the user
+     *  ([SourceLensActions.LaunchKind]). A held one-tap's editor, opened
+     *  late for a card type that needs mapping, reports here outside
+     *  [onLaunching]'s bracket. */
+    var onLaunched: ((SourceLensActions.LaunchKind) -> Unit)? = null
 
     /** Fires when the lens comes up at the finger after the drag's clean
      *  screenshot ([revealLensAfterCapture]), with the finger's screen
@@ -126,7 +141,12 @@ class DragLookupController(
      *  [screenshotPath] and, like it, deliberately not cleared on lens
      *  dismissal — each new drag overwrites it. */
     private var dragCapturedAtMs: Long? = null
-    private var currentSentence: String? = null
+    /** The sentence the lens is on, as [resolveToken] cut it, with the
+     *  screen text around it ([SentenceScreenText.around]). One value, so
+     *  that what a card or a Sentence page is handed as the sentence's
+     *  screen text is never another cut's. */
+    private class CutSentence(val text: String, val screenText: String?)
+    private var currentSentence: CutSentence? = null
     private var lastSentSentence: String? = null
     private var wordLookupJob: Job? = null
 
@@ -160,8 +180,9 @@ class DragLookupController(
     /** Open-detail + Anki button actions, shared with the capture overlay. Reads
      *  this controller's live word/entry/sentence/screenshot at tap time. */
     private val lensActions = SourceLensActions(
-        context, displayId, overlayHost, magnifier,
-        showAnkiNotInstalled = showAnkiNotInstalled,
+        context, displayId, magnifier,
+        onLaunchedActivity = { onLaunched?.invoke(it) },
+        onLaunching = { onLaunching?.invoke(it) },
         route = route,
         // The drag flow's detail is the Sentence/word lookup page: over the
         // game, nothing else shows the sentence the word came from (the
@@ -173,8 +194,12 @@ class DragLookupController(
         // lens) is a no-op.
         currentSecondary = { i ->
             currentSecondaryPopups.getOrNull(i)?.let { p ->
+                val cut = currentSentence
                 LensActionContext(
-                    p.word, p.reading, p.surface, p.entry, currentSentence, screenshotPath,
+                    p.word, p.reading, p.surface, p.entry,
+                    sentence = cut?.text,
+                    sentenceScreenText = cut?.screenText,
+                    screenshotPath = screenshotPath,
                     audioAnchorMs = dragCapturedAtMs,
                     entries = p.entries,
                     lookupForm = p.lookupForm,
@@ -183,8 +208,12 @@ class DragLookupController(
             }
         },
     ) {
+        val cut = currentSentence
         LensActionContext(
-            lastWord, lastReading, lastSurface, currentEntry, currentSentence, screenshotPath,
+            lastWord, lastReading, lastSurface, currentEntry,
+            sentence = cut?.text,
+            sentenceScreenText = cut?.screenText,
+            screenshotPath = screenshotPath,
             audioAnchorMs = dragCapturedAtMs,
             entries = currentEntries,
             lookupForm = lastLookupForm,
@@ -1095,6 +1124,9 @@ class DragLookupController(
          *  that page already shows) stays there: sending the line would
          *  replace the result, and with it the capture's presentation. */
         sendsLineToApp: Boolean = true,
+        /** The lookup was the controller's: the sticky lens's cursor starts
+         *  on its first row ([MagnifierLens.focusForController]). */
+        fromController: Boolean = false,
         place: () -> Boolean = { true },
     ) {
         val popupData = resolved.word
@@ -1112,11 +1144,12 @@ class DragLookupController(
         currentResolution = resolved
         secondaryLoading = false
         var sentenceToRecord: String? = null
-        currentSentence?.let { sent ->
+        currentSentence?.let { cut ->
+            val sent = cut.text
             if (sent != lastSentSentence) {
                 lastSentSentence = sent
                 sentenceToRecord = sent
-                if (sendsLineToApp) sendLineToMainApp(sent)
+                if (sendsLineToApp) sendLineToMainApp(cut)
             }
         }
         val shown = withContext(Dispatchers.Main) {
@@ -1133,6 +1166,9 @@ class DragLookupController(
                 // the session ends here, settled.
                 endSession()
             }
+            // NeonLens X: PlayTranslate 4.x put the controller's cursor on
+            // the card's first row here (fromController); left out with the
+            // rest of its new controller support.
             // Lens is now in DEFINITIONS mode — the zoom no longer
             // renders, so the bitmap can be released.
             handOffDragBitmap()
@@ -1173,11 +1209,16 @@ class DragLookupController(
      * ([MagnifierLens.resetToZoom]: the same window and no dismissal, so no
      * [onSettled]) and re-anchored in the same step. A newer call cancels an
      * older one still resolving, with its secondary load and its speech.
+     * [fromController] (the A of the boxes' cursor) starts the lens's own
+     * cursor on its first row, so the next A opens it, as the sheet's word
+     * lens does for its cursor's word ([SourceTextLens]); a tap leaves the
+     * cursor to the first controller press.
      */
     internal fun lookUpWord(
         lines: List<OcrManager.OcrLine>,
         at: TokenAt,
         anchor: Rect,
+        fromController: Boolean,
     ) {
         lookupJob?.cancel()
         clearSecondaryLoad()
@@ -1193,7 +1234,7 @@ class DragLookupController(
                     endSession()
                     return@launch
                 }
-                presentResolution(resolved, sendsLineToApp = false) {
+                presentResolution(resolved, sendsLineToApp = false, fromController = fromController) {
                     if (magnifier.isInteractive) magnifier.resetToZoom()
                     val screen = queryScreenSize()
                     magnifier.show(
@@ -1319,6 +1360,8 @@ class DragLookupController(
      *  torn down (Codex adversarial review). */
     fun destroy() {
         onSettled = null
+        onLaunching = null
+        onLaunched = null
         dragInProgress = false
         lensRevealed = false
         ocrJob?.cancel()
@@ -1548,7 +1591,8 @@ class DragLookupController(
 
         // Build popup data. The sense rows come from the shared tier
         // cascade every definitions surface uses ([buildSenseDisplays]:
-        // imported rows lead, then Native target-driven / MT /
+        // imported rows around the built-in dictionary's, in the user's
+        // dictionary order, those from the Native target-driven / MT /
         // English-fallback branching, flattened across every entry so
         // Wiktionary's per-POS entry split doesn't lose senses). This
         // replaced a hand-rolled copy of that cascade — the last one
@@ -1616,7 +1660,10 @@ class DragLookupController(
         // sendLineToMainApp) live in onDragEnd, NOT here.
         val groupText = hitLine.groupText
         val sentence = extractSentence(groupText, hitLine.text, matchedSurface, matchedIdx)
-        currentSentence = sentence
+        // The cut leaves the rest of the screen behind, and a sentence
+        // translated by itself (its card, its Sentence page) reads worse
+        // for it: the text around it goes with the sentence from here.
+        currentSentence = CutSentence(sentence, screenTextAround(sentence, hitLine))
         prefetchWordLookups(sentence)
 
         // The secondary sections: the multi-word expression containing the
@@ -1812,9 +1859,11 @@ class DragLookupController(
         // cut out of the line's group, under the pair it resolved with (the
         // settings', read as [resolveToken] reads them), and each unit's own
         // word, reading and the form it was found as.
-        val sentence = currentSentence?.let { askSentence(it, Prefs(context).langContext()) }
+        val sentence = currentSentence?.let { askSentence(it.text, Prefs(context).langContext()) }
+        // Every row offers Anki, the word with no entry too: its card goes
+        // with no definition ([SourceLensActions]).
         fun section(p: PopupData) = LensSection(
-            p.toLensData(), p.machineTranslatedLabel(), opens = true, anki = p.entry != null,
+            p.toLensData(), p.machineTranslatedLabel(), opens = true, anki = true,
             explain = sentence?.let { WordInSentence(it, p.word, p.reading, listOfNotNull(p.surface)) },
         )
         val secondaries = res.secondaries()
@@ -2062,6 +2111,18 @@ class DragLookupController(
         return groupText.substring(sentenceStart, sentenceEnd).trim()
     }
 
+    /**
+     * The text of the screen [sentence] was just cut from, around it
+     * ([SentenceScreenText.aroundGroupOf]): the groups of [ocrLines] in
+     * reading order (each line carries its group's index and whole text),
+     * [hitLine]'s among them. Null when the sentence is all the screen
+     * holds. Pure, so idempotent on dwell, as the prefetch beside it is.
+     */
+    private fun screenTextAround(sentence: String, hitLine: OcrManager.OcrLine): String? =
+        SentenceScreenText.aroundGroupOf(
+            (ocrLines ?: return null).map { it.groupIndex to it.groupText }, hitLine.groupIndex, sentence,
+        )
+
     private fun prefetchWordLookups(sentence: String) {
         // Fire-and-forget; the cache owns the in-flight Deferred and
         // the staleness gate. Cancelling the previous job is no longer
@@ -2093,13 +2154,15 @@ class DragLookupController(
         )
     }
 
-    private fun sendLineToMainApp(lineText: String) {
+    private fun sendLineToMainApp(cut: CutSentence) {
         if (Prefs.isSingleScreen(context)) return  // only in dual-screen mode
         if (!MainActivity.isInForeground) return    // don't foreground the app
         val intent = Intent(context, MainActivity::class.java).apply {
             action = MainActivity.ACTION_DRAG_SENTENCE
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_DRAG_LINE_TEXT, lineText)
+            putExtra(MainActivity.EXTRA_DRAG_LINE_TEXT, cut.text)
+            // The app translates the sentence: within the screen it is on.
+            putExtra(MainActivity.EXTRA_DRAG_SCREEN_TEXT, cut.screenText)
             putExtra(MainActivity.EXTRA_DRAG_SCREENSHOT_PATH, screenshotPath)
         }
         context.startActivity(intent)

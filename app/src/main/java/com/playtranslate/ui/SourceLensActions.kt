@@ -3,17 +3,19 @@ package com.playtranslate.ui
 import android.content.Context
 import android.util.Log
 import android.content.Intent
+import android.os.Bundle
 import android.widget.Toast
 import com.playtranslate.AnkiManager
 import com.playtranslate.PlayTranslateApplication
 import com.playtranslate.Prefs
 import com.playtranslate.R
+import com.playtranslate.ask.CarriedAnswer
+import com.playtranslate.ask.Explanation
 import com.playtranslate.capture.CaptureBackendResolver
 import com.playtranslate.model.DictionaryEntry
 import com.playtranslate.model.FrequencyTag
 import com.playtranslate.model.headwordDisplay
 import com.playtranslate.model.selectHeadword
-import com.playtranslate.overlay.OverlayHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -30,6 +32,14 @@ data class LensActionContext(
     val surface: String?,
     val entry: DictionaryEntry?,
     val sentence: String?,
+    /** The screen text [sentence] was cut from
+     *  ([com.playtranslate.translation.SentenceScreenText]): what a card or
+     *  a Sentence page opened from here translates the sentence within.
+     *  Null where the sentence was not cut from a screen that held more.
+     *  It has no default, so every host that builds a context says what
+     *  its sentence's is: the lens's own cut, or the screen text of the
+     *  result or page the sentence is read from. */
+    val sentenceScreenText: String?,
     val screenshotPath: String?,
     /** Game-audio ring anchor for the Anki flow: when the sentence's capture
      *  was produced ([com.playtranslate.model.TranslationResult.createdAtMs]).
@@ -49,14 +59,36 @@ data class LensActionContext(
     val lookupReading: String?,
     /** What the explain question of the row acted on brought, when its
      *  answer stood in the row at the tap ([WordRowList.explanationOf]);
-     *  null with none. The note a card made for [word] starts with: the
-     *  editable review's, here or from the detail the action opens, which
-     *  is handed it inside [sentence]'s context
-     *  ([SentenceContext.explanations]). For a lens's row
-     *  [SourceLensActions] reads it at the tap, whatever its provider
-     *  gave; a Words row's opener hands in its row's. */
-    val explanation: String? = null,
-)
+     *  null with none. Its text is the note a card made for [word] starts
+     *  with: the editable review's, here or from the detail the action
+     *  opens, which is handed the whole answer inside [sentence]'s context
+     *  ([SentenceContext.explanations]) and shows it under the word's
+     *  definitions. For a lens's row [SourceLensActions] reads it at the
+     *  tap, whatever its provider gave; a Words row's opener hands in its
+     *  row's. */
+    val explanation: Explanation? = null,
+) {
+    /**
+     * The context of the word a link in this row's definitions names
+     * ([MagnifierLens.onReferenceTap]): [term], read as [reading] where the
+     * link names one, in this row's own sentence, screenshot and capture
+     * moment, so the link opens its word exactly as the row opens its own.
+     * The linked word was not found in the sentence, so it has no surface
+     * there, no entry looked up yet (the page it opens resolves its own
+     * under [term] and [reading]) and none of the row's answer, which is
+     * about the row's word.
+     */
+    fun referenced(term: String, reading: String?): LensActionContext = copy(
+        word = term,
+        reading = reading,
+        surface = null,
+        entry = null,
+        entries = emptyList(),
+        lookupForm = term,
+        lookupReading = reading,
+        explanation = null,
+    )
+}
 
 /**
  * What the lens's open-detail tap hands the workspace page it presents:
@@ -102,6 +134,60 @@ fun WorkspaceWordDetailPage(args: LensDetailArgs): WorkspaceWordDetailPage =
         sentenceContext = { args.sentenceContext },
     )
 
+/** The fields of the card a lens row makes of its word ([lensCardFields]). */
+internal class LensCardFields(
+    val reading: String,
+    val pos: String,
+    val definition: String,
+    val freqScore: Int,
+    val pitch: List<Int>,
+    val frequencies: List<FrequencyTag>,
+    /** The row's [lensRowCardTarget]: the word as an unlisted target for a
+     *  row with no entry, null for one with an entry. */
+    val target: CardTarget?,
+)
+
+/**
+ * The card's fields from a lens row's [entry]: the one rule for every lens,
+ * whatever sentence its word was found in, or none. A row with no entry, a
+ * word no dictionary lists, gives the reading the lens showed and nothing
+ * else (no part of speech, definition, frequency or pitch), and names the
+ * word as an [CardTarget.unlisted] target.
+ */
+internal fun lensCardFields(
+    context: Context,
+    word: String,
+    reading: String?,
+    surface: String?,
+    lookupForm: String,
+    lookupReading: String?,
+    entry: DictionaryEntry?,
+): LensCardFields {
+    // Card reading + pitch/freq follow the occurrence reading the lens showed
+    // (明日 → あす), falling back to the primary headword when there was none.
+    val occHeadword = entry?.selectHeadword(word, word, reading)
+    // Take the reading from the SELECTED headword, not the raw reading, so the
+    // card's reading stays consistent with its pitch/freq (same occHeadword)
+    // and can't persist a reading the entry doesn't list if the occurrence
+    // reading ever arrives unvalidated. With no entry the lens's reading is
+    // all there is.
+    val cardReading = if (entry == null) {
+        reading?.takeIf { it != word }.orEmpty()
+    } else {
+        occHeadword?.reading?.takeIf { it != occHeadword.written } ?: ""
+    }
+    val headword = entry?.headwordDisplay(occHeadword, word)
+    return LensCardFields(
+        reading = cardReading,
+        pos = entry?.let { context.firstSensePosLabel(it) }.orEmpty(),
+        definition = entry?.let { flatCardDefinition(it) }.orEmpty(),
+        freqScore = entry?.freqScore ?: 0,
+        pitch = headword?.pitch.orEmpty(),
+        frequencies = headword?.frequencies.orEmpty(),
+        target = lensRowCardTarget(entry, surface, lookupForm, lookupReading),
+    )
+}
+
 /**
  * Opens the detail of one looked-up unit in its sentence: the workspace
  * detail page over the game when [route] can present it, else
@@ -121,8 +207,16 @@ internal class SentenceDetailOpener(
     /** When true (the capture sheet), the Activity launch is tagged so
      *  [TranslationResultActivity] can signal a return back to the sheet. */
     private val tagDetailReturn: Boolean = false,
-    /** Fired after the detail was presented, page or Activity. */
-    private val onLaunched: () -> Unit = {},
+    /** The finished answer the opening surface's Ask section holds about
+     *  the sentence it opens words from, read at the open
+     *  ([SentenceContext.asked]): the page it presents hands it on to the
+     *  screen it opens in the app. The default is a surface with no Ask
+     *  section of its own (the drag lens), or one whose page reads a live
+     *  model instead ([TranslationResultViewModel.sentenceContext]). */
+    private val sentenceAnswer: () -> CarriedAnswer? = { null },
+    /** Fired after the detail was presented: as a page of the floating
+     *  workspace ([asPage]), or as the Activity. */
+    private val onLaunched: (asPage: Boolean) -> Unit = {},
 ) {
     /** Open [cur]. [beforeLaunch] runs once the sentence cache has been
      *  snapshotted and before anything is presented: the lens dismisses
@@ -140,14 +234,21 @@ internal class SentenceDetailOpener(
         val headword = cur.entry?.headwords?.firstOrNull()
         val reading = cur.reading?.takeIf { it != word }
             ?: headword?.reading?.takeIf { it != headword.written }
-        val cached = LastSentenceCache.takeIf { it.original == sentence }
-        val cachedTranslation = cached?.translation
-        val cachedTranslationSource = cached?.translationSource
-        val cachedWordResults = cached?.wordResults?.takeIf { it.isNotEmpty() }
+        // A translation only as this sentence's own: made within the screen
+        // text it was cut from here, not the same words' from another
+        // screen ([LastSentenceCache.translationFor]).
+        val cached = cachedSentence(sentence, cur.sentenceScreenText)
+        val cachedTranslation = cached.translation
+        val cachedTranslationSource = cached.translationSource
+        val cachedWordResults = cached.wordResults
         // The workspace page's Anki flow wants the ATOMIC words payload
         // (results + surfaces + enrichment) — snapshotted here for the same
         // stomp reason as the fields above.
         val wordsPayload = if (route !is WorkspaceRoute.None) LastSentenceCache.snapshotFor(sentence) else null
+        // The opener's Ask answer about the sentence, as it stands at the
+        // tap: a question still out has none, and its answer does not join
+        // the page later.
+        val asked = sentenceAnswer()
         CaptureBackendResolver.activeOverlayUi?.cancelLivePauseObligation()
         beforeLaunch()
         // Single-screen: the detail page opens in the floating workspace over
@@ -167,6 +268,8 @@ internal class SentenceDetailOpener(
                 wordResults = wordsPayload?.results ?: cachedWordResults,
                 surfaceForms = wordsPayload?.surfaces,
                 wordEnrichment = wordsPayload?.enrichment,
+                screenText = cur.sentenceScreenText,
+                asked = asked,
             ).explaining(pageCardTarget(cur.surface, lookupForm, cur.lookupReading), cur.explanation)
             val args = LensDetailArgs(
                 word = word,
@@ -182,67 +285,188 @@ internal class SentenceDetailOpener(
             )
             val opened = route.present(cur.screenshotPath) { detailPage(args) }
             if (opened) {
-                // The capture sheet maps Detail to its stash-for-reshow, so a
-                // USER dismissal of the workspace brings the sheet back.
-                onLaunched()
+                // The capture sheet steps aside for the page, and comes back
+                // on the user's close of the workspace.
+                onLaunched(true)
                 return
             }
         }
-        // Replace any previously launched TRA (MULTIPLE_TASK otherwise leaves it
-        // alive in a hidden task on a possibly-wrong display).
-        TranslationResultActivity.finishCurrentIfAny()
-        val intent = Intent(context, TranslationResultActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-            if (tagDetailReturn) {
-                // Lets the detail screen call back so the overlay re-shows on return.
-                putExtra(TranslationResultActivity.EXTRA_FROM_CAPTURE_OVERLAY, true)
-                putExtra(TranslationResultActivity.EXTRA_TARGET_DISPLAY_ID, displayId)
-            }
-            putExtra(TranslationResultActivity.EXTRA_SENTENCE_TEXT, sentence)
-            putExtra(TranslationResultActivity.EXTRA_SCREENSHOT_PATH, cur.screenshotPath)
-            // Word context → the activity surfaces the Sentence/Word toggle.
-            // The key rides with the word: the embedded word page resolves
-            // with it.
-            word?.let {
-                putExtra(TranslationResultActivity.EXTRA_DRAG_WORD, it)
-                putExtra(TranslationResultActivity.EXTRA_DRAG_LOOKUP_FORM, cur.lookupForm ?: it)
-                cur.lookupReading?.let { r -> putExtra(TranslationResultActivity.EXTRA_DRAG_LOOKUP_READING, r) }
-            }
-            if (!reading.isNullOrEmpty()) {
-                putExtra(TranslationResultActivity.EXTRA_DRAG_READING, reading)
-            }
-            cur.surface?.let { putExtra(TranslationResultActivity.EXTRA_DRAG_SURFACE, it) }
-            if (word != null) {
-                cur.explanation?.let {
-                    putExtra(TranslationResultActivity.EXTRA_DRAG_EXPLANATION, ankiNoteCapped(it))
-                }
-            }
-            cachedTranslation?.let {
-                putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_TRANSLATION, it)
-            }
-            cachedTranslationSource?.let {
-                putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_TRANSLATION_SOURCE, it)
-            }
-            cachedWordResults?.let { wr ->
-                putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_WORDS,
-                    wr.keys.toTypedArray())
-                putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_READINGS,
-                    wr.values.map { it.first }.toTypedArray())
-                putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_MEANINGS,
-                    wr.values.map { it.second }.toTypedArray())
-                putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_FREQ_SCORES,
-                    wr.values.map { it.third }.toIntArray())
-            }
-        }
-        // Prefer any resumed PT activity's display, else the caller's display.
-        val targetDisplay = PlayTranslateApplication.foregroundDisplayId() ?: displayId
-        val opts = android.app.ActivityOptions.makeBasic()
-            .setLaunchDisplayId(targetDisplay)
-            .toBundle()
         route.prepareActivityLaunch()
-        context.startActivity(intent, opts)
-        onLaunched()
+        // The Ask answer does not go with this launch: the surface the
+        // screen was opened from is what its Back returns to, holding its
+        // own answer, and a second one here could come to differ from it.
+        launchSentenceDetail(
+            context, displayId,
+            SentenceDetailLaunch(
+                sentence = sentence,
+                sentenceScreenText = cur.sentenceScreenText,
+                screenshotPath = cur.screenshotPath,
+                word = word,
+                reading = reading,
+                surface = cur.surface,
+                lookupForm = cur.lookupForm,
+                lookupReading = cur.lookupReading,
+                explanation = cur.explanation,
+                cached = cached,
+                returnsToCaptureSheet = tagDetailReturn,
+            ),
+        )
+        onLaunched(false)
     }
+}
+
+/**
+ * What the sentence cache holds for one sentence, read in one go
+ * ([cachedSentence]): the translation and the service that made it, and the
+ * sentence's words. Each is null where the cache has none for that
+ * sentence.
+ */
+internal class CachedSentence(
+    val translation: String?,
+    val translationSource: String?,
+    val wordResults: Map<String, Triple<String, String, Int>>?,
+)
+
+/**
+ * [LastSentenceCache]'s values for [sentence], for a launch of
+ * [TranslationResultActivity] that seeds the screen with them
+ * ([launchSentenceDetail]). A translation only as this sentence's own: made
+ * within the screen text it was cut from ([screenText]), not the same
+ * words' from another screen ([LastSentenceCache.translationFor]). The one
+ * read for every caller: the lens's open and the workspace pages' open in
+ * the app.
+ */
+internal fun cachedSentence(sentence: String, screenText: String?): CachedSentence {
+    val cached = LastSentenceCache.translationFor(sentence, screenText)
+    return CachedSentence(
+        translation = cached?.text,
+        translationSource = cached?.backendDisplayName,
+        wordResults = LastSentenceCache.takeIf { it.original == sentence }
+            ?.wordResults?.takeIf { it.isNotEmpty() },
+    )
+}
+
+/** What [launchSentenceDetail] opens [TranslationResultActivity] on. */
+internal class SentenceDetailLaunch(
+    val sentence: String,
+    /** The screen text [sentence] was cut from; null where it had none. */
+    val sentenceScreenText: String?,
+    val screenshotPath: String?,
+    /** The word the screen is opened on: with one, the activity shows its
+     *  Sentence/Word switcher. Null opens the sentence alone. */
+    val word: String?,
+    val reading: String?,
+    val surface: String?,
+    /** The key the embedded word page resolves with; [word] when null. */
+    val lookupForm: String?,
+    val lookupReading: String?,
+    /** The answer the opener held about [word] in [sentence]; null with
+     *  none. */
+    val explanation: Explanation?,
+    val cached: CachedSentence,
+    /** The over-game capture sheet stepped aside for this screen and comes
+     *  back when the user backs out of it
+     *  ([TranslationResultActivity.EXTRA_FROM_CAPTURE_OVERLAY]). False for
+     *  a launch no sheet waits on: a page opened in the app. */
+    val returnsToCaptureSheet: Boolean = false,
+    /** The side of the Sentence/Word switcher the screen opens on; null
+     *  opens on the saved one ([Prefs.lookupPreferredView]). */
+    val initialView: LookupView? = null,
+    /** The finished answer the Ask section held about [sentence] where the
+     *  screen is opened from, for the screen's own Ask section to show in
+     *  its place ([SentenceContext.asked]); null with none. Only a launch
+     *  whose opener closes as it opens hands one on (a page opened in the
+     *  app): a screen that returns to its opener leaves the answer there. */
+    val askAnswer: CarriedAnswer? = null,
+)
+
+/**
+ * The launch of [TranslationResultActivity] on a sentence, and on a word in
+ * it when [launch] names one: what the screen is opened on, with nothing
+ * said of where it opens. The one intent of that screen from over a game,
+ * for its two openers: the lens's open and a Words row's where the
+ * floating workspace cannot present, as a screen by itself
+ * ([launchSentenceDetail]), and the workspace header's open-in-full button
+ * on a word's page, as a screen of the app ([InAppStack]).
+ * [displayId] is the capture sheet's, read only for a launch that returns
+ * to it.
+ */
+internal fun sentenceDetailIntent(context: Context, displayId: Int, launch: SentenceDetailLaunch): Intent =
+    Intent(context, TranslationResultActivity::class.java).apply {
+        if (launch.returnsToCaptureSheet) {
+            // Lets the detail screen call back so the overlay re-shows on return.
+            putExtra(TranslationResultActivity.EXTRA_FROM_CAPTURE_OVERLAY, true)
+            putExtra(TranslationResultActivity.EXTRA_TARGET_DISPLAY_ID, displayId)
+        }
+        putExtra(TranslationResultActivity.EXTRA_SENTENCE_TEXT, launch.sentence)
+        launch.sentenceScreenText?.let {
+            putExtra(TranslationResultActivity.EXTRA_SENTENCE_SCREEN_TEXT, it)
+        }
+        putExtra(TranslationResultActivity.EXTRA_SCREENSHOT_PATH, launch.screenshotPath)
+        // Word context → the activity surfaces the Sentence/Word toggle.
+        // The key rides with the word: the embedded word page resolves
+        // with it.
+        launch.word?.let {
+            putExtra(TranslationResultActivity.EXTRA_DRAG_WORD, it)
+            putExtra(TranslationResultActivity.EXTRA_DRAG_LOOKUP_FORM, launch.lookupForm ?: it)
+            launch.lookupReading?.let { r -> putExtra(TranslationResultActivity.EXTRA_DRAG_LOOKUP_READING, r) }
+        }
+        if (!launch.reading.isNullOrEmpty()) {
+            putExtra(TranslationResultActivity.EXTRA_DRAG_READING, launch.reading)
+        }
+        launch.surface?.let { putExtra(TranslationResultActivity.EXTRA_DRAG_SURFACE, it) }
+        if (launch.word != null) {
+            putExtras(
+                Bundle().apply {
+                    putExplanation(TranslationResultActivity.EXTRA_DRAG_EXPLANATION, launch.explanation)
+                },
+            )
+        }
+        launch.initialView?.let {
+            putExtra(TranslationResultActivity.EXTRA_DRAG_INITIAL_VIEW, it.name)
+        }
+        putExtras(
+            Bundle().apply { putAskAnswer(TranslationResultActivity.EXTRA_ASK_ANSWER, launch.askAnswer) },
+        )
+        launch.cached.translation?.let {
+            putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_TRANSLATION, it)
+        }
+        launch.cached.translationSource?.let {
+            putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_TRANSLATION_SOURCE, it)
+        }
+        launch.cached.wordResults?.let { wr ->
+            putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_WORDS,
+                wr.keys.toTypedArray())
+            putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_READINGS,
+                wr.values.map { it.first }.toTypedArray())
+            putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_MEANINGS,
+                wr.values.map { it.second }.toTypedArray())
+            putExtra(TranslationResultActivity.EXTRA_DRAG_SENTENCE_FREQ_SCORES,
+                wr.values.map { it.third }.toIntArray())
+        }
+    }
+
+/**
+ * Starts [TranslationResultActivity] on [launch] as a screen by itself, in
+ * a task of its own, on the display PlayTranslate is in front on, else
+ * [displayId]: where the lens's open and a Words row's land when the
+ * floating workspace cannot present ([SentenceDetailOpener]). Back from it
+ * returns to what was under it, and the screen cannot be found again once
+ * left, which is why an earlier one is finished first. A caller with a
+ * surface of its own in the way moves it first.
+ */
+internal fun launchSentenceDetail(context: Context, displayId: Int, launch: SentenceDetailLaunch) {
+    // Replace any previously launched TRA (MULTIPLE_TASK otherwise leaves it
+    // alive in a hidden task on a possibly-wrong display).
+    TranslationResultActivity.finishCurrentIfAny()
+    val intent = sentenceDetailIntent(context, displayId, launch)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+    // Prefer any resumed PT activity's display, else the caller's display.
+    val targetDisplay = PlayTranslateApplication.foregroundDisplayId() ?: displayId
+    val opts = android.app.ActivityOptions.makeBasic()
+        .setLaunchDisplayId(targetDisplay)
+        .toBundle()
+    context.startActivity(intent, opts)
 }
 
 /**
@@ -259,19 +483,28 @@ internal class SentenceDetailOpener(
 class SourceLensActions(
     private val context: Context,
     private val displayId: Int,
-    private val overlayHost: OverlayHost,
     private val lens: MagnifierLens,
-    /** Fired after an action LAUNCHES an Activity, tagged with the [LaunchKind]. The
-     *  capture overlay dismisses its sheet for an Anki push but stashes-for-reshow on
-     *  an open-detail push; the drag flow leaves it a no-op (its lens IS the surface). */
+    /** Fired after an action put a page or an Activity in front of the user, with
+     *  what it was ([LaunchKind]). The capture overlay's sheet steps aside for a
+     *  page of the workspace, stashes itself for the detail Activity's Back and
+     *  closes for a card's Activity; the drag flow hands it to its owner
+     *  ([DragLookupController.onLaunched]): the Definitions card's host steps
+     *  aside for a page, and the floating icon's lens leaves it unset (its lens
+     *  IS the surface). */
     private val onLaunchedActivity: (LaunchKind) -> Unit = {},
+    /** Brackets an action that closes the lens to put a page or an Activity
+     *  in front of the user (the open tap, a link's, the Anki button's tap):
+     *  true as the action starts, false once it has returned, with
+     *  [onLaunchedActivity] fired in between when it put something up. The
+     *  lens goes before what replaces it is up, so an owner for whom the
+     *  lens's going is an event of its own (the Definitions card, whose end
+     *  ends its presentation: [WordLookupSession]) holds that event inside
+     *  the bracket until it knows what took the screen. A held one-tap is
+     *  outside it: it puts nothing up. */
+    private val onLaunching: (Boolean) -> Unit = {},
     /** When true (the capture overlay), the open-detail launch is tagged so
      *  [TranslationResultActivity] can signal a return back to the overlay on back. */
     private val tagDetailReturn: Boolean = false,
-    /** In-activity hosts (the camera snapshot panel) route the "AnkiDroid
-     *  not installed" dialog through their own presenter — the default
-     *  overlay window needs a permission an activity flow may not have. */
-    private val showAnkiNotInstalled: (() -> Unit)? = null,
     /** How the open-detail tap and the Anki button reach the floating
      *  workspace (single-screen, word context present) before falling back
      *  to their Activity launches: a fresh workspace from a non-workspace
@@ -284,6 +517,10 @@ class SourceLensActions(
      *  a page's own lens drills into a nested word). The floating-icon drag
      *  flow substitutes its Sentence/word lookup page. */
     private val detailPage: (LensDetailArgs) -> WorkspacePage = { WorkspaceWordDetailPage(it) },
+    /** The finished answer the host's Ask section holds about the sentence
+     *  the lens reads words from, for the page the open tap presents
+     *  ([SentenceDetailOpener]'s sentenceAnswer). */
+    private val sentenceAnswer: () -> CarriedAnswer? = { null },
     /** Context for the lens's split-body SECONDARY sections by index — the
      *  containing phrase (space-delimited surfaces) or a fused expression's
      *  member words (JA) — same sentence/screenshot as [current], with the
@@ -295,14 +532,29 @@ class SourceLensActions(
     private val currentSecondary: ((Int) -> LensActionContext?)? = null,
     private val current: () -> LensActionContext,
 ) {
-    /** Which Activity an action launched, so the caller can react differently. */
-    enum class LaunchKind { Detail, Anki }
+    /** What an action put in front of the user, so the caller can react
+     *  differently. */
+    enum class LaunchKind {
+        /** A page of the floating workspace over the game: the word's
+         *  detail, its card editor, or the Anki page while the chosen Anki
+         *  app is not ready. The caller's surface is what the user comes
+         *  back to when the workspace is closed, a card saved included. */
+        Page,
+
+        /** The word's detail as an Activity, where the workspace cannot
+         *  open. */
+        Detail,
+
+        /** The word's card editor, or the Anki page, as an Activity: the
+         *  user is done with this lookup either way. */
+        Anki,
+    }
 
     /** The open-detail tap's path ([SentenceDetailOpener]), with this
      *  lens's route and page. */
     private val detailOpener = SentenceDetailOpener(
-        context, displayId, route, detailPage, tagDetailReturn,
-        onLaunched = { onLaunchedActivity(LaunchKind.Detail) },
+        context, displayId, route, detailPage, tagDetailReturn, sentenceAnswer,
+        onLaunched = { asPage -> onLaunchedActivity(if (asPage) LaunchKind.Page else LaunchKind.Detail) },
     )
 
     init {
@@ -315,6 +567,11 @@ class SourceLensActions(
         lens.onAnkiLongPress = { secondary -> contextOf(secondary)?.let { oneTapFromLens(it) } }
         if (currentSecondary != null) {
             lens.onSecondaryOpenTap = { i -> contextOf(i)?.let { openSentenceInApp(it) } }
+        }
+        // A link in a row's definitions to another word: that word's detail,
+        // by the row's own open path and in the row's own sentence.
+        lens.onReferenceTap = { secondary, term, reading ->
+            contextOf(secondary)?.let { openSentenceInApp(it.referenced(term, reading)) }
         }
     }
 
@@ -336,6 +593,8 @@ class SourceLensActions(
         val frequencies: List<FrequencyTag>,
         val screenshotPath: String?,
         val sentence: String?,
+        /** [LensActionContext.sentenceScreenText], [sentence]'s. */
+        val sentenceScreenText: String?,
         val sentenceTranslation: String?,
         /** The sentence's per-word breakdown, snapshotted with the
          *  translation (and for the same reason — see
@@ -345,35 +604,55 @@ class SourceLensActions(
         val sourceLangCode: String,
         val audioAnchorMs: Long?,
         /** The text the editor's Notes boxes start with
-         *  ([LensActionContext.explanation]); "" with none. */
+         *  ([LensActionContext.explanation]'s); "" with none. */
         val notes: String,
+        /** The row's [lensRowCardTarget]: the word as an unlisted target for
+         *  a row with no entry, null for one with an entry. */
+        val target: CardTarget?,
     )
 
-    private fun openSentenceInApp(cur: LensActionContext) =
-        detailOpener.open(cur, beforeLaunch = { lens.dismiss() })
-
-    private fun openAnkiReviewForLens(cur: LensActionContext) {
-        val word = cur.word ?: return
-        val entry = cur.entry ?: return
-        val ankiManager = AnkiManager(context)
-        if (!ankiManager.isAnkiDroidInstalled()) {
-            showAnkiNotInstalled?.invoke()
-                ?: showAnkiNotInstalledDialog(lens.rawCtx, overlayHost, lens.wm, displayId)
-            return
+    /** [action] closes the lens for a page or an Activity: [onLaunching]
+     *  around it, the closing bracket whatever it did. */
+    private inline fun launching(action: () -> Unit) {
+        onLaunching(true)
+        try {
+            action()
+        } finally {
+            onLaunching(false)
         }
-        val snap = snapshotLensFieldsForAnki(word, entry, cur)
+    }
+
+    private fun openSentenceInApp(cur: LensActionContext) = launching {
+        detailOpener.open(cur, beforeLaunch = { lens.dismiss() })
+    }
+
+    private fun openAnkiReviewForLens(cur: LensActionContext) = launching { openAnkiReview(cur) }
+
+    private fun openAnkiReview(cur: LensActionContext) {
+        val word = cur.word ?: return
+        val ready = AnkiManager(context).isReady
+        // Read before the lens goes: its dismissal puts the row's state away.
+        val snap = if (ready) snapshotLensFieldsForAnki(word, cur.entry, cur) else null
+        // The lens steps aside for whatever takes the screen, the card's
+        // editor or the Anki page.
         CaptureBackendResolver.activeOverlayUi?.cancelLivePauseObligation()
         lens.dismiss()
+        if (snap == null) {
+            // The chosen Anki app is not ready: the Anki page, in the
+            // editor's place and by the editor's route. The lens's own
+            // context reaches the Activity of an in-activity host.
+            val asPage = showAnkiSetup(lens.rawCtx, route, displayId, cur.screenshotPath)
+            onLaunchedActivity(if (asPage) LaunchKind.Page else LaunchKind.Anki)
+            return
+        }
         if (openAnkiEditorWorkspace(snap)) return
         launchWordAnkiActivity(snap)
     }
 
-    /** Single-screen with the AnkiDroid permission already held: the editor
-     *  opens as a floating-workspace page over the game. False (dual-screen,
-     *  in-activity host, permission missing) leaves the caller on the
-     *  Activity trampoline — which owns the runtime permission request. */
+    /** Single-screen: the editor opens as a floating-workspace page over
+     *  the game. False (dual-screen, in-activity host) leaves the caller
+     *  on the review Activity. */
     private fun openAnkiEditorWorkspace(snap: LensAnkiSnapshot): Boolean {
-        if (!AnkiManager(context).hasPermission()) return false
         val opened = route.present(snap.screenshotPath) {
                 AnkiEditorPage(
                     WordAnkiReviewBinder.buildArgs(
@@ -384,27 +663,25 @@ class SourceLensActions(
                         screenshotPath = snap.screenshotPath,
                         freqScore = snap.freqScore,
                         sentenceOriginal = snap.sentence,
+                        sentenceScreenText = snap.sentenceScreenText,
                         sentenceTranslation = snap.sentenceTranslation,
                         sentenceWordResults = snap.sentenceWordResults,
                         sourceLangId = Prefs(context).sourceLangId,
                         audioAnchorMs = snap.audioAnchorMs,
+                        target = snap.target,
                         notes = snap.notes,
                     ),
                 )
             }
-        if (opened) {
-            // The capture sheet maps Anki to its dismiss — same as the
-            // activity launch it replaces.
-            onLaunchedActivity(LaunchKind.Anki)
-        }
+        // The capture sheet steps aside for the editor's page, and is what
+        // a saved card comes back to.
+        if (opened) onLaunchedActivity(LaunchKind.Page)
         return opened
     }
 
     private fun oneTapFromLens(cur: LensActionContext) {
         val word = cur.word ?: return
-        val entry = cur.entry ?: return
-        val ankiManager = AnkiManager(context)
-        if (!ankiManager.isAnkiDroidInstalled() || !ankiManager.hasPermission()) {
+        if (!AnkiManager(context).isReady) {
             openAnkiReviewForLens(cur)
             return
         }
@@ -413,7 +690,7 @@ class SourceLensActions(
             openAnkiReviewForLens(cur)
             return
         }
-        val snap = snapshotLensFieldsForAnki(word, entry, cur)
+        val snap = snapshotLensFieldsForAnki(word, cur.entry, cur)
         val sourceLangId = prefs.sourceLangId
         CaptureBackendResolver.activeOverlayUi?.cancelLivePauseObligation()
         lens.dismiss()
@@ -434,17 +711,19 @@ class SourceLensActions(
                     word = snap.word,
                     reading = snap.reading,
                     pos = snap.pos,
-                    entry = entry,
+                    entry = cur.entry,
                     entries = cur.entries,
                     fallbackDefinition = snap.definition,
                     freqScore = snap.freqScore,
                     pitch = snap.pitch,
                     frequencies = snap.frequencies,
                     sentenceOriginal = snap.sentence,
+                    sentenceScreenText = snap.sentenceScreenText,
                     sentenceTranslation = snap.sentenceTranslation,
                     wordsPayload = null,
                     screenshotPath = snap.screenshotPath,
                     sourceLangId = sourceLangId,
+                    target = snap.target,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -464,24 +743,18 @@ class SourceLensActions(
         }
     }
 
+    /** The card's fields from the row's [entry] ([lensCardFields]), with
+     *  the row's sentence as the cache holds it now. */
     private fun snapshotLensFieldsForAnki(
-        word: String, entry: DictionaryEntry, cur: LensActionContext,
+        word: String, entry: DictionaryEntry?, cur: LensActionContext,
     ): LensAnkiSnapshot {
-        // Card reading + pitch/freq follow the occurrence reading the lens showed
-        // (明日 → あす), falling back to the primary headword when there was none.
-        val occHeadword = entry.selectHeadword(word, word, cur.reading)
-        // Take the reading from the SELECTED headword, not raw cur.reading, so the
-        // card's reading stays consistent with its pitch/freq (same occHeadword)
-        // and can't persist a reading the entry doesn't list if the occurrence
-        // reading ever arrives unvalidated.
-        val reading = occHeadword?.reading?.takeIf { it != occHeadword.written } ?: ""
-        val pos = entry.senses.firstOrNull()?.partsOfSpeech
-            ?.filter { it.isNotBlank() }?.joinToString(" · ") ?: ""
-        val definition = flatCardDefinition(entry)
-        val headword = entry.headwordDisplay(occHeadword, word)
+        val fields = lensCardFields(
+            context, word, cur.reading, cur.surface, cur.lookupForm ?: word, cur.lookupReading, entry,
+        )
         val sentence = cur.sentence
-        val sentenceTranslation = LastSentenceCache
-            .takeIf { it.original == sentence }?.translation
+        val sentenceTranslation = sentence?.let {
+            LastSentenceCache.translationFor(it, cur.sentenceScreenText)?.text
+        }
         // Word breakdown for the editor's Sentence card, snapshotted BEFORE
         // lens.dismiss() like the translation above: dismiss resumes live
         // mode (drag flow), and a fresh capture can rotate the cache before
@@ -492,26 +765,27 @@ class SourceLensActions(
             .takeIf { it.original == sentence }?.wordResults
         return LensAnkiSnapshot(
             word = word,
-            reading = reading,
-            pos = pos,
-            definition = definition,
-            freqScore = entry.freqScore,
-            pitch = headword.pitch,
-            frequencies = headword.frequencies,
+            reading = fields.reading,
+            pos = fields.pos,
+            definition = fields.definition,
+            freqScore = fields.freqScore,
+            pitch = fields.pitch,
+            frequencies = fields.frequencies,
             screenshotPath = cur.screenshotPath,
             sentence = sentence,
+            sentenceScreenText = cur.sentenceScreenText,
             sentenceTranslation = sentenceTranslation,
             sentenceWordResults = sentenceWordResults,
             sourceLangCode = Prefs(context).sourceLangId.code,
             audioAnchorMs = cur.audioAnchorMs,
-            notes = cur.explanation.orEmpty(),
+            notes = cur.explanation?.text.orEmpty(),
+            target = fields.target,
         )
     }
 
     private fun launchWordAnkiActivity(snap: LensAnkiSnapshot) {
         WordAnkiReviewActivity.finishCurrentIfAny()
-        AnkiPermissionActivity.finishCurrentIfAny()
-        val intent = Intent(context, AnkiPermissionActivity::class.java).apply {
+        val intent = Intent(context, WordAnkiReviewActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
             putExtra(WordAnkiReviewActivity.EXTRA_WORD, snap.word)
             putExtra(WordAnkiReviewActivity.EXTRA_READING, snap.reading)
@@ -524,6 +798,9 @@ class SourceLensActions(
             snap.sentence?.let {
                 putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_ORIGINAL, it)
             }
+            snap.sentenceScreenText?.let {
+                putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_SCREEN_TEXT, it)
+            }
             snap.sentenceTranslation?.let {
                 putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_TRANSLATION, it)
             }
@@ -531,8 +808,12 @@ class SourceLensActions(
             snap.audioAnchorMs?.let {
                 putExtra(WordAnkiReviewActivity.EXTRA_AUDIO_ANCHOR_MS, it)
             }
-            // AnkiPermissionActivity forwards every extra.
-            putExtras(android.os.Bundle().apply { putAnkiNotes(snap.notes) })
+            putExtras(
+                android.os.Bundle().apply {
+                    putAnkiNotes(snap.notes)
+                    snap.target?.let { putCardTarget(it) }
+                },
+            )
         }
         val targetDisplay = PlayTranslateApplication.foregroundDisplayId() ?: displayId
         val opts = android.app.ActivityOptions.makeBasic()

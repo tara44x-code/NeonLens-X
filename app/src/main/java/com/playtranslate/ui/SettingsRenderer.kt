@@ -92,19 +92,6 @@ import androidx.core.view.isGone
  *  required" alert — selects the alert's explanatory copy. */
 enum class AccessibilityRequirement { MULTI_DISPLAY, HOTKEY, ENHANCED_AUTO_TRANSLATE }
 
-/** What a tap on the TTS hub cell resolves to. `null` (the
- *  [RootSettingsViewModel.TtsCell.Loading] case) means non-interactive: the
- *  picker-vs-setup choice isn't known until engine availability resolves, so a
- *  tap in the initial bind window must not open the (empty) voice picker on a
- *  device with no usable engine. */
-internal enum class TtsTap { OPEN_PICKER, OPEN_SETUP }
-
-internal fun ttsTapFor(state: RootSettingsViewModel.TtsCell): TtsTap? = when (state) {
-    RootSettingsViewModel.TtsCell.Loading -> null
-    is RootSettingsViewModel.TtsCell.Available -> TtsTap.OPEN_PICKER
-    RootSettingsViewModel.TtsCell.NoEngine -> TtsTap.OPEN_SETUP
-}
-
 /** A warning-triangle icon + [label], the whole run in `ptWarning` — the
  *  recoverable-state subtitle treatment (hub cell and per-row). */
 internal fun warningSummary(ctx: Context, label: String): CharSequence {
@@ -144,24 +131,26 @@ class SettingsRenderer(
         fun openIconGesturesSettings()
         /** Tap on the Capture & overlay CONFIGURE cell — open [CaptureOverlaySettingsActivity]. */
         fun openCaptureOverlaySettings()
-        /** Tap on the Yomitan CONFIGURE cell — open [YomitanSettingsActivity]. */
+        /** Tap on the Yomitan LANGUAGE LEARNING cell — open [YomitanSettingsActivity]. */
         fun openYomitanSettings()
         /** Tap on the Translation services CONFIGURE cell — open [TranslationServicesActivity]. */
         fun openTranslationServicesSettings()
+        /** Tap on the Ask LANGUAGE LEARNING cell — open [AskSettingsActivity]. */
+        fun openAskSettings()
         /** Tap on the PlayTranslate Cloud CONFIGURE cell (debug builds
          *  only) — open [PtCloudSettingsActivity]. */
         fun openCloudSettings()
         fun onSourceLangChanged()
         fun onScreenModeChanged()
-        fun requestAnkiPermission()
-        /** Tap on the Anki CONFIGURE cell when AnkiDroid is installed + granted
-         *  — open [AnkiSettingsActivity]. */
+        /** Tap on the Anki LANGUAGE LEARNING cell, in every state, and on the audio
+         *  row while recording — open [AnkiSettingsActivity]. */
         fun openAnkiSettings()
         fun openLanguageSetup(mode: String)
-        /** Tap on the TTS "Voice" cell — open the per-language voice picker. */
+        /** Tap on the Text-to-speech cell, in every state: open the voice
+         *  page for the game language. The page itself says when the device
+         *  has no speech engine, beside the voice service a device with none
+         *  can still use. */
         fun openTtsVoicePicker()
-        /** Tap on the TTS no-engine cell — show the "No Text-to-Speech" alert. */
-        fun openTtsSetup()
 
         /** Show an OverlayAlert explaining that [requirement] needs the
          *  accessibility service enabled. The accent button opens
@@ -325,6 +314,7 @@ class SettingsRenderer(
         setupLanguageSection()
         setupOnScreenControls()
         setupConfigureSection()
+        setupLearningSection()
         setupToolsSection()
         setupSupportSection()
         setupDebugSection()
@@ -954,6 +944,15 @@ class SettingsRenderer(
         // render(); this only sets the static group header.
     }
 
+    /** LANGUAGE LEARNING: the settings sub-pages of the features for
+     *  studying the game's language (Ask, Anki, Yomitan, Text-to-speech),
+     *  apart from CONFIGURE so that a player who only translates sees which
+     *  rows they can leave alone. Its cells carry VM-driven digests too
+     *  ([bindLearningCells]); this sets the header. */
+    private fun setupLearningSection() {
+        setGroupHeader(R.id.headerLearning, ctx.getString(R.string.settings_header_learning))
+    }
+
     /** Bind the CONFIGURE hub cells (icon chip + title + status digest +
      *  trailing) from the VM state. Re-run on each emission — the digests are
      *  the dynamic part; icons / titles / clicks are constant. */
@@ -1021,9 +1020,36 @@ class SettingsRenderer(
                 onClick = { callbacks.openHotkeysSettings() },
             ),
         )
+        bindHubCell(
+            root.findViewById(R.id.rowConfigAppearance),
+            HubCell(
+                iconRes = R.drawable.ic_palette,
+                title = ctx.getString(R.string.settings_cell_appearance),
+                summary = state.appearanceSummary,
+                isLast = true,
+                onClick = { callbacks.openAppearanceSettings() },
+            ),
+        )
+    }
+
+    /** Bind the LANGUAGE LEARNING hub cells from the VM state, re-run on
+     *  each emission like [bindConfigureCells]. Text-to-speech is the last
+     *  row of the card ([bindTtsCell]). */
+    private fun bindLearningCells(state: RootSettingsViewModel.UiState) {
+        // Ask: the icon a word row's explain button has (the one place the
+        // app draws "ask the AI" as a glyph).
+        bindHubCell(
+            root.findViewById(R.id.rowLearnAsk),
+            HubCell(
+                iconRes = R.drawable.ic_ai_info,
+                title = ctx.getString(R.string.settings_cell_ask),
+                summary = state.askSummary,
+                onClick = { callbacks.openAskSettings() },
+            ),
+        )
         bindAnkiCell(state.anki)
         bindHubCell(
-            root.findViewById(R.id.rowConfigYomitan),
+            root.findViewById(R.id.rowLearnYomitan),
             HubCell(
                 iconRes = R.drawable.ic_yomitan,
                 title = ctx.getString(R.string.settings_cell_yomitan),
@@ -1044,73 +1070,75 @@ class SettingsRenderer(
                 onClick = { callbacks.openYomitanSettings() },
             ),
         )
-        bindTtsCell(state.tts)
+        bindTtsCell(state.tts, state.recordingsLoaded)
+    }
+
+    /** Anki cell: what the feature is for while the chosen Anki app is not
+     *  ready, deck·card-type once it is. It opens the Anki page in every
+     *  state: that page is where a missing app or permission is told and
+     *  fixed, and where another Anki app is chosen. */
+    private fun bindAnkiCell(state: RootSettingsViewModel.AnkiCell) {
+        val summary = when (state) {
+            RootSettingsViewModel.AnkiCell.Setup ->
+                ctx.getString(R.string.settings_anki_setup_summary)
+            is RootSettingsViewModel.AnkiCell.Navigate ->
+                ctx.getString(R.string.settings_anki_digest, state.deckName, state.cardName)
+        }
         bindHubCell(
-            root.findViewById(R.id.rowConfigAppearance),
+            root.findViewById(R.id.rowLearnAnki),
             HubCell(
-                iconRes = R.drawable.ic_palette,
-                title = ctx.getString(R.string.settings_cell_appearance),
-                summary = state.appearanceSummary,
-                isLast = true,
-                onClick = { callbacks.openAppearanceSettings() },
+                iconRes = R.drawable.ic_card_stack,
+                title = ctx.getString(R.string.settings_cell_anki),
+                summary = summary,
+                onClick = { callbacks.openAnkiSettings() },
             ),
         )
     }
 
-    /** Anki cell: get-app (external) / grant (lock) / deck·card-type (chevron). */
-    private fun bindAnkiCell(state: RootSettingsViewModel.AnkiCell) {
-        val cell = when (state) {
-            RootSettingsViewModel.AnkiCell.GetApp -> HubCell(
-                iconRes = R.drawable.ic_card_stack,
-                title = ctx.getString(R.string.settings_cell_anki),
-                summary = ctx.getString(R.string.settings_anki_get_app_summary),
-                trailing = Trailing.EXTERNAL,
-                onClick = {
-                    ctx.startActivity(
-                        Intent(Intent.ACTION_VIEW, ctx.getString(R.string.anki_play_store_url).toUri()),
-                    )
-                },
-            )
-            RootSettingsViewModel.AnkiCell.GrantAccess -> HubCell(
-                iconRes = R.drawable.ic_card_stack,
-                title = ctx.getString(R.string.settings_cell_anki),
-                summary = ctx.getString(R.string.settings_anki_grant_summary),
-                trailing = Trailing.LOCK,
-                onClick = { callbacks.requestAnkiPermission() },
-            )
-            is RootSettingsViewModel.AnkiCell.Navigate -> HubCell(
-                iconRes = R.drawable.ic_card_stack,
-                title = ctx.getString(R.string.settings_cell_anki),
-                summary = ctx.getString(R.string.settings_anki_digest, state.deckName, state.cardName),
-                onClick = { callbacks.openAnkiSettings() },
-            )
-        }
-        bindHubCell(root.findViewById(R.id.rowConfigAnki), cell)
-    }
-
-    /** TTS cell (no sub-page): engine available → "engine · voice" + voice
-     *  picker; no engine → CTA + the "No Text-to-Speech" alert. */
-    private fun bindTtsCell(state: RootSettingsViewModel.TtsCell) {
-        val summary: CharSequence? = when (state) {
-            RootSettingsViewModel.TtsCell.Loading -> null
-            is RootSettingsViewModel.TtsCell.Available ->
-                state.engineLabel?.let { "$it · ${state.voiceLabel}" } ?: state.voiceLabel
-            RootSettingsViewModel.TtsCell.NoEngine -> ctx.getString(R.string.tts_no_engine_row_subtitle)
-        }
-        // Loading → ttsTapFor is null → non-interactive (see TtsTap): a tap
-        // before availability resolves must not open the dead picker.
-        val onClick: (() -> Unit)? = when (ttsTapFor(state)) {
-            TtsTap.OPEN_PICKER -> ({ callbacks.openTtsVoicePicker() })
-            TtsTap.OPEN_SETUP -> ({ callbacks.openTtsSetup() })
-            null -> null
-        }
+    /** TTS cell: "engine · voice" for a device voice, "service · voice"
+     *  for a voice service's, a warning when there is no engine and no
+     *  service voice, and ahead of each that an android.db file of
+     *  recordings is loaded, when one is ([ttsCellSummary]). It opens the
+     *  voice page in every state: that page is where a device with no
+     *  engine is told so, and where it can connect a voice service
+     *  instead. */
+    private fun bindTtsCell(state: RootSettingsViewModel.TtsCell, recordingsLoaded: Boolean) {
+        val summary: CharSequence? = ttsCellSummary(
+            state,
+            noEngine = ctx.getString(R.string.tts_no_engine_row_subtitle),
+            recordingsLoaded = if (recordingsLoaded) ctx.getString(R.string.local_audio_loaded_digest) else null,
+        )
         bindHubCell(
-            root.findViewById(R.id.rowConfigTts),
+            root.findViewById(R.id.rowLearnTts),
             HubCell(
                 iconRes = R.drawable.ic_text_to_speech,
                 title = ctx.getString(R.string.settings_cell_tts),
                 summary = summary,
-                onClick = onClick,
+                onClick = { callbacks.openTtsVoicePicker() },
+            ),
+        )
+        bindDubbingCell()
+    }
+
+    /** NeonLens X dubbing: on or off, and a tap opens the voice page for
+     *  the language translated into, where the switch and the dub's voice
+     *  are. */
+    private fun bindDubbingCell() {
+        val prefs = Prefs(ctx)
+        val target = com.playtranslate.language.SourceLangId.fromCode(prefs.targetLang)
+        bindHubCell(
+            root.findViewById(R.id.rowLearnDubbing),
+            HubCell(
+                iconRes = R.drawable.ic_text_to_speech,
+                title = ctx.getString(R.string.nl_home_dubbing_title),
+                summary = ctx.getString(
+                    if (prefs.dubbingEnabled) R.string.nl_dubbing_on else R.string.nl_dubbing_off
+                ),
+                isLast = true,
+                onClick = {
+                    val lang = target ?: prefs.sourceLangId
+                    ctx.startActivity(TtsVoiceActivity.intent(ctx, lang))
+                },
             ),
         )
     }
@@ -1239,6 +1267,8 @@ class SettingsRenderer(
                 iconRes = R.drawable.ic_mobile_wrench,
                 title = ctx.getString(R.string.settings_support_keep_running_title),
                 summary = ctx.getString(R.string.settings_support_keep_running_subtitle),
+                // Last visible row: the bug report and donate rows are hidden.
+                isLast = true,
                 onClick = { ctx.startActivity(Intent(ctx, KeepRunningActivity::class.java)) },
             ),
         )
@@ -1253,6 +1283,8 @@ class SettingsRenderer(
                 onLongClick = { (ctx as? Activity)?.let { BugReport.share(it, lifecycleScope) } },
             ),
         )
+        // NeonLens X: the bug report goes to the original project's support; hidden.
+        root.findViewById<View>(R.id.rowReportBug).isGone = true
         val donateUrl = "https://go.playtranslate.com/donate"
         bindHubCell(
             rowDonate,
@@ -1284,28 +1316,16 @@ class SettingsRenderer(
      *  trusted: after a self-update no check may run for another day, and a
      *  cell still claiming an update would be a lie the user can't dismiss. */
     private fun bindCheckUpdatesCell() {
-        val updateAvailable = prefs.updateAvailableTag
-            .let { it.isNotEmpty() && UpdateChecker.isNewer(it, BuildConfig.VERSION_NAME) }
+        // NeonLens X: no update check. The row states who built this app and
+        // which version is installed, and does nothing when tapped.
         bindHubCell(
             rowCheckUpdates,
             HubCell(
-                iconRes = R.drawable.ic_update,
-                iconTint = if (updateAvailable) R.attr.ptWarning else R.attr.ptAccent,
-                title = ctx.getString(
-                    if (updateAvailable) R.string.settings_support_check_updates_title_available
-                    else R.string.settings_support_check_updates_title
-                ),
-                titleTint = if (updateAvailable) R.attr.ptWarning else null,
-                summary = if (updateCheckInFlight) {
-                    ctx.getString(R.string.settings_support_check_updates_checking)
-                } else {
-                    ctx.getString(
-                        R.string.settings_support_check_updates_subtitle,
-                        BuildConfig.VERSION_NAME,
-                    )
-                },
-                trailing = if (updateCheckInFlight) Trailing.PROGRESS else Trailing.CHEVRON,
-                onClick = if (updateCheckInFlight) null else ({ startUpdateCheck() }),
+                iconRes = R.drawable.ic_ai_info,
+                title = ctx.getString(R.string.nl_about_developer),
+                summary = ctx.getString(R.string.nl_about_version, BuildConfig.VERSION_NAME),
+                trailing = Trailing.NONE,
+                onClick = null,
             ),
         )
     }
@@ -1342,7 +1362,7 @@ class SettingsRenderer(
     /** The cell's trailing slot. [PROGRESS] is the busy state of a cell whose
      *  tap starts async work *in place* (no dialog to carry the wait): the
      *  spinner takes the affordance's slot for as long as the work runs. */
-    enum class Trailing { CHEVRON, EXTERNAL, LOCK, PROGRESS, NONE }
+    enum class Trailing { CHEVRON, EXTERNAL, PROGRESS, NONE }
 
     /** A Settings hub cell: icon chip + title + status summary + trailing
      *  affordance. See design_handoff_settings_cell. */
@@ -1415,7 +1435,6 @@ class SettingsRenderer(
         val trailingRes = if (disabled) null else when (cell.trailing) {
             Trailing.CHEVRON -> R.drawable.ic_chevron_right
             Trailing.EXTERNAL -> R.drawable.ic_open_in_new
-            Trailing.LOCK -> R.drawable.ic_lock
             Trailing.PROGRESS, Trailing.NONE -> null
         }
         if (trailingRes == null) {
@@ -1428,7 +1447,8 @@ class SettingsRenderer(
         // of the busy state must put the spinner away again.
         row.findViewById<ProgressBar>(R.id.hubRowProgress).isVisible =
             !disabled && cell.trailing == Trailing.PROGRESS
-        row.findViewById<View>(R.id.hubRowDivider).isVisible = !cell.isLast
+        // NeonLens X design: every row is its own card, so no dividers.
+        row.findViewById<View>(R.id.hubRowDivider).isVisible = false
         row.contentDescription = if (disabled) "${cell.title}. ${cell.disabledReason}" else null
         val click = cell.onClick.takeUnless { disabled }
         if (click != null) {
@@ -1592,14 +1612,15 @@ class SettingsRenderer(
 
     // ── Refresh methods (called externally) ──────────────────────────────
 
-    /** Render the VM-owned root state: language names + every CONFIGURE cell
-     *  (icon chip + title + status digest). Called by the host on each
+    /** Render the VM-owned root state: language names + every CONFIGURE and
+     *  LANGUAGE LEARNING cell (icon chip + title + status digest). Called by the host on each
      *  [RootSettingsViewModel] emission. The power card, stale-pack card,
      *  Support cells (static), debug + footer are NOT here. */
     fun render(state: RootSettingsViewModel.UiState) {
         rowSourceLang.findViewById<TextView>(R.id.tvSourceLangValue).text = state.sourceName
         rowTargetLang.findViewById<TextView>(R.id.tvTargetLangValue).text = state.targetName
         bindConfigureCells(state)
+        bindLearningCells(state)
     }
 
     /** Settings's response to [Prefs.showOverlayIcon] changing externally

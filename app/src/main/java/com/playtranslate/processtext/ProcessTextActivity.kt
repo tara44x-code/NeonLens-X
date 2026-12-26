@@ -22,7 +22,6 @@ import com.playtranslate.ui.CaptureResultGeometry
 import com.playtranslate.ui.CaptureResultOverlay
 import com.playtranslate.ui.LanguageSetupActivity
 import com.playtranslate.ui.TtsAlertTarget
-import com.playtranslate.ui.showAnkiNotInstalledDialog
 import com.playtranslate.overlay.OwnWindows
 
 /**
@@ -108,11 +107,13 @@ class ProcessTextActivity : AppCompatActivity() {
                 get() = CaptureResultGeometry.NO_POSTURE
                 set(_) {}
         }
+        // The text is the user's own selection, not a capture: Auto Copy to
+        // Clipboard leaves the clipboard alone.
+        o.copiesCaptureOriginal = false
         o.ttsAlertTarget = TtsAlertTarget.InActivity(this)
         // Tap-a-word lens hosted as an activity window (the panel's wm IS
         // the activity's WindowManager) — no overlay permission involved.
         o.wordLensInActivity = true
-        o.showAnkiNotInstalled = { showAnkiNotInstalledDialog(this) }
         // Anki review launches on top of this activity; the panel stays
         // behind it and restores when the user backs out.
         o.dismissOnActivityLaunch = false

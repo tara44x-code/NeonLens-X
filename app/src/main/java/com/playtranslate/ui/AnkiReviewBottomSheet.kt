@@ -17,6 +17,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
+import com.playtranslate.AnkiDeckTarget
 import com.playtranslate.Prefs
 import com.playtranslate.R
 import com.playtranslate.applyAccentOverlay
@@ -24,6 +25,7 @@ import com.playtranslate.applyDialogEdgeToEdge
 import com.playtranslate.audio.AudioSelection
 import com.playtranslate.fullScreenDialogTheme
 import com.playtranslate.language.SourceLangId
+import com.playtranslate.translation.SentenceScreenText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -226,14 +228,16 @@ class AnkiReviewBottomSheet : DialogFragment() {
         val sendBtn = view.findViewById<FrameLayout>(R.id.btnSendToAnki)
         sendButton = AnkiSendButton(sendBtn)
         sendBtn.setOnClickListener {
-            val deckId = Prefs(requireContext()).ankiDeckId
-            if (deckId < 0L) {
+            // The app and its deck as they are at this tap: what the card
+            // goes to, whatever is chosen while it is being made.
+            val deck = Prefs(requireContext()).ankiDeckTarget
+            if (!deck.hasDeck) {
                 Toast.makeText(requireContext(), getString(R.string.anki_no_deck_selected), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             sendButton?.setLoading(true)
             viewLifecycleOwner.lifecycleScope.launch {
-                sendToAnki(deckId)
+                sendToAnki(deck)
             }
         }
 
@@ -265,13 +269,20 @@ class AnkiReviewBottomSheet : DialogFragment() {
      *  null keeps [LastSentenceCache.awaitOrStartTranslation]'s coalescing.
      *  Failures are contained (null → applyTranslation renders the error
      *  variant without clobbering user edits), and applyTranslation drops
-     *  a result for a sentence the user has since edited. */
+     *  a result for a sentence the user has since edited. The sentence is
+     *  translated within what the card's Original, as it reads now, was
+     *  cut from ([SentenceScreenText.ofCardOriginal]): the launch
+     *  sentence's screen text, as the arguments carry it. */
     private fun launchTranslationFill(
         sentence: String,
         pending: com.playtranslate.model.PendingTranslation?,
     ) {
+        val args = requireArguments()
+        val screenText = SentenceScreenText.ofCardOriginal(
+            sentence, args.getString(ARG_ORIGINAL), args.getString(ARG_SCREEN_TEXT),
+        )
         viewLifecycleOwner.lifecycleScope.launch {
-            val outcome = resolveAnkiTranslation(pending, sentence)
+            val outcome = resolveAnkiTranslation(pending, sentence, screenText)
             contentView?.applyTranslation(sentence, outcome?.text)
         }
     }
@@ -326,7 +337,7 @@ class AnkiReviewBottomSheet : DialogFragment() {
         sub.text = ctx.getString(R.string.anki_deck_label_format, deckName)
     }
 
-    private suspend fun sendToAnki(deckId: Long) {
+    private suspend fun sendToAnki(deck: AnkiDeckTarget) {
         val content = contentView ?: run { sendButton?.setLoading(false); return }
         // Untrimmed game audio resolves here (the review nudge fires once);
         // false = the nudge held this Save — abort the send.
@@ -336,11 +347,14 @@ class AnkiReviewBottomSheet : DialogFragment() {
         }
         // A card saved mid-fill used to ship without its words table.
         wordsFillJob?.join()
+        // Nor without its starting crop: a Save tapped before the screenshot
+        // has shown comes while the frame's search still runs.
+        screenshot?.awaitStartingCrop()
         val input = content.getCardData().toSendInput(content.sentenceAudioEnabled)
         // Fragment receiver so NeedsMapping opens the mapping dialog
         // (Context.sendSentenceCard would skip it).
         val result = sendSentenceCard(
-            input, deckId,
+            input, deck,
             oversizePrompt = {
                 awaitOversizeConsent(requireContext()) { it.showInDialog(requireDialog()) }
             },
@@ -372,6 +386,8 @@ class AnkiReviewBottomSheet : DialogFragment() {
         private const val STATE_CONTENT_ARGS = "sentence_content_args"
 
         private const val ARG_ORIGINAL        = "original"
+        /** The screen text [ARG_ORIGINAL] was cut from; absent with none. */
+        internal const val ARG_SCREEN_TEXT    = "screen_text"
         private const val ARG_TRANSLATION     = "translation"
         private const val ARG_WORDS           = "words"
         private const val ARG_READINGS        = "readings"
@@ -389,10 +405,14 @@ class AnkiReviewBottomSheet : DialogFragment() {
          * [wordEnrichment] (display-word → pitch + frequencies) travel as an
          * atomic snapshot in the args — they are deliberately NOT re-read from
          * [LastSentenceCache] at render time. The global cache fields can rotate
-         * to a different sentence before this sheet renders (e.g. behind the
-         * Anki permission trampoline on the capture overlay), which would pair
+         * to a different sentence before this sheet renders (a new capture
+         * landing while the review Activity starts), which would pair
          * one sentence's words with another's enrichment. Callers pass the same
          * snapshot their word rows came from.
+         *
+         * [screenText] is the screen text [original] was cut from
+         * ([SentenceAnkiArgs.screenText]); null, like [pendingTranslation],
+         * for an opener whose sentence has none.
          */
         fun newInstance(
             original: String,
@@ -408,6 +428,7 @@ class AnkiReviewBottomSheet : DialogFragment() {
              *  was answered about the sentence where the sheet is opened
              *  from ([sentenceCardNote]), "" with none. */
             notes: String = "",
+            screenText: String? = null,
         ): AnkiReviewBottomSheet {
             return AnkiReviewBottomSheet().apply {
                 val wordKeys = wordResults.keys.toTypedArray()
@@ -415,6 +436,7 @@ class AnkiReviewBottomSheet : DialogFragment() {
                 arguments = Bundle().apply {
                     putAnkiNotes(notes)
                     putString(ARG_ORIGINAL, original)
+                    if (screenText != null) putString(ARG_SCREEN_TEXT, screenText)
                     putString(ARG_TRANSLATION, translation)
                     // The launching result's deferred payload — the lazy fill
                     // completes it (rows + card in one batch) instead of

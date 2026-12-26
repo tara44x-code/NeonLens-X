@@ -1,5 +1,6 @@
 package com.playtranslate.ui
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -9,10 +10,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
+import com.playtranslate.overlay.OwnWindows
 import com.playtranslate.AnkiManager
 import com.playtranslate.R
 import com.playtranslate.applyAccentOverlay
 import com.playtranslate.applyDialogEdgeToEdge
+import com.playtranslate.ask.Explanation
 import com.playtranslate.fullScreenDialogTheme
 
 /**
@@ -37,6 +40,7 @@ class WordDetailBottomSheet : DialogFragment() {
         private const val ARG_SENTENCE_ORIGINAL     = "sentence_original"
         private const val ARG_SENTENCE_TRANSLATION  = "sentence_translation"
         private const val ARG_SENTENCE_PENDING      = "sentence_pending"
+        private const val ARG_SENTENCE_SCREEN_TEXT  = "sentence_screen_text"
         private const val ARG_SENTENCE_WORDS        = "sentence_words"
         private const val ARG_SENTENCE_READINGS     = "sentence_readings"
         private const val ARG_SENTENCE_MEANINGS     = "sentence_meanings"
@@ -49,15 +53,27 @@ class WordDetailBottomSheet : DialogFragment() {
         private const val ARG_LOOKUP_FORM     = "lookup_form"
         /** [WordDetailBinder.Args.lookupReading], written when non-null. */
         private const val ARG_LOOKUP_READING  = "lookup_reading"
-        /** [WordDetailBinder.Args.explanation], written when non-null. */
+        /** [WordDetailBinder.Args.explanation], written when non-null
+         *  ([putExplanation]). */
         private const val ARG_EXPLANATION     = "explanation"
+        /** When true, the sheet's sentence is its own arguments' alone: the
+         *  host activity's live sentence ([SentenceContextProvider]) is not
+         *  this page's. For the page of a word met in another page's
+         *  definitions, which is in no sentence, and for every sheet opened
+         *  from it. */
+        private const val ARG_OWN_SENTENCE    = "own_sentence"
 
         /** [lookupForm] and [lookupReading] are the key the page resolves
          *  its entry with ([WordDetailBinder.Args.lookupForm]); null for an
          *  opener with no key of its own, whose bundle then carries none and
          *  reads back as [WordDetailBinder.Args] defaults it, under [word]
          *  and [reading], exactly like a bundle from before the key existed.
-         *  [explanation] is [WordDetailBinder.Args.explanation]. */
+         *  [explanation] is [WordDetailBinder.Args.explanation].
+         *  [sentenceScreenText] is the screen text [sentenceOriginal] was
+         *  cut from ([WordDetailBinder.Args.sentenceScreenText]); null,
+         *  like [sentencePending], for an opener whose sentence has none.
+         *  [ownSentence] keeps the host activity's live sentence out of
+         *  the sheet ([ownsSentence]). */
         fun newInstance(
             word: String,
             reading: String? = null,
@@ -70,11 +86,14 @@ class WordDetailBottomSheet : DialogFragment() {
             sentencePending: com.playtranslate.model.PendingTranslation? = null,
             lookupForm: String? = null,
             lookupReading: String? = null,
-            explanation: String? = null,
+            explanation: Explanation? = null,
+            ownSentence: Boolean = false,
+            sentenceScreenText: String? = null,
         ) = WordDetailBottomSheet().apply {
                 arguments = Bundle().apply {
                     putString(ARG_WORD, word)
-                    if (explanation != null) putString(ARG_EXPLANATION, ankiNoteCapped(explanation))
+                    if (ownSentence) putBoolean(ARG_OWN_SENTENCE, true)
+                    putExplanation(ARG_EXPLANATION, explanation)
                     if (reading != null) putString(ARG_READING, reading)
                     if (lookupForm != null) {
                         putString(ARG_LOOKUP_FORM, lookupForm)
@@ -85,6 +104,11 @@ class WordDetailBottomSheet : DialogFragment() {
                     if (sentenceOriginal != null) {
                         putString(ARG_SENTENCE_ORIGINAL, sentenceOriginal)
                         putString(ARG_SENTENCE_TRANSLATION, sentenceTranslation ?: "")
+                        // Only meaningful alongside its own sentenceOriginal,
+                        // as the pending below is.
+                        if (sentenceScreenText != null) {
+                            putString(ARG_SENTENCE_SCREEN_TEXT, sentenceScreenText)
+                        }
                         // Only meaningful alongside its own sentenceOriginal
                         // (resolveAnkiTranslation's caller contract).
                         if (sentencePending != null) {
@@ -130,8 +154,9 @@ class WordDetailBottomSheet : DialogFragment() {
                 sentenceTranslation = bundle.getString(ARG_SENTENCE_TRANSLATION),
                 sentenceWordResults = sentenceWordResults,
                 sentencePending = sentencePending,
+                sentenceScreenText = bundle.getString(ARG_SENTENCE_SCREEN_TEXT),
                 embedded = bundle.getBoolean(ARG_EMBEDDED, false),
-                explanation = bundle.getString(ARG_EXPLANATION),
+                explanation = bundle.getExplanation(ARG_EXPLANATION),
             )
             // No key stored (an opener with none, or a bundle from before the
             // key existed): the display is the key, as Args defaults it.
@@ -139,13 +164,29 @@ class WordDetailBottomSheet : DialogFragment() {
             return args.copy(lookupForm = lookupForm, lookupReading = bundle.getString(ARG_LOOKUP_READING))
         }
 
+        /** Whether a sheet with [bundle] keeps the host activity's live
+         *  sentence out ([newInstance]'s `ownSentence`). */
+        internal fun ownsSentence(bundle: Bundle?): Boolean =
+            bundle?.getBoolean(ARG_OWN_SENTENCE, false) == true
+
+        /** The live sentence a sheet with [bundle] takes from [host], the
+         *  activity it is shown in: the activity's own where it gives one
+         *  ([SentenceContextProvider]), and none for a sheet that keeps it
+         *  out ([ownsSentence]). */
+        internal fun hostSentence(bundle: Bundle?, host: Any?): SentenceContext? =
+            if (ownsSentence(bundle)) null
+            else (host as? SentenceContextProvider)?.currentSentenceContext()
+
         /** The sheet a Words or Other matches cell of [parent]'s page opens:
          *  a word found inside [parent]'s word, so in the same sentence, with
          *  [parent]'s sentence and screenshot for its Anki card. A host
          *  activity's live provider ([SentenceContextProvider]) still answers
-         *  first, as on every sheet it hosts. [parent]'s explanation stays
-         *  behind: it is about [parent]'s word, and this sheet's card is
-         *  for another. */
+         *  first, as on every sheet it hosts, unless [parent]'s sheet kept
+         *  it out ([parentSheet], that sheet's arguments, read by
+         *  [ownsSentence]): a word found inside a dictionary word is no
+         *  more in the activity's sentence than that word was, however many
+         *  sheets deep. [parent]'s explanation stays behind: it is about
+         *  [parent]'s word, and this sheet's card is for another. */
         internal fun nestedInstance(
             parent: WordDetailBinder.Args?,
             word: String,
@@ -153,17 +194,20 @@ class WordDetailBottomSheet : DialogFragment() {
             surface: String?,
             lookupForm: String,
             lookupReading: String?,
+            parentSheet: Bundle? = null,
         ) = newInstance(
             word = word,
             reading = reading,
             surface = surface,
             screenshotPath = parent?.screenshotPath,
             sentenceOriginal = parent?.sentenceOriginal,
+            sentenceScreenText = parent?.sentenceScreenText,
             sentenceTranslation = parent?.sentenceTranslation,
             sentenceWordResults = parent?.sentenceWordResults,
             sentencePending = parent?.sentencePending,
             lookupForm = lookupForm,
             lookupReading = lookupReading,
+            ownSentence = ownsSentence(parentSheet),
         )
     }
 
@@ -237,9 +281,41 @@ class WordDetailBottomSheet : DialogFragment() {
 
         // Embedded mode: the host activity implements [SentenceContextProvider]
         // and supplies live sentence context (VM-driven); the binder falls
-        // back to launch-time args when there is none.
-        override fun sentenceContext(): SentenceContext? =
-            (activity as? SentenceContextProvider)?.currentSentenceContext()
+        // back to launch-time args when there is none. A sheet that owns its
+        // sentence takes none of the activity's.
+        override fun sentenceContext(): SentenceContext? = hostSentence(arguments, activity)
+
+        /** The lens stands over this sheet: added through the sheet's own
+         *  window where it has one (a panel added through the activity's
+         *  would be under the dialog), through the activity's where the
+         *  sheet is embedded in it. */
+        override fun wordLens(): WordLensHost? {
+            val activity = activity ?: return null
+            return WordLensHost(
+                wm = dialog?.window?.let { OwnWindows.managerOf(it) } ?: OwnWindows.managerOf(activity),
+                displayId = android.view.Display.DEFAULT_DISPLAY,
+                overlayHost = null,
+                ttsAlertTarget = TtsAlertTarget.InActivity(activity),
+                screenSize = {
+                    val dm = resources.displayMetrics
+                    android.graphics.Point(dm.widthPixels, dm.heightPixels)
+                },
+            )
+        }
+
+        override fun openDictionaryWord(
+            word: String,
+            reading: String?,
+            surface: String?,
+            lookupForm: String,
+            lookupReading: String?,
+        ) {
+            newInstance(
+                word = word, reading = reading, surface = surface,
+                lookupForm = lookupForm, lookupReading = lookupReading,
+                ownSentence = true,
+            ).show(childFragmentManager, TAG)
+        }
 
         override fun openWordDetail(
             word: String,
@@ -248,18 +324,17 @@ class WordDetailBottomSheet : DialogFragment() {
             lookupForm: String,
             lookupReading: String?,
         ) {
-            nestedInstance(launchArgs, word, reading, surface, lookupForm, lookupReading)
-                .show(childFragmentManager, TAG)
+            nestedInstance(
+                launchArgs, word, reading, surface, lookupForm, lookupReading,
+                parentSheet = arguments,
+            ).show(childFragmentManager, TAG)
         }
 
         override fun openAnkiReview(args: WordDetailBinder.WordAnkiArgs) {
-            if (!AnkiManager(requireContext()).hasPermission()) {
-                showAnkiPermissionRationaleDialog(requireActivity()) {
-                    androidx.core.app.ActivityCompat.requestPermissions(
-                        requireActivity(),
-                        arrayOf(AnkiManager.PERMISSION), 0
-                    )
-                }
+            // The chosen Anki app is not ready: the Anki page, pushed over
+            // this sheet's activity. Back returns to the word.
+            if (!AnkiManager(requireContext()).isReady) {
+                showAnkiSetup(requireActivity())
                 return
             }
             WordAnkiReviewSheet.newInstance(
@@ -267,6 +342,7 @@ class WordDetailBottomSheet : DialogFragment() {
                 freqScore = args.freqScore,
                 isCommon = args.isCommon,
                 sentenceOriginal = args.sentenceOriginal,
+                sentenceScreenText = args.sentenceScreenText,
                 sentenceTranslation = args.sentenceTranslation,
                 sentenceWordResults = args.sentenceWordResults,
                 sourceLangId = args.sourceLangId,
@@ -274,10 +350,6 @@ class WordDetailBottomSheet : DialogFragment() {
                 target = args.target,
                 notes = args.notes,
             ).show(childFragmentManager, WordAnkiReviewSheet.TAG)
-        }
-
-        override fun showAnkiNotInstalled() {
-            showAnkiNotInstalledDialog(requireActivity())
         }
 
         override fun openFieldMapping(
@@ -291,6 +363,18 @@ class WordDetailBottomSheet : DialogFragment() {
 
         override fun present(builder: OverlayAlert.Builder) {
             builder.show()
+        }
+
+        /** Above the sheet, as the results page's own alert shows; its button
+         *  opens Translation services from the activity, where the sheet stays
+         *  behind it. */
+        override fun onAskNeedsLlm() {
+            val activity = requireActivity()
+            present(
+                OverlayAlert.Builder(activity).askNeedsLlm(activity) {
+                    activity.startActivity(Intent(activity, TranslationServicesActivity::class.java))
+                },
+            )
         }
 
         override fun launchOneTap(

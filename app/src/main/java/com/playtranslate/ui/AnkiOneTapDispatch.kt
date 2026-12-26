@@ -29,12 +29,12 @@ import kotlinx.coroutines.launch
  * either reuse the data the caller hands them, or await the same
  * [LastSentenceCache] entries the review sheet would have observed.
  *
- * `oneTapSendWord` deliberately takes no sentence context: today's
- * word-card path discards sentence unless the user manually flips to
- * sentence mode inside the sheet, and `AnkiCardOutputBuilder.forWord`
- * hardcodes the SENTENCE / SENTENCE_TRANSLATION fields to "" anyway.
- * One-tap honors that — if the user wants sentence context, they
- * long-press to edit.
+ * `oneTapSendWord` takes the word's sentence for one thing, the card's
+ * first example ([WordCardExamples.wordCardSentence]), beside the
+ * translation its caller already holds. It starts no translation for it
+ * and awaits none: a word hold has no wait and makes no request, and a
+ * sentence with none at hand goes on the card alone. The card's SENTENCE /
+ * SENTENCE_TRANSLATION fields stay "" (`AnkiCardOutputBuilder.forWord`).
  *
  * These helpers do NOT show progress indicators, dismiss UI, or open
  * the mapping dialog — surface UX stays with the call site. Fragment
@@ -191,6 +191,10 @@ fun oneTapResultToast(appCtx: Context, result: AnkiSendResult, mode: CardMode) {
  *   "never ran" sentinel, and callers reading `translatedText` straight
  *   off a result (the word-detail context chain) pass it through
  *   un-normalized, so the sink must treat both spellings as unresolved
+ * @param screenText    the screen text [original] was cut from
+ *   ([com.playtranslate.translation.SentenceScreenText]), as the launching
+ *   surface carried it beside the sentence; null where it has none. What
+ *   the lazy translate is made within. No default: every caller says which
  * @param pendingTranslation the result's deferred-translation payload, when
  *   the launching surface had one — routes the lazy translate through the
  *   deferred completion (see [ankiTranslationFor]) so the capture's History
@@ -212,6 +216,7 @@ fun oneTapResultToast(appCtx: Context, result: AnkiSendResult, mode: CardMode) {
  */
 suspend fun Context.oneTapSendSentence(
     original: String,
+    screenText: String?,
     translation: String?,
     wordsPayload: LastSentenceCache.WordsPayload?,
     screenshotPath: String?,
@@ -222,6 +227,11 @@ suspend fun Context.oneTapSendSentence(
 ): AnkiSendResult {
     val ctx = this
     val prefs = Prefs(ctx)
+    // The app and its deck as they are at the hold, read before anything
+    // below waits: a pending translation can take seconds, with nothing on
+    // screen to keep the user from choosing another app meanwhile, and the
+    // card goes to what was chosen when it was asked for.
+    val deck = prefs.ankiDeckTarget
 
     // Blank-aware, not just null-aware: deferred results carry "" as their
     // translatedText, and not every caller normalizes it to null before
@@ -233,7 +243,7 @@ suspend fun Context.oneTapSendSentence(
         // back to the empty string — the card will land without a
         // translation field rather than failing the send (the null outcome
         // is resolveAnkiTranslation's contained-failure signal).
-        val outcome = resolveAnkiTranslation(pendingTranslation, original)
+        val outcome = resolveAnkiTranslation(pendingTranslation, original, screenText)
         outcome?.text.orEmpty()
     }
 
@@ -309,7 +319,9 @@ suspend fun Context.oneTapSendSentence(
         words = wordEntries,
         selectedWords = selectedWordsSet,
         sourceLangId = sourceLangId,
-        screenshot = screenshotPath?.let { ScreenshotAttachment(it) },
+        // No editor decides a one-tap card's crop: the send cuts the frame to
+        // the game picture it finds in it, the whole frame where it finds none.
+        screenshot = screenshotPath?.let { ScreenshotAttachment(it, findGamePicture = true) },
         includeSentenceAudio = prefs.ankiSentenceAudioEnabled,
         // One-tap has no sheet, so there is no note to type.
         notes = "",
@@ -322,12 +334,14 @@ suspend fun Context.oneTapSendSentence(
         examplesHtml = "",
         readingOverride = cardWords.readingOverride,
     )
-    return ctx.sendSentenceCard(input, deckId = prefs.ankiDeckId)
+    return ctx.sendSentenceCard(input, deck)
 }
 
 /**
- * Word one-tap. No preloading (the caller already has the resolved
- * [entry] — that's the precondition for the Anki button being tappable).
+ * Word one-tap. No preloading: the caller already has the resolved
+ * [entry], or null for a word no dictionary lists (a lens row that showed
+ * no definitions still offers Anki), whose card goes with the Definition
+ * [fallbackDefinition] gives it, empty from the lens.
  * The Definition field is the same one the review sheet would send for an
  * unedited entry: [WordCardDefinition] rendered by the pipeline, imported
  * groups styled through their structured glossaries when the dictionary
@@ -336,13 +350,15 @@ suspend fun Context.oneTapSendSentence(
  * [fallbackDefinition] is the flat text used only when the entry has no
  * renderable senses. [entries] is every entry the lookup returned
  * ([entry] first): the surfaces' sense rows flatten across POS-split
- * entries, and the card must match what they showed.
+ * entries, and the card must match what they showed. [sentence] is the
+ * sentence the word came with, the card's one example (one-tap has no
+ * "More examples" list); null for none.
  */
 suspend fun Context.oneTapSendWord(
     word: String,
     reading: String,
     pos: String,
-    entry: DictionaryEntry,
+    entry: DictionaryEntry?,
     entries: List<DictionaryEntry>,
     defResult: DefinitionResult?,
     fallbackDefinition: String,
@@ -351,9 +367,12 @@ suspend fun Context.oneTapSendWord(
     frequencies: List<FrequencyTag>,
     screenshotPath: String?,
     sourceLangId: SourceLangId,
+    sentence: CardExample?,
 ): AnkiSendResult {
     val ctx = this
     val prefs = Prefs(ctx)
+    // At the hold, as the sentence one-tap reads it: see oneTapSendSentence.
+    val deck = prefs.ankiDeckTarget
     val input = WordSendInput(
         word = word,
         reading = reading,
@@ -362,7 +381,9 @@ suspend fun Context.oneTapSendWord(
         pitch = pitch,
         frequencies = frequencies,
         sourceLangId = sourceLangId,
-        screenshot = screenshotPath?.let { ScreenshotAttachment(it) },
+        // No editor decides a one-tap card's crop: the send cuts the frame to
+        // the game picture it finds in it, the whole frame where it finds none.
+        screenshot = screenshotPath?.let { ScreenshotAttachment(it, findGamePicture = true) },
         includeWordAudio = prefs.ankiWordAudioEnabled,
         // One-tap has no sheet, so there is no note to type.
         notes = "",
@@ -375,8 +396,9 @@ suspend fun Context.oneTapSendWord(
             defResult = defResult,
             targetLang = prefs.targetLang,
         ),
+        examples = listOfNotNull(sentence),
     )
-    return ctx.sendWordCard(input, deckId = prefs.ankiDeckId)
+    return ctx.sendWordCard(input, deck)
 }
 
 /**
@@ -386,27 +408,33 @@ suspend fun Context.oneTapSendWord(
  * sentence exists, the remembered default ([Prefs.ankiPreferredCardMode] —
  * written by the review sheet's Sentence/Word toggle) picks the shape, so
  * a long-press creates the same card the sheet would open on. A word-routed
- * send discards the sentence context by design (see the file doc above) —
- * including any deferred [pendingTranslation], which then completes on its
- * usual reveal trigger instead of this send.
+ * send keeps the sentence as the card's first example, with
+ * [sentenceTranslation] where the caller holds one, and translates nothing
+ * (see the file doc above): a deferred [pendingTranslation] completes on
+ * its usual reveal trigger instead of this send.
  *
  * Returns the send result plus the [CardMode] actually used — callers
  * surface mode-specific recovery (the review-sheet NeedsMapping dialog)
  * and the mode-named success toast from it. [target] is [word] as the
  * opener found it in the sentence ([oneTapSendSentence]'s); a word card
- * has no use for it.
+ * has no use for it. A null [entry] is a word no dictionary lists: its
+ * word card has the Definition [fallbackDefinition] gives it, and its
+ * sentence card marks it through an [CardTarget.unlisted] [target].
+ * [sentenceScreenText] is the screen text [sentenceOriginal] was cut from
+ * ([oneTapSendSentence]'s), null where the caller has none.
  */
 suspend fun Context.oneTapSend(
     word: String,
     reading: String,
     pos: String,
-    entry: DictionaryEntry,
+    entry: DictionaryEntry?,
     entries: List<DictionaryEntry>,
     fallbackDefinition: String,
     freqScore: Int,
     pitch: List<Int>,
     frequencies: List<FrequencyTag>,
     sentenceOriginal: String?,
+    sentenceScreenText: String?,
     sentenceTranslation: String?,
     wordsPayload: LastSentenceCache.WordsPayload?,
     screenshotPath: String?,
@@ -430,10 +458,12 @@ suspend fun Context.oneTapSend(
             frequencies = frequencies,
             screenshotPath = screenshotPath,
             sourceLangId = sourceLangId,
+            sentence = WordCardExamples.wordCardSentence(sentenceOriginal, sentenceTranslation, word),
         ) to CardMode.WORD
     } else {
         oneTapSendSentence(
             original = sentenceOriginal!!,
+            screenText = sentenceScreenText,
             translation = sentenceTranslation,
             wordsPayload = wordsPayload,
             screenshotPath = screenshotPath,
@@ -456,7 +486,10 @@ suspend fun Context.oneTapSend(
  * launching surface may already be dismissed, so no funnel of its own will
  * run). Everything else (no pending; a sentence-shape pending, whose
  * deliberate-row attach rules live in the launching activity's funnel)
- * keeps the plain on-demand translate.
+ * keeps the plain on-demand translate, within [screenText] where the
+ * sentence was cut from a screen that held more
+ * ([com.playtranslate.translation.SentenceScreenText]). A capture's
+ * completion takes none: its groups are sent together.
  *
  * Throws when no service is alive or the completion produced nothing —
  * [resolveAnkiTranslation] contains the throw as a null outcome (the
@@ -465,6 +498,7 @@ suspend fun Context.oneTapSend(
 internal suspend fun ankiTranslationFor(
     pending: PendingTranslation?,
     text: String,
+    screenText: String?,
 ): LastSentenceCache.TranslationOutcome {
     val svc = CaptureService.instance ?: error("CaptureService unavailable")
     if (pending != null && pending.isCapture) {
@@ -475,14 +509,14 @@ internal suspend fun ankiTranslationFor(
             joined, perGroup.mapNotNull { it.backendDisplayName }.firstOrNull(),
         )
     }
-    val gt = svc.translateOnce(text)
+    val gt = svc.translateOnce(text, screenText)
     return LastSentenceCache.TranslationOutcome(gt.text, gt.backendDisplayName)
 }
 
 /**
  * Resolve the Anki flows' lazy sentence translation. A capture pending
  * NEVER goes through the sentence-text cache gate: [LastSentenceCache] is
- * keyed by text alone, so a warm entry written by a non-attaching path (the
+ * keyed by what was translated, not by who asked, so a warm entry written by a non-attaching path (the
  * word sheet's fill, an earlier same-text lookup) would return before the
  * lambda runs — skipping [CaptureService.completeDeferredTranslation] and
  * leaving the capture's null History rows exactly as this routing exists to
@@ -495,14 +529,24 @@ internal suspend fun ankiTranslationFor(
  * original text — a capture completion translates the pending's group
  * texts, so pairing it with any other [text] (an edited sentence, a
  * different line) would return content that doesn't match.
+ *
+ * [screenText] is the screen text [text] is translated within, where the
+ * caller's sentence has one (a sentence a lens cut from a screen, a card's
+ * Original by [com.playtranslate.translation.SentenceScreenText.ofCardOriginal]);
+ * null otherwise. It has no default, so that no caller translates a
+ * looked-up sentence alone by leaving it out. The cache answers for the
+ * two together: a translation it holds of [text] is served only when it
+ * was made within this same screen text
+ * ([LastSentenceCache.awaitOrStartTranslation]).
  */
 internal suspend fun resolveAnkiTranslation(
     pending: PendingTranslation?,
     text: String,
+    screenText: String?,
 ): LastSentenceCache.TranslationOutcome? {
     return if (pending != null && pending.isCapture) {
         try {
-            ankiTranslationFor(pending, text)
+            ankiTranslationFor(pending, text, screenText)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -510,6 +554,6 @@ internal suspend fun resolveAnkiTranslation(
             null
         }
     } else {
-        LastSentenceCache.awaitOrStartTranslation(text) { ankiTranslationFor(pending, it) }
+        LastSentenceCache.awaitOrStartTranslation(text, screenText) { ankiTranslationFor(pending, it, screenText) }
     }
 }
