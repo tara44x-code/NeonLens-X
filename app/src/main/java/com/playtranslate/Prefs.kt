@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
 import com.playtranslate.BuildConfig
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.playtranslate.audio.online.OnlineTtsChoice
 import com.playtranslate.cloud.PtCloudConfig
 import com.playtranslate.language.ChineseScriptVariant
 import com.playtranslate.language.HintTextKind
@@ -13,6 +14,7 @@ import com.playtranslate.language.SourceLanguageProfiles
 import com.playtranslate.model.TranslationLangContext
 import com.playtranslate.security.SecretCipher
 import com.playtranslate.security.SecretCodec
+import com.playtranslate.tts.VoiceChoice
 import com.playtranslate.ui.AccentColor
 import com.playtranslate.ui.CaptureResultGeometry
 import com.playtranslate.ui.CardMode
@@ -67,13 +69,16 @@ enum class OverlayMode {
          *  is [hint], in display order. The hint mode needs a hint to draw
          *  (the icon swap gesture's rule). Live mode paints translations or
          *  the hint and nothing else; a capture adds the word boxes and None;
-         *  the camera and import tools keep their own boxes switch for
-         *  "nothing", since their live preview paints the flavor regardless. */
+         *  the camera and import tools add the word boxes, and keep their
+         *  own boxes switch for "nothing" (their reviews offer None through
+         *  it), since the camera's live preview always paints its mode. */
         fun offered(surface: OverlaySurface, hint: HintTextKind): List<OverlayMode> {
             val hintMode = if (hint == HintTextKind.NONE) emptyList() else listOf(FURIGANA)
             return when (surface) {
-                OverlaySurface.LIVE, OverlaySurface.CAMERA, OverlaySurface.IMPORT ->
+                OverlaySurface.LIVE ->
                     listOf(TRANSLATION) + hintMode
+                OverlaySurface.CAMERA, OverlaySurface.IMPORT ->
+                    listOf(TRANSLATION) + hintMode + listOf(DEFINITIONS)
                 OverlaySurface.CAPTURE ->
                     listOf(TRANSLATION) + hintMode + listOf(DEFINITIONS, NONE)
             }
@@ -85,6 +90,12 @@ enum class OverlayMode {
          *  precedent). */
         fun coerce(stored: OverlayMode, surface: OverlaySurface, hint: HintTextKind): OverlayMode =
             if (stored in offered(surface, hint)) stored else TRANSLATION
+
+        /** The mode a control that cycles through [offered] moves to from
+         *  [current]: the one after it, the first after the last, and the
+         *  first when [current] is not among them. [offered] is not empty. */
+        fun nextIn(offered: List<OverlayMode>, current: OverlayMode): OverlayMode =
+            offered[(offered.indexOf(current) + 1) % offered.size]
     }
 }
 
@@ -160,6 +171,10 @@ class Prefs internal constructor(
 
     private val sp: SharedPreferences =
         context.getSharedPreferences("playtranslate_prefs", Context.MODE_PRIVATE)
+
+    /** For [ankiApp]'s default, which asks which Anki apps are installed.
+     *  Lazy: read only while no app is saved. */
+    private val packageManager by lazy { (context.applicationContext ?: context).packageManager }
 
     init {
         // Upgrade-time migration runs on every Prefs construction so any
@@ -326,10 +341,119 @@ class Prefs internal constructor(
     fun ttsVoiceName(lang: SourceLangId): String? =
         sp.getString("tts_voice_${lang.code}", null)
 
-    fun setTtsVoiceName(lang: SourceLangId, voiceName: String?) {
-        sp.edit {
-            if (voiceName == null) remove("tts_voice_${lang.code}")
-            else putString("tts_voice_${lang.code}", voiceName)
+    /**
+     * The voice that speaks [lang] by default: the connected voice
+     * service's voice picked for it, or else the device voice of
+     * [ttsVoiceName]. A service voice counts only while a service is
+     * connected ([onlineTtsConfigJson]), so a pick left over from a service
+     * that is gone can never be read back as the choice.
+     */
+    fun voiceChoice(lang: SourceLangId): VoiceChoice {
+        val online = if (onlineTtsConfigJson == null) null else sp.getString(onlineVoiceKey(lang), null)?.let {
+            runCatching { PtJson.lenient.decodeFromString(OnlineTtsChoice.serializer(), it) }.getOrNull()
+        }
+        return online?.let(VoiceChoice::Online) ?: VoiceChoice.Device(ttsVoiceName(lang))
+    }
+
+    /**
+     * The one writer of a language's voice. The two kinds are stored under
+     * two keys that are never both present: writing either removes the
+     * other. So a device voice left under a service voice cannot exist, and
+     * when a service voice fails, what speaks is the engine's own default
+     * voice for the language ([ttsVoiceName] reads null).
+     */
+    fun setVoiceChoice(lang: SourceLangId, choice: VoiceChoice) = sp.edit {
+        when (choice) {
+            is VoiceChoice.Device -> {
+                remove(onlineVoiceKey(lang))
+                if (choice.name == null) remove("tts_voice_${lang.code}")
+                else putString("tts_voice_${lang.code}", choice.name)
+            }
+            is VoiceChoice.Online -> {
+                remove("tts_voice_${lang.code}")
+                putString(
+                    onlineVoiceKey(lang),
+                    PtJson.lenient.encodeToString(OnlineTtsChoice.serializer(), choice.voice),
+                )
+            }
+        }
+    }
+
+    private fun onlineVoiceKey(lang: SourceLangId) = "online_voice_${lang.code}"
+
+    // ── The connected voice service ──────────────────────────────────────
+    // One record under several keys: its config, its API key, and each
+    // language's voice of it. The two writers below put all of a change in
+    // one editor, so the stored record is the old one or the new one and
+    // never some of each, in memory and on disk (an editor is one write of
+    // the file). [onlineTtsStored] reads the config and the key under the
+    // lock those writers hold, so a request is never made from one
+    // service's URL and another's key.
+
+    /** The connected voice service as JSON
+     *  ([com.playtranslate.audio.online.OnlineTtsConfig]); null when none
+     *  is connected. Plain text, not a secret: the API key is not in it.
+     *  Written by [storeOnlineTts] and [clearOnlineTts] alone. */
+    val onlineTtsConfigJson: String?
+        get() = sp.getString(KEY_ONLINE_TTS_CONFIG, null)
+
+    /** The connected voice service's API key. Encrypted at rest like
+     *  [ptCloudClientKey], with no bootstrap default. The slot's name is
+     *  bound into the ciphertext, so it is never renamed. A request reads
+     *  it with its config ([onlineTtsStored]), not here. */
+    val onlineTtsApiKey: String
+        get() = readSecret(KEY_ONLINE_TTS_API_KEY, "")
+
+    /** A connected voice service as stored: its config and the key that
+     *  goes with it. */
+    class OnlineTtsStored(val configJson: String, val apiKey: String)
+
+    /** The connected voice service, its config and its key read as one;
+     *  null when none is connected. */
+    fun onlineTtsStored(): OnlineTtsStored? = synchronized(ONLINE_TTS_LOCK) {
+        val json = onlineTtsConfigJson ?: return null
+        OnlineTtsStored(json, onlineTtsApiKey)
+    }
+
+    /**
+     * Stores the connected voice service whole: its config, its key, and
+     * the end of the service voice of each language in [forget] (a voice
+     * that does not carry over to what is being stored). False, with
+     * nothing written, when the key cannot be encrypted: no secret is
+     * stored as plain text, and a service stored without the key the user
+     * typed would fail on every request with nothing to say why.
+     * Called only by [com.playtranslate.audio.online.OnlineTtsService].
+     */
+    fun storeOnlineTts(configJson: String, apiKey: String, forget: Collection<SourceLangId>): Boolean {
+        val storedKey =
+            if (apiKey.isEmpty()) "" else codec.encrypt(KEY_ONLINE_TTS_API_KEY, apiKey) ?: return false
+        writeOnlineTts {
+            putString(KEY_ONLINE_TTS_CONFIG, configJson)
+            putString(KEY_ONLINE_TTS_API_KEY, storedKey)
+            forget.forEach { remove(onlineVoiceKey(it)) }
+        }
+        return true
+    }
+
+    /** Forgets the connected voice service whole: its config, its key and
+     *  every language's voice of it. Called only by
+     *  [com.playtranslate.audio.online.OnlineTtsService]. */
+    fun clearOnlineTts() = writeOnlineTts {
+        remove(KEY_ONLINE_TTS_CONFIG)
+        putString(KEY_ONLINE_TTS_API_KEY, "")
+        SourceLangId.entries.forEach { remove(onlineVoiceKey(it)) }
+    }
+
+    /** One write of the voice service's record. Under [ONLINE_TTS_LOCK],
+     *  which [onlineTtsStored] reads under, and under the secrets' lock
+     *  with the key's memo entry dropped, as every write of a secret slot
+     *  is ([writeSecret]). */
+    private inline fun writeOnlineTts(crossinline change: SharedPreferences.Editor.() -> Unit) {
+        synchronized(ONLINE_TTS_LOCK) {
+            synchronized(DECRYPTED_SECRETS) {
+                sp.edit { change() }
+                DECRYPTED_SECRETS.remove(KEY_ONLINE_TTS_API_KEY)
+            }
         }
     }
 
@@ -352,6 +476,24 @@ class Prefs internal constructor(
     fun setTtsSpeechRate(rate: Float) {
         sp.edit { putFloat("tts_speech_rate", rate) }
     }
+
+    /** The Text-to-speech page's "Play automatically" for words: a word a
+     *  lens looks up is spoken by itself, as its row's Speak button speaks
+     *  it ([com.playtranslate.ui.LensSpeech]). One setting for every game
+     *  language, off until the user turns it on. */
+    var autoPlayWords: Boolean
+        get() = sp.getBoolean(KEY_AUTO_PLAY_WORDS, false)
+        set(v) = sp.edit { putBoolean(KEY_AUTO_PLAY_WORDS, v) }
+
+    /** The Text-to-speech page's "Play automatically" for the original
+     *  text: a new capture's original is read aloud by itself, as the
+     *  Original header's Read aloud reads it
+     *  ([com.playtranslate.ui.captureOriginalToRead] says which captures).
+     *  One setting for every game language, off until the user turns it
+     *  on. */
+    var autoPlayOriginal: Boolean
+        get() = sp.getBoolean(KEY_AUTO_PLAY_ORIGINAL, false)
+        set(v) = sp.edit { putBoolean(KEY_AUTO_PLAY_ORIGINAL, v) }
 
     /**
      * Set of displays the user has selected to translate. Insertion order
@@ -482,6 +624,84 @@ class Prefs internal constructor(
             })
         }
         sp.edit { putString(KEY_ICON_POSITION_BY_DISPLAY, obj.toString()) }
+    }
+
+    /**
+     * The saved controls of [displayId] ([DetachedState]): the form the user
+     * left them in, and where the detached window rested in each
+     * orientation. A display with no entry has the icon.
+     */
+    fun detachedStateForDisplay(displayId: Int): DetachedState =
+        readDetachedStateMap()[displayId] ?: DetachedState()
+
+    /** The one write of a display's controls form. */
+    fun setControlsForm(displayId: Int, form: ControlsForm) {
+        val map = readDetachedStateMap().toMutableMap()
+        map[displayId] = (map[displayId] ?: DetachedState()).copy(form = form)
+        writeDetachedStateMap(map)
+    }
+
+    /** Where the detached window rests on [displayId] in one orientation. */
+    fun setWindowBounds(displayId: Int, landscape: Boolean, bounds: WindowBounds) {
+        val map = readDetachedStateMap().toMutableMap()
+        map[displayId] = (map[displayId] ?: DetachedState()).withBounds(landscape, bounds)
+        writeDetachedStateMap(map)
+    }
+
+    /** The displays whose saved form is the window. */
+    fun displaysWithWindowForm(): Set<Int> =
+        readDetachedStateMap().filterValues { it.form == ControlsForm.WINDOW }.keys
+
+    private fun readDetachedStateMap(): Map<Int, DetachedState> {
+        val json = sp.getString(KEY_CONTROLS_BY_DISPLAY, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            buildMap {
+                obj.keys().forEach { key ->
+                    val id = key.toIntOrNull() ?: return@forEach
+                    val entry = obj.getJSONObject(key)
+                    put(
+                        id, DetachedState(
+                            // An unknown name (a form a later version saved) reads as the icon.
+                            form = ControlsForm.entries.firstOrNull { it.name == entry.optString("form") }
+                                ?: ControlsForm.ICON,
+                            landscape = entry.optJSONObject("land")?.let(::readWindowBounds),
+                            portrait = entry.optJSONObject("port")?.let(::readWindowBounds),
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun readWindowBounds(obj: JSONObject) = WindowBounds(
+        xFraction = obj.getDouble("x").toFloat(),
+        yFraction = obj.getDouble("y").toFloat(),
+        widthDp = obj.getDouble("w").toFloat(),
+        heightDp = obj.getDouble("h").toFloat(),
+    )
+
+    private fun writeDetachedStateMap(map: Map<Int, DetachedState>) {
+        fun bounds(b: WindowBounds) = JSONObject().apply {
+            put("x", b.xFraction.toDouble())
+            put("y", b.yFraction.toDouble())
+            put("w", b.widthDp.toDouble())
+            put("h", b.heightDp.toDouble())
+        }
+        val obj = JSONObject()
+        for ((id, state) in map) {
+            obj.put(
+                id.toString(),
+                JSONObject().apply {
+                    put("form", state.form.name)
+                    state.landscape?.let { put("land", bounds(it)) }
+                    state.portrait?.let { put("port", bounds(it)) }
+                },
+            )
+        }
+        sp.edit { putString(KEY_CONTROLS_BY_DISPLAY, obj.toString()) }
     }
 
     /**
@@ -754,7 +974,9 @@ class Prefs internal constructor(
 
     /** Feed the last few translated lines to LLM-tier backends as `{context}`
      *  in the Translation prompt (Translation Services → Advanced LLM
-     *  Configuration). Ephemeral in-memory pairs only — independent of
+     *  Configuration), and to DeepL, as their source texts, in its
+     *  request's `context`. The name is older than DeepL's part.
+     *  Ephemeral in-memory pairs only — independent of
      *  [translationHistoryEnabled]; see
      *  [com.playtranslate.translationlog.TranslationLogRecorder]. */
     var llmContextEnabled: Boolean
@@ -863,13 +1085,60 @@ class Prefs internal constructor(
         get() = sp.getBoolean(KEY_HYMT_LEGAL_ACCEPTED, false)
         set(v) = sp.edit { putBoolean(KEY_HYMT_LEGAL_ACCEPTED, v) }
 
+    /**
+     * The Anki app cards are saved to: the user's saved pick, and while
+     * none is saved the one found installed ([AnkiApp.defaultInstalled]),
+     * asked again on every read so it follows what is installed. A pick is
+     * saved by [saveAnkiApp] alone and never changes by itself after that.
+     *
+     * [AnkiManager] takes its provider and permission from this, and the
+     * deck and card type below are kept apart for each app.
+     */
+    val ankiApp: AnkiApp
+        get() = sp.getString(KEY_ANKI_APP, null)
+            ?.let { saved -> AnkiApp.entries.firstOrNull { it.name == saved } }
+            ?: AnkiApp.defaultInstalled(packageManager)
+
+    /** The ONE write of [ankiApp]: a pick in the Anki page's row, and the
+     *  app whose permission the user allowed there. */
+    fun saveAnkiApp(app: AnkiApp) = sp.edit { putString(KEY_ANKI_APP, app.name) }
+
+    /** Where [base] is stored for [app]. Each Anki app has a collection of
+     *  its own, so a deck or card type picked in one names nothing in
+     *  another: the pick is kept under the app, and switching back finds
+     *  it. AnkiDroid keeps the bare keys it had before there was a second
+     *  app. */
+    private fun ankiKey(base: String, app: AnkiApp = ankiApp): String =
+        if (app == AnkiApp.ANKIDROID) base else "$base.${app.name}"
+
+    /** Every key the Anki page's state is read from: the app, and each
+     *  app's deck and card type. For [observe]. */
+    fun ankiSelectionKeys(): Array<String> = buildList {
+        add(KEY_ANKI_APP)
+        for (app in AnkiApp.entries) {
+            add(ankiKey(KEY_ANKI_DECK_ID, app))
+            add(ankiKey(KEY_ANKI_DECK_NAME, app))
+            add(ankiKey(KEY_ANKI_MODEL_ID, app))
+            add(ankiKey(KEY_ANKI_MODEL_NAME, app))
+        }
+    }.toTypedArray()
+
+    /** The deck picked in [ankiApp]; -1 while none is. */
     var ankiDeckId: Long
-        get() = sp.getLong(KEY_ANKI_DECK_ID, -1L)
-        set(v) = sp.edit { putLong(KEY_ANKI_DECK_ID, v) }
+        get() = sp.getLong(ankiKey(KEY_ANKI_DECK_ID), -1L)
+        set(v) = sp.edit { putLong(ankiKey(KEY_ANKI_DECK_ID), v) }
+
+    /** [ankiApp] and the deck picked in it, from one read of the app:
+     *  what a card's send takes at its Save tap and keeps to the end. */
+    val ankiDeckTarget: AnkiDeckTarget
+        get() {
+            val app = ankiApp
+            return AnkiDeckTarget(app, sp.getLong(ankiKey(KEY_ANKI_DECK_ID, app), -1L))
+        }
 
     var ankiDeckName: String
-        get() = sp.getString(KEY_ANKI_DECK_NAME, "") ?: ""
-        set(v) = sp.edit { putString(KEY_ANKI_DECK_NAME, v) }
+        get() = sp.getString(ankiKey(KEY_ANKI_DECK_NAME), "") ?: ""
+        set(v) = sp.edit { putString(ankiKey(KEY_ANKI_DECK_NAME), v) }
 
     /**
      * The user-selected AnkiDroid note type id. `-1L` (the default) is a
@@ -880,15 +1149,15 @@ class Prefs internal constructor(
      * [getAnkiFieldMapping] and writes per-field content sources.
      */
     var ankiModelId: Long
-        get() = sp.getLong(KEY_ANKI_MODEL_ID, -1L)
-        set(v) = sp.edit { putLong(KEY_ANKI_MODEL_ID, v) }
+        get() = sp.getLong(ankiKey(KEY_ANKI_MODEL_ID), -1L)
+        set(v) = sp.edit { putLong(ankiKey(KEY_ANKI_MODEL_ID), v) }
 
     /** Display label for the chosen card type. Empty when using the
      *  Default (PlayTranslate) sentinel. Refreshed by the section's
      *  healing pass when the model is renamed in AnkiDroid. */
     var ankiModelName: String
-        get() = sp.getString(KEY_ANKI_MODEL_NAME, "") ?: ""
-        set(v) = sp.edit { putString(KEY_ANKI_MODEL_NAME, v) }
+        get() = sp.getString(ankiKey(KEY_ANKI_MODEL_NAME), "") ?: ""
+        set(v) = sp.edit { putString(ankiKey(KEY_ANKI_MODEL_NAME), v) }
 
     /**
      * Returns the saved field mapping for [modelId], or empty when no
@@ -1051,6 +1320,34 @@ class Prefs internal constructor(
             .split(",").filter { it.isNotEmpty() }
         set(v) = sp.edit { putString(KEY_ASK_PRESET_RECENCY, v.joinToString(",")) }
 
+    /** The Ask section's saved questions, as
+     *  [com.playtranslate.ask.AskPresets] writes them (one JSON value: the
+     *  user's own questions and what they changed of the built-in ones);
+     *  it is the only reader and writer. Null, the default, is the
+     *  built-in questions as they come. */
+    var askPresets: String?
+        get() = sp.getString(KEY_ASK_PRESETS, null)
+        set(v) = sp.edit {
+            if (v == null) remove(KEY_ASK_PRESETS) else putString(KEY_ASK_PRESETS, v)
+        }
+
+    // The Ask section's two editable prompts (Settings, Ask, Advanced), kept
+    // as the translation prompts above are: null is the built-in default in
+    // [com.playtranslate.ask.AskPrompts], and a save that equals it stores
+    // null.
+
+    var askSystemPrompt: String?
+        get() = sp.getString(KEY_ASK_SYSTEM_PROMPT, null)
+        set(v) = sp.edit {
+            if (v == null) remove(KEY_ASK_SYSTEM_PROMPT) else putString(KEY_ASK_SYSTEM_PROMPT, v)
+        }
+
+    var askWordPrompt: String?
+        get() = sp.getString(KEY_ASK_WORD_PROMPT, null)
+        set(v) = sp.edit {
+            if (v == null) remove(KEY_ASK_WORD_PROMPT) else putString(KEY_ASK_WORD_PROMPT, v)
+        }
+
     var showFuriganaInline: Boolean
         get() = sp.getBoolean(KEY_SHOW_FURIGANA_INLINE, false)
         set(v) = sp.edit { putBoolean(KEY_SHOW_FURIGANA_INLINE, v) }
@@ -1153,6 +1450,15 @@ class Prefs internal constructor(
         get() = sp.getBoolean(KEY_CAPTURE_OVERLAY_PILL_COLLAPSED, false)
         set(v) = sp.edit { putBoolean(KEY_CAPTURE_OVERLAY_PILL_COLLAPSED, v) }
 
+    /** Two screens: whether a capture's overlay goes up on the game display
+     *  as the capture lands (the results page's Show on screen, which turns
+     *  it on and off; None on the game display's pill turns it off). Off
+     *  until the user turns it on. One screen has no such switch: there the
+     *  sheet is the result, and None in its pill is what paints nothing. */
+    var dualScreenShowOnScreen: Boolean
+        get() = sp.getBoolean(KEY_DUAL_SCREEN_SHOW_ON_SCREEN, false)
+        set(v) = sp.edit { putBoolean(KEY_DUAL_SCREEN_SHOW_ON_SCREEN, v) }
+
     // ── Capture-result presentation (two independent axes per flow) ────────
     // "Boxes" (on-frame overlays) and the panel's start posture are separate
     // switches, both per-flow: the over-game capture and the camera snapshot
@@ -1172,14 +1478,24 @@ class Prefs internal constructor(
         get() = sp.getBoolean(KEY_EDGE_INDICATOR_ENABLED, true)
         set(v) = sp.edit { putBoolean(KEY_EDGE_INDICATOR_ENABLED, v) }
 
+    /** The Capture and overlay page's "Auto Copy to Clipboard": a capture's
+     *  original text goes to the clipboard by itself
+     *  ([com.playtranslate.ui.copyOriginalWhenRead] says which captures).
+     *  Off until the user turns it on. */
+    var autoCopyOriginal: Boolean
+        get() = sp.getBoolean(KEY_AUTO_COPY_ORIGINAL, false)
+        set(v) = sp.edit { putBoolean(KEY_AUTO_COPY_ORIGINAL, v) }
+
     /** Over-game capture: the panel posture the last dismissal left behind, so
      *  the next capture opens there. */
     var capturePanelPosture: Float
         get() = sp.getFloat("capture_panel_posture", CaptureResultGeometry.NO_POSTURE)
         set(v) = sp.edit { putFloat("capture_panel_posture", v) }
 
-    /** Camera snapshot: paint the result's boxes over the frozen frame.
-     *  Default ON. Also decides whether live overlays are kept through the
+    /** Camera snapshot: paint the result's boxes over the frozen frame, in
+     *  the camera's mode. Off is the review's None on the gear menu's
+     *  Overlays row; the live preview paints its mode either way. Default
+     *  ON. Also decides whether live overlays are kept through the
      *  shutter's freeze (they track the very frame being frozen). */
     var cameraBoxesEnabled: Boolean
         get() = sp.getBoolean("camera_boxes_enabled", true)
@@ -1191,7 +1507,8 @@ class Prefs internal constructor(
         get() = sp.getFloat("camera_panel_posture", CaptureResultGeometry.NO_POSTURE)
         set(v) = sp.edit { putFloat("camera_panel_posture", v) }
 
-    /** The camera tool's own overlay flavor (Translation vs Furigana/Pinyin),
+    /** The camera tool's own overlay mode (Translation, Furigana/Pinyin or
+     *  Definitions), which its live preview and its snapshots paint in,
      *  cycled from the camera pill's gear menu, as the source language offers
      *  it ([overlayModeFor]): a hint pick reads as Translation on a language
      *  without one. Inherit-until-set: unset reads the global [overlayMode],
@@ -2124,10 +2441,14 @@ class Prefs internal constructor(
         private const val KEY_SELECTED_REGION_ID = "selected_region_id"
         private const val KEY_SELECTED_REGION_BY_DISPLAY = "selected_region_by_display"
         private const val KEY_ICON_POSITION_BY_DISPLAY   = "icon_position_by_display"
+        private const val KEY_CONTROLS_BY_DISPLAY        = "controls_by_display"
+        private const val KEY_ANKI_APP             = "anki_app"
+        // The four below are AnkiDroid's; another Anki app's are these
+        // with its name after them (ankiKey).
         private const val KEY_ANKI_DECK_ID         = "anki_deck_id"
-        const val KEY_ANKI_DECK_NAME       = "anki_deck_name"
-        const val KEY_ANKI_MODEL_ID        = "anki_model_id"
-        const val KEY_ANKI_MODEL_NAME      = "anki_model_name"
+        private const val KEY_ANKI_DECK_NAME       = "anki_deck_name"
+        private const val KEY_ANKI_MODEL_ID        = "anki_model_id"
+        private const val KEY_ANKI_MODEL_NAME      = "anki_model_name"
         private const val KEY_ANKI_FIELD_MAPPINGS  = "anki_field_mappings"   // JSON
         private const val KEY_ANKI_WORD_AUDIO      = "anki_word_audio_enabled"
         private const val KEY_ANKI_CARD_MODE       = "anki_default_card_mode"
@@ -2166,6 +2487,11 @@ class Prefs internal constructor(
          *  decryption, hold it, so a decryption that ran across a write of
          *  its slot is not kept. */
         private val DECRYPTED_SECRETS = ConcurrentHashMap<String, DecryptedSecret>()
+
+        /** Held by every write of the connected voice service's record and
+         *  by the read of its config with its key ([onlineTtsStored]).
+         *  Taken before the secrets' lock, never inside it. */
+        private val ONLINE_TTS_LOCK = Any()
         const val KEY_DEEPL_ENABLED          = "deepl_enabled"
         const val KEY_LINGVA_ENABLED         = "lingva_enabled"
         const val KEY_BERGAMOT_ENABLED       = "bergamot_enabled"
@@ -2256,6 +2582,10 @@ class Prefs internal constructor(
         private const val KEY_CAMERA_OVERLAY_MODE        = "camera_overlay_mode"
         private const val KEY_IMPORT_OVERLAY_MODE        = "import_overlay_mode"
         private const val KEY_CAPTURE_OVERLAY_PILL_COLLAPSED = "capture_overlay_pill_collapsed"
+        /** Public so the results page can observe its Show on screen. */
+        const val KEY_DUAL_SCREEN_SHOW_ON_SCREEN         = "dual_screen_show_on_screen"
+        private const val KEY_AUTO_PLAY_WORDS            = "auto_play_words"
+        private const val KEY_AUTO_PLAY_ORIGINAL         = "auto_play_original"
         /** The capture's boxes switch before it became a value of [KEY_CAPTURE_OVERLAY_MODE]. */
         private const val LEGACY_CAPTURE_BOXES_KEY        = "capture_boxes_enabled"
         private const val KEY_SETTINGS_SCROLL_Y        = "settings_scroll_y"
@@ -2277,6 +2607,9 @@ class Prefs internal constructor(
         private const val KEY_HIDE_WORDS_SECTION             = "hide_words_section"
         private const val KEY_HIDE_ASK_SECTION               = "hide_ask_section"
         private const val KEY_ASK_PRESET_RECENCY             = "ask_preset_recency"
+        const val KEY_ASK_PRESETS                            = "ask_presets"
+        private const val KEY_ASK_SYSTEM_PROMPT              = "ask_system_prompt"
+        private const val KEY_ASK_WORD_PROMPT                = "ask_word_prompt"
         private const val KEY_SHOW_FURIGANA_INLINE          = "show_furigana_inline"
         private const val KEY_RESULTS_FONT_MIN_SP           = "results_font_min_sp"
         private const val KEY_RESULTS_FONT_MAX_SP           = "results_font_max_sp"
@@ -2297,6 +2630,9 @@ class Prefs internal constructor(
         const val KEY_PT_CLOUD_TRANSLATE_ENABLED           = "pt_cloud_translate_enabled"
         const val KEY_PT_CLOUD_CLIENT_KEY                  = "pt_cloud_client_key"
         const val KEY_PT_CLOUD_ACCOUNT                     = "pt_cloud_account"
+        /** Public so the settings sheet can [observe] the voice service. */
+        const val KEY_ONLINE_TTS_CONFIG                    = "online_tts_config"
+        private const val KEY_ONLINE_TTS_API_KEY           = "online_tts_api_key"
         private const val KEY_PT_CLOUD_UPLOAD_CAP          = "pt_cloud_upload_long_side_cap"
         const val KEY_HOTKEY_TRANSLATION                   = "hotkey_translation"
         const val KEY_HOTKEY_FURIGANA                      = "hotkey_furigana"
@@ -2316,6 +2652,7 @@ class Prefs internal constructor(
         const val KEY_HIDE_GAME_OVERLAYS                   = "hide_game_overlays"
         /** Public so a showing result panel can [observe] it. */
         const val KEY_EDGE_INDICATOR_ENABLED               = "edge_indicator_enabled"
+        private const val KEY_AUTO_COPY_ORIGINAL           = "auto_copy_original"
         private const val KEY_OVERLAY_MIN_TEXT_SP          = "overlay_min_text_sp"
         private const val KEY_FILTER_FURIGANA              = "filter_furigana"
         private const val KEY_LAST_UPDATE_CHECK            = "last_update_check"
@@ -2392,6 +2729,17 @@ class Prefs internal constructor(
         const val ARABIC_DIALECT_MSA = "msa"
         const val ARABIC_DIALECT_IRAQI = "iq"
         const val ARABIC_DIALECT_EGYPTIAN = "eg"
+
+        /**
+         * True when what is over the game acts for itself rather than
+         * through MainActivity: [isSingleScreen], or the app is not in
+         * front, so there is no in-app surface to hand off to. The floating
+         * controls route by it, the detached window shows only where it
+         * holds ([shownControlsForm]), and auto-translate's results go to
+         * that window only there ([liveSurface]).
+         */
+        fun effectivelySingleScreen(context: Context): Boolean =
+            isSingleScreen(context) || !MainActivity.isInForeground
 
         val DEFAULT_REGION_LIST: List<RegionEntry> = listOf(
             RegionEntry("Full screen",  0.00f, 1.00f, id = "default_full"),

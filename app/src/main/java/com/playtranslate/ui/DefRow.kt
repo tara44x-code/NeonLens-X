@@ -1,5 +1,7 @@
 package com.playtranslate.ui
 
+import com.playtranslate.model.aroundBuiltIn
+
 /**
  * One row of a definitions document ([DefinitionDocument]): what a surface
  * maps its own data to, and the only thing the HTML renderer ([DefRowHtml])
@@ -40,7 +42,10 @@ internal sealed class DefRow {
      * [full] is whether the definitions' links are live. False, for a list
      * whose row taps through to the word's own page: they are inert, so a
      * tap anywhere but a button or a dictionary's title is the row's. True,
-     * where the row is where the word is read (the lens).
+     * where the row is where the word is read (the lens): there a
+     * dictionary's link to another word is followed too
+     * ([DefAction.reference]) when the row [opens], since such a link opens
+     * its word as the row opens its own.
      */
     data class Word(
         override val id: String,
@@ -98,27 +103,45 @@ internal sealed class DefRow {
     data class More(override val id: String, val text: String) : DefRow()
 
     /**
-     * The imported dictionaries' definitions of a word's own page: one
-     * labelled block per dictionary, in full, with live links. Under a
-     * [curation] (the Anki word sheet) the definitions taken off the card
-     * are left out and the rest carry a ✕.
+     * Imported dictionaries' definitions of a word's own page: one
+     * labelled block per dictionary, in full, with live links. A page has
+     * up to two of these rows, the dictionaries the user's order puts above
+     * the built-in dictionary's senses and the ones it puts below them
+     * ([importedRowsAround]). Under a [curation] (the Anki word sheet) the
+     * definitions taken off the card are left out and the rest carry a ✕.
+     *
+     * [links] is whether a dictionary's links to its other words are
+     * followed here ([DefAction.reference]): on the word's page, where the
+     * host opens the word a link names. False, and under a curation, such a
+     * link is its text alone.
+     *
+     * [words] is whether a tap on the definitions' text is reported with
+     * the text it fell in ([DefinitionDocument.TextTap]), for a host that
+     * looks the tapped word up: the word's page again. Never under a
+     * curation, where a tap on a definition does nothing.
      */
     data class Imported(
         override val id: String,
         val groups: List<com.playtranslate.model.ImportedSenseGroup>,
         val look: SenseLook = SenseLook.PAGE,
         val curation: Curation? = null,
+        val links: Boolean = false,
+        val words: Boolean = false,
     ) : DefRow()
 
     /**
      * Per-card removal inside an imported block. [removed] holds the
      * definitions already taken off, each named by its flat index across
-     * the block's groups in order: the index it had before any removal,
-     * which is what its ✕ reports ([DefAction.removeItem]), so a tap that
-     * lands late still names the definition it was drawn on. [removable]
-     * says whether the ones left offer a ✕ at all.
+     * ALL the word's imported groups in order: the index it had before any
+     * removal, which is what its ✕ reports ([DefAction.removeItem]), so a
+     * tap that lands late still names the definition it was drawn on.
+     * [removable] says whether the ones left offer a ✕ at all. [base] is
+     * the flat index of the block's own first definition: 0 for a block
+     * that starts the word's groups, and the number of definitions in the
+     * groups before it for the block below the built-in dictionary's
+     * senses, so both blocks name a definition in the one index space.
      */
-    data class Curation(val removed: Set<Int>, val removable: Boolean)
+    data class Curation(val removed: Set<Int>, val removable: Boolean, val base: Int = 0)
 
     /**
      * One sense of a word's own page: its [number] in the left column (null
@@ -126,7 +149,9 @@ internal sealed class DefRow {
      * as it should read, blank for none; [posColor] overrides its colour),
      * the [gloss], the register note ([misc]) and its [examples].
      * [removable] draws the ✕ that takes the sense off a card
-     * ([DefAction.REMOVE]).
+     * ([DefAction.REMOVE]). [words] is whether a tap on its text is
+     * reported with the text it fell in, as [Imported.words]: an example's
+     * sentence is then marked as written in the source language.
      */
     data class Sense(
         override val id: String,
@@ -138,6 +163,7 @@ internal sealed class DefRow {
         val posColor: Int? = null,
         val look: SenseLook = SenseLook.PAGE,
         val removable: Boolean = false,
+        val words: Boolean = false,
     ) : DefRow()
 
     /** An example sentence under a sense: the source line and, once it is
@@ -159,8 +185,13 @@ internal sealed class DefRow {
      * again ([DefAction.TRAILING]). A [target] draws the accent wash and
      * carries its [audio] row. The body is the imported dictionaries'
      * definitions ([importedGroups]) when they hold structured content, else
-     * the first line of [meaning]. A stub is the word alone on the sunk
-     * band, inert but for its eye.
+     * the first line of [meaning]; and the first line of [meaning] too
+     * where the built-in dictionary leads the word's definitions (the
+     * first group is marked
+     * [com.playtranslate.model.ImportedSenseGroup.belowBuiltIn]), since the
+     * card then opens with the built-in dictionary's and that line is its
+     * first sense. A stub is the word alone on the sunk band, inert but
+     * for its eye.
      */
     data class SheetWord(
         override val id: String,
@@ -234,8 +265,29 @@ internal object DefAction {
     }
 
     /** [act] when its element was held, not tapped (an element that asks
-     *  for it: a row's trailing button with [DefRow.Word.trailingHolds]). */
+     *  for it: a row's trailing button with [DefRow.Word.trailingHolds]).
+     *  An element with no tap of its own names its hold itself: a row's
+     *  word ([COPY_WORD]) and each of its readings ([copyReading]). */
     fun hold(act: String): String = "$act:hold"
+
+    private const val COPY = "copy"
+
+    /** A press held on a row's word, where it stands as the row's title:
+     *  copy the word. Never a tap's action: a tap there is the row's own. */
+    const val COPY_WORD = "$COPY:w"
+
+    /** A press held on reading [n] of a row's word, counted over the
+     *  readings the row draws: copy that reading. */
+    fun copyReading(n: Int): String = "$COPY:r:$n"
+
+    /** The reading a [copyReading] action names; null for any other action. */
+    fun copiedReading(action: String): Int? =
+        if (action.startsWith("$COPY:r:")) action.substring(COPY.length + 3).toIntOrNull() else null
+
+    /** Whether [action] is a held press that copies ([COPY_WORD],
+     *  [copyReading]), one that reads back whole or not: none of them is a
+     *  host's to hear ([DefinitionDocument]). */
+    fun copies(action: String): Boolean = action.startsWith("$COPY:")
 
     /** A sheet word's row: toggle it as the card's target. */
     const val TARGET = "target"
@@ -267,11 +319,112 @@ internal object DefAction {
     /** The title of the pack's own definitions in a word row that also
      *  draws an imported dictionary: shut or open them. */
     const val OWN_DICTIONARY = "$DICTIONARY:own"
+
+    private const val REFERENCE = "ref"
+
+    /** The word a dictionary's link points at ([reference]): its [term] and,
+     *  where the link names one, the [reading] that tells it from the other
+     *  words written the same way. */
+    data class Reference(val term: String, val reading: String?)
+
+    /**
+     * A dictionary's link to another word (Yomitan's `?query=…`), where the
+     * surface follows them: open that word. [n] is the link's place among
+     * its row's links, which is all that tells two links to one word apart:
+     * a target is found by its row and its action, in the page
+     * (`applyCursor`) and in every walker of its targets. The term and the
+     * reading are percent-encoded, so the action is safe as an attribute
+     * value, inside the selector the cursor is drawn by, and around the `:`
+     * that parts them.
+     */
+    fun reference(n: Int, term: String, reading: String?): String = buildString {
+        append(REFERENCE).append(':').append(n).append(':').append(encode(term))
+        if (!reading.isNullOrEmpty()) append(':').append(encode(reading))
+    }
+
+    /** The word a [reference] action names; null for any other action, and
+     *  for one that does not read back whole. */
+    fun referenceOf(action: String): Reference? {
+        if (!action.startsWith("$REFERENCE:")) return null
+        val parts = action.split(':')
+        if (parts.size != 3 && parts.size != 4) return null
+        if (parts[1].toIntOrNull() == null) return null
+        val term = decode(parts[2])?.takeIf { it.isNotBlank() } ?: return null
+        val reading = if (parts.size == 4) decode(parts[3])?.takeIf { it.isNotEmpty() } ?: return null else null
+        return Reference(term, reading)
+    }
+
+    private fun unreserved(c: Char): Boolean =
+        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '.' || c == '_' || c == '~'
+
+    private fun encode(s: String): String = buildString {
+        for (b in s.toByteArray(Charsets.UTF_8)) {
+            val u = b.toInt() and 0xFF
+            if (u < 128 && unreserved(u.toChar())) {
+                append(u.toChar())
+            } else {
+                append('%').append(HEX[u shr 4]).append(HEX[u and 0xF])
+            }
+        }
+    }
+
+    /** [s] read back from [encode]; null when it holds anything [encode]
+     *  never writes, bytes that are no text among them. */
+    private fun decode(s: String): String? {
+        val bytes = java.io.ByteArrayOutputStream(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '%') {
+                if (i + 2 >= s.length) return null
+                val hi = HEX.indexOf(s[i + 1])
+                val lo = HEX.indexOf(s[i + 2])
+                if (hi < 0 || lo < 0) return null
+                bytes.write((hi shl 4) or lo)
+                i += 3
+            } else {
+                if (!unreserved(c)) return null
+                bytes.write(c.code)
+                i++
+            }
+        }
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes.toByteArray()))
+                .toString()
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            null
+        }
+    }
+
+    private const val HEX = "0123456789ABCDEF"
 }
 
 /** What names the pack's own definitions in [DefRow.Word.shutDictionaries].
  *  No dictionary's id or label starts with a NUL. */
 internal const val OWN_DICTIONARY_KEY = "\u0000own"
+
+/**
+ * A word page's imported rows around its built-in senses: the dictionaries
+ * the user's order puts above the built-in dictionary's row as [aboveId]'s
+ * row, and the ones below it as [belowId]'s, each made by [row] from its
+ * groups and the flat index of its first definition among all of [groups]
+ * ([DefRow.Curation.base]). A side with no definition has no row. The page
+ * lists the first, its sense rows, then the second.
+ */
+internal fun importedRowsAround(
+    groups: List<com.playtranslate.model.ImportedSenseGroup>,
+    aboveId: String,
+    belowId: String,
+    row: (id: String, groups: List<com.playtranslate.model.ImportedSenseGroup>, base: Int) -> DefRow.Imported,
+): Pair<DefRow.Imported?, DefRow.Imported?> {
+    val (above, below) = groups.aroundBuiltIn()
+    fun of(id: String, side: List<com.playtranslate.model.ImportedSenseGroup>, base: Int) =
+        if (side.any { it.senses.isNotEmpty() }) row(id, side, base) else null
+    return of(aboveId, above, 0) to of(belowId, below, above.sumOf { it.senses.size })
+}
 
 /** What names an imported dictionary's block in a word row
  *  ([DefRow.Word.shutDictionaries]): the dictionary's id, or its label for a

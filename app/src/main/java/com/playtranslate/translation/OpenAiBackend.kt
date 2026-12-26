@@ -117,10 +117,6 @@ class OpenAiBackend(
      *  sends no Authorization at all, as its own client doesn't, and a blank
      *  stored key does not make it unconfigured. */
     private val account: () -> AccountRequirement = { ServiceType.OPENAI.account },
-    /** Whether the endpoint's models answer a free-form prompt
-     *  ([OpenAiPreset.answersPrompts]); an endpoint serving a
-     *  translation-only model is not offered one ([canComplete]). */
-    private val answersPrompts: () -> Boolean = { true },
     /** Extra top-level fields for the chat-completions body, chosen per
      *  model: the instance's thinking pick as its preset's
      *  [ReasoningControls] entry sends it, or nothing
@@ -146,8 +142,8 @@ class OpenAiBackend(
      *  return null/no-op and the registry's skip check never fires. */
     private val cooldownState: CooldownState? = null,
     private val client: OkHttpClient = defaultClient(),
-) : TranslationBackend, BatchTranslator, PromptCompleter, ModelLister, KeyValidator, Cooldownable,
-    ThinkingReporter {
+) : TranslationBackend, BatchTranslator, ScreenTextTranslator, PromptCompleter, ModelLister, KeyValidator,
+    Cooldownable, ThinkingReporter {
 
     override val requiresInternet: Boolean = true
     override val isDegradedFallback: Boolean = false
@@ -249,13 +245,23 @@ class OpenAiBackend(
     override fun isUsable(source: String, target: String): Boolean =
         // A future client-side daily cap could gate here too, but v1 lets
         // the meter be informational only.
-        enabledProvider() && credential() != null
+        enabledProvider() && isSetUpFor(source, target)
 
-    override suspend fun translate(text: String, source: String, target: String): String {
+    override fun isSetUpFor(source: String, target: String): Boolean = credential() != null
+
+    override suspend fun translate(text: String, source: String, target: String): String =
+        translateText(text, source, target, screenText = null)
+
+    /** [ScreenTextTranslator]: [text] in view of the screen text it was cut
+     *  from, which joins the recent lines in the prompt's `{context}`. */
+    override suspend fun translate(text: String, source: String, target: String, screenText: String): String =
+        translateText(text, source, target, screenText)
+
+    private suspend fun translateText(text: String, source: String, target: String, screenText: String?): String {
         val system = QwenChatTemplate.systemPrompt(source, target)
         // Online backend: {context} is affordable here (server-side prefill)
         // and is gated off for the on-device tiers. See TOKEN_CONTEXT.
-        val user = QwenChatTemplate.userMessage(text, source, target, includeContext = true)
+        val user = QwenChatTemplate.userMessage(text, source, target, includeContext = true, screenText = screenText)
         return cleanLlmOutput(exchange(system, user, textCall))
     }
 
@@ -286,8 +292,9 @@ class OpenAiBackend(
         return arr.map { cleanLlmOutput(it) }
     }
 
-    override fun canComplete(): Boolean =
-        answersPrompts() && enabledProvider() && credential() != null
+    override fun canComplete(): Boolean = enabledProvider() && isSetUpToComplete()
+
+    override fun isSetUpToComplete(): Boolean = credential() != null
 
     override suspend fun complete(system: String, user: String): String =
         exchange(system, user, answerCall)

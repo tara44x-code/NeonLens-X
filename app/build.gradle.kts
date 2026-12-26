@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.tara44x.neonlensx"
         minSdk = 29
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.0.0-x3.4.1"
+        versionCode = 27
+        versionName = "1.1.0-x4.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -215,6 +215,7 @@ androidComponents {
 dependencies {
     implementation(project(":mnn"))
     implementation(project(":bergamot"))
+    implementation(project(":audioprobe"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)

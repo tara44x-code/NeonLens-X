@@ -1125,3 +1125,554 @@ Passes, with one optional 💬. I re-read all 39 from scratch. Every span sits b
 At the developer's request, two changes landed after round 2. Neither has had an independent review yet.
 - **The header casing is fixed in code, not in the strings.** Group headers now take their capitals only from their style (`Text.PT.GroupHeader`, textAllCaps, which applies the UI language's rules). The code that uppercased them first with the root locale is deleted at all seven sites: word detail, the Anki sheets and pickers, the audio-source picker, the TTS voices header. «Fiil çekimi» therefore shows as FİİL ÇEKİMİ, and DİĞER EŞLEŞMELER, KANJİ and HANZİ show with their dots too (`GroupHeaderCasingTest`). The POS lines (`WordDetailBinder`, `WordAnkiReviewBinder`, `WordDefinitionsView` and the definitions WebView) still uppercase with the root locale, so «FIIL» survives there; they mix UI labels with dictionary tokens and need a per-token rule. That is reported as a follow-up.
 - `hint_deepl_key` is now «DeepL API anahtarınızı yapıştırın» (dropped «buraya»): the old hint measured 312 dp in the 276 dp one-line monospace field (Droid Sans Mono, 13 sp) and lost its verb; the new one measures 257 dp.
+
+## Delta review 2026-11-16 (Ask and word explain, voice service, imported recordings, PlayTranslate Cloud account, Anki notes, Japanese part-of-speech labels: 206 new keys and 7 changed)
+
+Mechanical layer: `mech_check.py --locale tr --aapt2` -> "tr: 213 keys checked, 0 errors, 1 warnings, aapt2 ok" (the warning: `voice_service_row_model` «Model» identical to English, which is the right Turkish word and the file's own «Model» elsewhere); `l10n_diff.py` against `l10n-sync` -> `values-tr missing=0 orphan=0 modified=7`, the seven being the delta's MODIFIED keys, each already carrying the new English meaning (the tag has not moved). **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| service_llm_badge | ⚠️ | YZ | AI | The AI glossary row asks for the local acronym only where it is the everyday short form, and otherwise the Latin "AI". In Turkish, YZ is the acronym of formal and academic writing (strategy papers, articles, "yapay zekâ (YZ)" glosses). Consumer apps spell out "Yapay zekâ", and where they shorten it they show the Latin "AI" (Galaxy AI, Meta AI, the OEM camera and gallery features such as «AI Silgi»). That is the Vietnamese case (TTNT exists, vi chose AI), not the German KI or the Spanish IA case. On a chip beside "Gemini", "AI" is read at a glance and "YZ" has to be decoded. "AI" always comes before a head noun here, so it never takes a suffix. From knowledge; no consumer UI was checked live in this run (no web access). One fix, seven keys, one row each. |
+| settings_header_advanced_llm | ⚠️ | Gelişmiş YZ yapılandırması | Gelişmiş AI yapılandırması | Same term fix. The header's locale-aware textAllCaps gives «GELİŞMİŞ AI YAPILANDIRMASI», and "AI" passes through unchanged. |
+| settings_llm_context_subtitle | ⚠️ | Yalnızca çevrimiçi. Zamirlerin ve adların daha tutarlı olması için çevrimiçi YZ çevirmenlerine kaydedilen metnin son birkaç satırını verir. | Yalnızca çevrimiçi. Zamirlerin ve adların daha tutarlı olması için çevrimiçi AI çevirmenlerine kaydedilen metnin son birkaç satırını verir. | Same term fix; the suffix stays on «çevirmen». |
+| llm_prompt_row_system_subtitle | ⚠️ | Bulut ve cihaz üzerindeki YZ çevirmenlerine gönderilen kişilik ve talimatlar. | Bulut ve cihaz üzerindeki AI çevirmenlerine gönderilen kişilik ve talimatlar. | Same term fix. |
+| ask_no_llm_title | ⚠️ | Soru sormak için YZ modeli gerekir | Soru sormak için AI modeli gerekir | Same term fix. |
+| ask_no_llm_message | ⚠️ | Bu cümleyle ilgili sorunuz bir YZ modeline gönderilir. Çeviri hizmetleri bölümünde çevrimiçi bir YZ hizmeti ekleyin veya cihaz üzerindeki bir modeli açın. | Bu cümleyle ilgili sorunuz bir AI modeline gönderilir. Çeviri hizmetleri bölümünde çevrimiçi bir AI hizmeti ekleyin veya cihaz üzerindeki bir modeli açın. | Same term fix, both occurrences. |
+| voice_service_connect_subtitle | ⚠️ | Kendi API anahtarınızla çevrimiçi bir YZ sesi kullanın | Kendi API anahtarınızla çevrimiçi bir AI sesi kullanın | Same term fix; the English says "AI voice" with the chip's word. |
+| ask_out_of_scope | 💬 | `<xliff:g id="service_name" example="PlayTranslate Cloud">%1$s</xliff:g> yalnızca bu cümleyle ilgili soruları yanıtlar: anlamı, dil bilgisi veya sözcükleri gibi.` | `<xliff:g id="service_name" example="PlayTranslate Cloud">%1$s</xliff:g> yalnızca bu cümleyle ilgili soruları (anlamı, dil bilgisi veya sözcükleri gibi) yanıtlar.` | After the colon the sentence ends in a verbless «… gibi.» fragment, which mirrors English's trailing "such as …" clause. A parenthesis inside the sentence is how Turkish places the examples. The restriction ("only about this sentence") and the three examples are unchanged. |
+| anki_content_glossary_desc | 💬 | `Vurgulanan sözcüğün tüm sözlüklerdeki tanımları, <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>\'ın yazdığı biçimde. <xliff:g id="brand_yomitan2" example="Yomitan">Yomitan</xliff:g> için hazırlanmış kart türleri için; örneğin <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>\'in “Glossary” alanı.` | `Vurgulanan sözcüğün tüm sözlüklerdeki tanımları, <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>\'ın yazdığı biçimde. <xliff:g id="brand_yomitan2" example="Yomitan">Yomitan</xliff:g> için hazırlanmış kart türlerine yöneliktir; örneğin <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>\'in “Glossary” alanı.` | «… için hazırlanmış kart türleri için» says "for" twice in four words. «… türlerine yöneliktir» ("is meant for card types made for Yomitan") removes the echo and gives the sentence a verb. |
+| anki_content_glossary_primary_desc | 💬 | `Yalnızca sıralamanızda vurgulanan sözcüğü içeren ilk sözlük, <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>\'ın yazdığı biçimde. Yerleşik sözlük en sona gelir. <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>\'in “MainDefinition” alanı için.` | `Vurgulanan sözcüğü içeren sözlüklerden yalnızca sıralamanızda ilk gelen, <xliff:g id="brand_yomitan" example="Yomitan">Yomitan</xliff:g>\'ın yazdığı biçimde. Yerleşik sözlük en sona gelir. <xliff:g id="brand_lapis" example="Lapis">Lapis</xliff:g>\'in “MainDefinition” alanı için.` | «sıralamanızda» sits right before the participle «vurgulanan», so the first parse is "the word highlighted in your order", and the reader has to re-attach it to «ilk». Naming the set first and then "only the one that comes first in your order" leaves one parse. «ilk gelen» also sets up the next sentence's «en sona gelir». |
+| anki_content_notes_desc | 💬 | Kartı kaydetmeden önce üzerine yazdığınız not. Not yazmazsanız boş kalır. | Kaydetmeden önce karta eklediğiniz not. Not eklemezseniz boş kalır. | «üzerine yazmak» is the established Turkish UI phrase for "overwrite" («… üzerine yazılsın mı?»), so «üzerine yazdığınız not» can read as "the note you overwrite". «eklemek» is the editor's own verb for the box (`anki_notes_hint` «Bu karta bir not ekleyin»). |
+| local_audio_loaded_digest | 💬 | android.db dosyası içe aktarıldı | android.db içe aktarıldı | It leads the one-line Text-to-speech hub summary (`settings_row_hub.xml`, singleLine + ellipsize end, 13 sp), and the engine and voice follow after « · ». On a 360 dp phone the summary has 216 dp (360 − 28 section padding − 2 stroke − 32 row padding − 36 chip − 28 margins − 18 chevron). The current digest measures 179 dp, 189 dp with the separator, so about 27 dp are left and the engine name shows as «G…». English (125 dp) leaves about 81 dp. «android.db içe aktarıldı» measures 132 dp and leaves about 74 dp. The file name alone still says what was loaded. |
+| icon_action_tap_to_lookup | 💬 | Dokunarak aramayı etkinleştir | Dokunarak sözcük aramayı etkinleştir | Bare «arama» first reads as "search" (or a phone call). The comment says "lookup" here is the noun of "word lookups", which the file renders «sözcük aramaları» (`onboarding_welcome_learn_body`, `settings_yomitan_empty_summary`). The sibling «Üzerine gelinen sözcüğün tanımını göster» is longer, so this adds no new width risk in the icon-action and Hotkeys lists. |
+| pos_ichidan_verb | 💬 | Ichidan fiil | İchidan fiil | `pos_i_adjective` spells the same Japanese vowel い as Turkish İ («İ-sıfatı»), but Ichidan keeps a capital I, which in Turkish is the capital of ı. These labels are always drawn in capitals. Once the open follow-up uppercases labels in the UI locale, «Ichidan fiil» becomes «ICHİDAN FİİL», with I and İ for one vowel in one word, while «İchidan fiil» becomes «İCHİDAN FİİL». Keeping the romanization's own I, as Turkish keeps foreign proper names, is defensible on Anki cards, where the label shows in mixed case. In that case «İ-sıfatı» is the outlier. Either way the two should agree. |
+| pos_ichidan_verb_special | 💬 | Ichidan fiil (özel) | İchidan fiil (özel) | Same as `pos_ichidan_verb`. |
+| pos_prenominal | 💬 | Ad niteleyici | İsim niteleyici | The file's word for "noun" is «İsim» (`pos_noun`, and `word_detail_group_declension` «İsim çekimi»). The comment says this tag also marks a noun used before a noun, so «İsim · Ad niteleyici» can stand in one line, with two words for one term. Both «ad» and «isim» are correct Turkish; the point is only to keep one. |
+
+### Clean areas (checked, no findings)
+
+**Ask section, the word explain row and group, the "needs an AI model" alert.**
+- Header: «Soru sor» is a one-line ellipsized header (11 sp caps). It is short, and «SORU SOR» has no i to mis-case.
+- Field: the hint «Kendi sorunuzu sorun…» measures 165 dp at 16 sp. With two 36 dp buttons the field has about 238 dp on a 360 dp phone.
+- Preset chip: «Dil bilgisi çözümlemesi» measures 124 dp at 12 sp medium, 144 dp with its padding, one line in a flow row of about 296 dp.
+- Status and answer lines: «Soruluyor: %1$s…» puts the name behind a colon. «%1$s tarafından yanıtlandı» is the frame of `translation_source_label`. «Bu yanıt uzunluk sınırına ulaştığı için kesildi.» keeps the cause. «⚠ Yanıtlar gizli çeviriyi ele verebilir.» and «Yanıt alınamadı.» read as written by a native. «Tekrar dene» = `update_error_retry`.
+- Alert: the title «Soru sormak için … modeli gerekir» names the need without calquing "Ask needs". The body's «Çeviri hizmetleri» and the button byte-match `settings_cell_translation_services`, and «… bölümünde» is the file's way to point at a screen (`keep_running_samsung_never_sleeping_line`).
+- Screen-reader labels: `cd_toggle_ask_visibility` adds «bölümünün» because a verb-phrase section name cannot take «görünürlüğünü» directly. The siblings («Çeviri görünürlüğünü değiştir») have noun names.
+- Explain row and group: «Bu cümledeki kullanımını açıkla» and «Bu sözcüğün nasıl kullanıldığını açıkla» use bare imperatives, like the file's action labels. The row has no maxLines and wraps at 15 sp. «Bu cümlede» has no lowercase i, so it caps correctly even under the definitions WebView's root-locale CSS uppercase. «Yanıtı kapat» also reads right as the explain row's X.
+
+**Word list and definitions.**
+- «Sözcükler · 6» is `section_words` plus the count.
+- «Tanımlar için Android System WebView gerekir.» keeps the system app's name, which Android shows untranslated, and is one line's worth.
+- «Yerleşik» is the file's «yerleşik sözlük» (`yomitan_single_dict_subtitle`, and the new `anki_content_glossary_primary_desc`).
+- POS labels, apart from the three rows above: no label holds a separator, and the parentheses in «(özel)» and «(düzensiz)» are the English's own.
+- «Geçişli» and «Geçişsiz» are the school-grammar terms (geçişli/geçişsiz fiil) and stand alone beside the class, as the English drops "verb".
+- «Koşaç» is the grammar term for the copula. It is in the register of the file's existing «İlgeç», «Sontakı» and «Tanımlık».
+- The class names Godan, Ichidan, Nidan and Yodan act as modifiers («Godan fiil», like «geçişli fiil»). The verbs named by their ending take the compound: «Suru fiili», «Kuru fiili», «Su fiili», «Zuru fiili», «Nu fiili», «Ri fiili». This is the verb する and its kin, which is what those tags mean. The split is principled and holds across all 12 verb tags.
+- The adjective tags are uniform compounds («Na-sıfatı», «No-sıfatı», «Taru-sıfatı», «Ku-sıfatı», «Shiku-sıfatı», «Nari-sıfatı»), and so is «To-zarfı». «İ-sıfatı» gives the vowel い its correct Turkish capital.
+- These lines render through `Locale.ROOT` / CSS uppercase today («FIIL», «GEÇIŞLI», «YERLEŞIK»). That is the known code issue and not raised.
+
+**Anki.**
+- The notes alert reads as one unit: title «Notunuz için alan yok»; body «… Notlar ile eşlenmiş bir alan yok …», where «Notlar» byte-matches `anki_content_notes` and `anki_group_notes` and «eşle» is the file's mapping verb (`anki_content_source_pick_title` «… alanını eşle»); button «Yine de kaydet» = `llm_prompt_save_anyway`. Cancel keeps the note, which «Kart notunuz olmadan kaydedilsin mi?» asks about.
+- Hint «Bu karta bir not ekleyin»; X «Notu temizle».
+- New options «Tanımlar (Yomitan biçimi)» and «Ana sözlük (Yomitan biçimi)» sit well beside «Tanım» and «Sıklık listesi (JPMN stili)». Their descriptions end in the neighbours' «Lapis\'in “…” alanı için» frame.
+- Suffixes on the fixed brand spans are harmonic: «Yomitan\'ın» (a → ın), «Lapis\'in» (i → in).
+- `anki_added_voice_fell_back` joins the «Anki\'ye eklendi (…)» family and uses the past tense for what happened on this card.
+
+**Capture overlay and icon actions.**
+- «Tanımlar» (= `word_detail_group_definitions`) and «Yok» (= `settings_digest_none`) are shorter than the English in the four-segment control.
+- The two pill descriptions use the file's «Yer paylaşımları» (`floating_menu_panel_overlays`) and «Değiştirmek için dokunun».
+
+**PlayTranslate Cloud.**
+- Pills: the text column of a 2-line, 14 sp pill on a 360 dp phone is about 174 dp (328 − 10 − 28 logo − 12 padding − 48 gear − 8 − 48 X). The longest new pill, «PlayTranslate Cloud: ücretsiz deneme sona erdi», measures 296 dp, two lines. All four use lowercase after the colon, like the existing family.
+- Hub digests: at most 167 dp («Ücretsiz deneme bitişi: 3 Kas», and the same with «15:42») of the 216 dp single line.
+- States, read as sets:
+  - Trial ended: pill «ücretsiz deneme sona erdi», hub «Deneme sona erdi», page «Deneme %1$s tarihinde sona erdi» / «Deneme sona erdi».
+  - Membership: «üyelik etkin değil» in pill and hub, «Üyelik %1$s tarihinden beri etkin değil», and «Etkin üyelik yok» where English has its own "No active membership".
+  - Terms: «koşullar kabul edilmedi» in pill, hub and notice title, «Koşullar kabul edilene kadar duraklatıldı.»
+  - Closed: «hizmet kapandı», «Kapandı», «%1$s kapandı», «Hizmet artık kullanılamıyor.»
+  - Each state reads the same on every surface. All stay apart from each other and from the existing «çalışmıyor», «Bağlanılamıyor» and «Şu anda çevrimdışı».
+- Cross-references: «Yeni kod gönder» is picked up as «yeni kod gönderin» in `pt_cloud_code_invalid`, `pt_cloud_key_not_stored` and `pt_cloud_signin_rate_limited`. «Tekrar kontrol et» and «Koşulları göster» stand alone. «Koşulları göster» measures 99 dp plus 32 dp padding in its 40 dp button, and the title and line beside it wrap.
+- `pt_cloud_agree_terms` with `pt_cloud_terms_link` filled in reads «Koşullar ve Gizlilik metnini kabul ediyorum». Putting the accusative inside the link is right, and it is what the English comment provides for ("a string of its own so the words can take the form the sentence needs"): «kabul etmek» needs a definite accusative object, and «%1$s kabul ediyorum» then needs no suffix on a placeholder. The link keeps the page title `pt_cloud_terms_title` «Koşullar ve Gizlilik» verbatim and adds the head noun «metni». The tappable span is found by `indexOf(link)` (`PtCloudSettingsActivity.kt:971`), so it covers exactly those words. Turkish apps routinely put the case ending inside the link («… Koşullarını kabul ediyorum»). Keep it.
+- Toolbars: «PlayTranslate Cloud (Alfa)» is the English length (Turkish spells it Alfa); «Koşullar ve Gizlilik» measures 164 dp at 20 sp.
+- Email hint «adiniz@example.com», ASCII as an address must be: 124 dp at 13 sp, single line.
+- `pt_cloud_code_sent_to`: one and other both say «dakika», correctly singular after a numeral.
+- siz is used in every instruction. The two call-to-action buttons («… hizmetini ücretsiz deneyin», «… üyesi olun») use the siz imperative, as Turkish store CTAs do. The flow buttons are bare («Ücretsiz denemeyi başlat», «Yeni kod gönder», «Kabul et»).
+
+**Voice service.**
+- «Ses hizmeti» heads the TTS page group and the picker section. The comment's "not Online" is respected.
+- «Hizmet ayarları» is byte-matched in `voice_service_failure_rejected_asked`. «Model satırına dokunun» in two messages names the «Model» row. «iptal edip» names Cancel.
+- The failure lines are one family, each with «Hizmet» as subject (reddetti / doldu / zamanında yanıt vermedi / ulaşılamadı / bir hata oluştu / reddetti, plus HTTP in parentheses).
+- `{text}`, `{voice}`, `{model}`, `{instructions}`, `{speed}`, `{language}`, `{language_name}` and `{key}` are verbatim in the legend and the two issue lines.
+- «URL\'yi» and «URL\'si» follow the file's «URL\'sini» (`llm_backend_base_url_custom_hint`). «API Anahtarı» as a label = `llm_backend_api_key_label`.
+- The service is «kaldır» and its key «silinir», keeping Remove and Delete apart. All three Save-anyway alerts use the shared «Yine de kaydet». «API anahtarı girilmedi.» is a statement, as the comment requires.
+
+**Imported recordings.**
+- «İçe aktarılan kayıtlar» and «android.db dosyasını içe aktar» share the app's import verb (Yomitan's «içe aktar»), so the header and the row agree. «yükle» would have read as upload or install.
+- None of the 17 strings names a language, the file's community name or a website. «Bu dosyayı kendiniz edinmelisiniz» carries "source this file yourself".
+- The remove confirmation reads as one unit: «android.db dosyası kaldırılsın mı?» / «Dosya uygulamadan silinir ve tüm sözcükler yeniden metin okuma ile seslendirilir.» / «android.db dosyasını kaldır».
+- The failure lines keep the database's English words after a colon or in parentheses. Progress is «1,2 GB / 5,8 GB kopyalandı», and «boyutu 2,1 GB, olması gereken 5,8 GB» states both sizes.
+
+**The 7 MODIFIED keys.** Each carries the new English, and nothing of the old remains: no «LLM», no «oyun» in the OCR subtitle, «Güçlü görüntü işleme» and «Premium çeviriler» as the new titles. The AI word is the same across the chip, the header, the two subtitles, the Ask alert and the voice-service subtitle. The finding above changes all seven together.
+
+### Source-side notes
+- None.
+
+### Turkish appendix
+
+- **Suffix coverage.** No delta string attaches a suffix to a placeholder:
+  - Colon: `ask_status_asking`, the four `translation_error_*`, `capture_overlay_pill_collapsed_cd`, the three «… bitişi: %1$s» lines (whose value can be a time), `local_audio_read_problem`.
+  - Head noun: «%1$s hizmetini» / «hizmetine», «%1$s adresine» / «adresiyle», «%1$s tarihinde» / «tarihinden beri» (date-only values), «%1$s modeli», «%1$s üyesi olun» (the -si sits on «üye»), «%1$s oturumu».
+  - Separate word: «%1$s tarafından», «%1$s ile», «ses olarak %1$s, model olarak %2$s».
+  - Parentheses: «(HTTP %1$d)», «(%1$s)».
+  - Bare subject or predicate: «%1$s yalnızca …», «%1$s şu anda çevrimdışı», «%1$s kapandı», «listesinde %1$s yok», «boyutu %1$s».
+  - Suffixed brand spans (fixed text, known harmony): «Anki\'ye», «Yomitan\'ın», «Lapis\'in»; «OpenAI uyumlu» and «ElevenLabs uyumlu» take none.
+  - The link string carries its own accusative («metnini»), a fixed word.
+- **Casing.**
+  - Through locale-aware textAllCaps (`Text.PT.GroupHeader`), so they cap correctly: `section_ask`, `pt_cloud_features_title`, `pt_cloud_account_title`, `pt_cloud_after_trial_title`, `tts_recordings_section_header` («İÇE AKTARILAN KAYITLAR»), `audio_source_voice_service_name`, `voice_service_advanced_header` («GELİŞMİŞ»), `settings_header_advanced_llm`.
+  - Through root rules (known code issue): the POS labels, and `word_explain_title` and `dictionary_title_builtin` in the WebView. Of these, «Bu cümlede» survives intact.
+  - Nothing is pre-uppercased. «İ-sıfatı» and «İçe» start with the right İ. The one capital I in the delta is «Ichidan» (finding above).
+- **-ma/-me readings.** «Görüntü işleme» and «metin tanıma» are compound nouns, not prohibitions. «Oturum açma» in `pt_cloud_signin_unavailable` and `pt_cloud_privacy_signin` is a noun with its own verb.
+- **Register.** siz in every instruction and possessive («ekleyin», «girin», «deneyin», «Notunuz», «Hesabınız», «anahtarınızın»). Bare imperatives appear only on buttons, rows and screen-reader action labels.
+- **The translator's notes.** `glossary.md` lists `pt_cloud_terms_link` as «Koşulları ve Gizlilik Bildirimini». The file and `report.md` have «Koşullar ve Gizlilik metnini», which is better, as it keeps the page title verbatim. The glossary line is stale.
+
+**Tally:** 7 ⚠️ (one fix, AI for YZ, on seven keys), 9 💬 (eight fixes). No ❌, no 🛑. The other 197 keys pass as they are. A dry run of `apply_findings.py` matched all 16 rows against the file.
+
+### Disposition (2026-11-16)
+
+All 16 findings in the table applied byte-exact (1 applied: `⚠️`; 6 ⚠️: `settings_header_advanced_llm`, `settings_llm_context_subtitle`, `llm_prompt_row_system_subtitle`, `ask_no_llm_title`, `ask_no_llm_message`, `voice_service_connect_subtitle`; 9 💬: `ask_out_of_scope`, `anki_content_glossary_desc`, `anki_content_glossary_primary_desc`, `anki_content_notes_desc`, `local_audio_loaded_digest`, `icon_action_tap_to_lookup`, `pos_ichidan_verb`, `pos_ichidan_verb_special`, `pos_prenominal`). After applying: `tr: 213 keys checked, 0 errors, 1 warnings, aapt2 ok`; only delta keys changed (scope check).
+
+### Round 2 (2026-11-16), final review after applying round 1
+
+Mechanical layer: `mech_check.py --locale tr --aapt2` -> "tr: 213 keys checked, 0 errors, 1 warnings, aapt2 ok" (the warning: `voice_service_row_model` «Model» identical to English, correct Turkish); `l10n_diff.py --english-base` (l10n-sync) -> `values-tr missing=0 orphan=0 modified=7`, the seven changed keys, each now carrying the new English; README `readme_l10n_check.py tr` -> `[PASS] tr -> readme/README.tr.md` with the standing `warning 39 bold spans, English has 38` (**Özel URL**, settled 2026-10-06).
+
+
+Round-1 changes checked (each compared byte for byte with the round-1 `suggested` cell; the Disposition's first item, printed as «1 applied: `⚠️`», is `service_llm_badge`, which is in the file):
+- `service_llm_badge`: landed («AI»).
+- `settings_header_advanced_llm`: landed.
+- `settings_llm_context_subtitle`: landed.
+- `llm_prompt_row_system_subtitle`: landed.
+- `ask_no_llm_title`: landed.
+- `ask_no_llm_message`: landed (both occurrences).
+- `voice_service_connect_subtitle`: landed.
+- `ask_out_of_scope`: landed.
+- `anki_content_glossary_desc`: landed.
+- `anki_content_glossary_primary_desc`: landed.
+- `anki_content_notes_desc`: landed; its «eklediğiniz / eklemezseniz» now matches the box's hint `anki_notes_hint` «Bu karta bir not ekleyin».
+- `local_audio_loaded_digest`: landed; no other string quotes the old «android.db dosyası içe aktarıldı».
+- `icon_action_tap_to_lookup`: landed; the Hotkeys row and its record dialog read the same key (`HotkeysSettingsActivity.kt:119/121`), so they changed with it.
+- `pos_ichidan_verb`, `pos_ichidan_verb_special`: landed; «İchidan» now agrees with «İ-sıfatı».
+- `pos_prenominal`: landed; «İsim niteleyici» now shares «İsim» with `pos_noun` and `word_detail_group_declension`.
+
+AI term, whole file: «YZ» occurs nowhere. «AI» stands in exactly the seven keys that say "AI" in the English UI (the chip, the header, the two "AI translators" subtitles, the Ask alert's title and body, the voice-service subtitle), always before a Turkish head noun (modeli, modeline, hizmeti, çevirmenlerine, sesi, yapılandırması) and never with a suffix of its own. «LLM» survives only in `settings_debug_force_mmap_weights`, as the glossary requires, and in section banner comments. The eighth English "AI" is `hymt_legal_message` (outside the delta), which says «yapay zekâ modeli»: the license attestation spells terms out, it is not one of the surfaces the glossary's AI row lists, and it was reviewed as faithful; not raised.
+
+Placeholder suffixes, all 213 keys: a script listed every `<xliff:g>` span (53) with the text that follows it. No placeholder span is followed by a letter or an apostrophe suffix; each meets a space, a colon, a parenthesis, an ellipsis, a full stop or the end of the string. The only suffixed spans are fixed brand text with known harmony: «Anki\'ye» (i → ye), «Yomitan\'ın» (a → ın), «Lapis\'in» (i → in). No placeholder sits outside an `<xliff:g>`.
+
+#### Findings (round 2)
+
+No findings.
+
+Fresh read of the 213 keys by screen, against their on-screen neighbours in the file:
+
+- **Ask section, explain row and group, "needs an AI model" alert.** «Soru sor» is the header, and `cd_toggle_ask_visibility` uses it as the section's name. «Soruluyor: %1$s…» puts the name after a colon, and «%1$s tarafından yanıtlandı» is the frame of `translation_source_label`. In `ask_out_of_scope` the applied parenthesis sits between the object and «yanıtlar», and the three examples and "only" are intact. The alert reads as one unit: «Soru sormak için AI modeli gerekir»; a body whose «Çeviri hizmetleri bölümünde» and button byte-match `settings_cell_translation_services`; «cihaz üzerindeki» is the file's on-device phrase (`llm_prompt_advisory_too_long`). «Bu cümlede», «Bu cümledeki kullanımını açıkla» and «Bu sözcüğün nasıl kullanıldığını açıkla» agree with each other.
+- **Word list and definitions.** «Sözcükler · %1$d» = `section_words` plus the count. «Yerleşik» = the file's «yerleşik sözlük». Each of the 26 new POS labels sits beside the existing 22 without a separator character. «İsim niteleyici» now agrees with «İsim». The verb split (class names as modifiers, «Godan fiil»; verbs named by their ending as compounds, «Suru fiili») and the hyphenated adjective compounds follow round 1's reasoning. Root-locale uppercasing of these lines and the WebView titles is the known code issue.
+- **Anki.** The notes alert's title, body and «Yine de kaydet» (= `llm_prompt_save_anyway`) read as one unit, and «Notlar» byte-matches `anki_content_notes` / `anki_group_notes`. The new content-source rows sit apart from «Tanım» and follow the neighbours' «{Lapis}\'in “…” alanı için» frame. The applied «… kart türlerine yöneliktir» and «… sözlüklerden yalnızca sıralamanızda ilk gelen» are grammatical and leave one parse each. `anki_added_voice_fell_back` joins the «Anki\'ye eklendi (…)» family, and «cihazın sesi» is the device-voice phrase of both voice alerts.
+- **Capture overlay and icon actions.** «Tanımlar» / «Yok» join «Çeviri / Furigana / Pinyin» in the four-segment control. The pill descriptions use «Yer paylaşımları» and «Değiştirmek için dokunun». The applied «Dokunarak sözcük aramayı etkinleştir» is shorter than its sibling «Üzerine gelinen sözcüğün tanımını göster».
+- **PlayTranslate Cloud.** The four new error pills match the existing «%1$s: …» family's lowercase. Each state reads the same across pill, hub and page, and different states stay apart (round 1's table re-read on the final text). «Sunucu düzeyinde» in the headline is the file's existing "server-grade" (`settings_pt_cloud_summary_pitch`). «Ödemenin» in the two join hints is what the comment says reaches the account (a payment). «Yeni kod gönder» is picked up as «yeni kod gönderin» in three messages. `pt_cloud_agree_terms` with its link reads «Koşullar ve Gizlilik metnini kabul ediyorum». Width of the sign-in button: it is a full-width MaterialButton (no maxLines, 56 dp box) holding `pt_cloud_free_trial`. On a 360 dp phone the label has about 250 dp (360 − 28 − 2 − 32 − 48 M3 padding), and «PlayTranslate Cloud hizmetini ücretsiz deneyin» measures 314 dp at 15 sp medium, so it wraps to two lines (about 35 to 40 dp) inside the 44 dp content height. It does not clip, and the placeholder rule leaves no shorter form that keeps the name. Not raised.
+- **Voice service.** «Ses hizmeti» heads the group, and the row «Ses hizmeti bağla» uses it. «Hizmet ayarları» and «Model satırına» byte-match their rows. The failure lines are one family with «Hizmet» as subject. All eight brace tokens are verbatim. «API Anahtarı» is the file's field-label form (`llm_backend_api_key_label`, `deepl_api_key_field_label`). Remove («kaldır») and Delete («silinir») stay apart.
+- **Imported recordings.** The header, the row and the progress title share «içe aktar». No string names a language, the file's community name or a website. The remove confirmation reads as one unit. The sizes are placeholders after «/», «boyutu» and «olması gereken».
+- **The 7 MODIFIED keys.** Each carries the new English, and the analyzer's `loc` column shows nothing of the old wording (no «LLM», no «YZ», no screen-reading title). The two cloud toggle titles («Güçlü görüntü işleme», «Premium çeviriler») sit above subtitles that match them.
+- **Register and casing.** siz throughout. Bare imperatives appear only on buttons, rows and screen-reader labels, and the cloud page's CTAs and card titles («… deneyin», «… üyesi olun», «… ile devam edin») use siz together. Nothing is pre-uppercased. Every new group header goes through the locale-aware style («İÇE AKTARILAN KAYITLAR», «SES HİZMETİ», «GELİŞMİŞ AI YAPILANDIRMASI»).
+
+#### Verdict (round 2)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. All 16 round-1 changes are in the file byte-exact. «AI» is the one form on all seven AI surfaces. No placeholder carries a suffix in any of the 213 keys. The README bullet is right and the only change in its file.
+
+**Correction to the round-1 Disposition (2026-11-16):** its list names the first applied finding as "1 applied: `⚠️`", a slip of the coordinator's script; that finding is ⚠️ `service_llm_badge`, applied byte-exact like the others.
+
+## Delta review 2026-11-23 (translation service picker, detached window, Auto Copy to Clipboard, text-to-speech auto-play, AI Voice Service: 27 new keys, 1 changed, 1 orphan removed)
+
+Mechanical layer: `mech_check.py tr` -> "tr: 28 keys checked, 0 problems, 0 warnings"; `l10n_diff.py --english-base en-base.xml` -> `values-tr   missing=0  orphan=0  modified=1`, the one being `audio_source_voice_service_name` (base "Voice service", now "AI Voice Service", loc «AI ses hizmeti»), listed by design. `git diff --stat` on the file: 55 insertions, 2 deletions. The 55 are the 27 new keys with their blank lines, and the deletions are the orphan `tts_voices_section_header` («… SESLERİ») and the old «Ses hizmeti». Nothing outside the delta changed. The one `<xliff:g>` (`translation_pick_failed_generic`) is byte-identical to English. The "⋯" in the hint is U+22EF, as in English. The delta has no apostrophe, quote or em dash. **No 🛑 issues.**
+
+### Findings
+
+No findings.
+
+### Clean areas (checked, no findings)
+
+**Translation service picker and its failure alert** (read as one dialog with the existing strings around it).
+- Title «Çeviri hizmetini seçin» has the structure of `ocr_picker_title` «OCR aracını seçin». `cd_choose_translation_service` «Çeviri hizmetini seç» relates to the title as `cd_choose_ocr` «OCR aracını seç» does, bare imperative against siz.
+- Message «Seçtiğiniz hizmet bu metni yeniden çevirir. Ayarlarınız değişmez.» carries both facts: «bu metni» is "only this text", and the second sentence says settings stay. The service is the subject, so the sentence cannot read as describing the footer button «Çeviri hizmetleri» (`settings_cell_translation_services`) under the lists. It sits well above the existing headers «Çevrimiçi çeviriler» / «Çevrimdışı çeviriler» and the footer's «İptal».
+- Alert title «Çevrilemedi» is the file's wording for the same English (`anki_translation_error`, `hold_translation_failed`) and works as a title. The message «… bu metni çeviremedi.» and «Tamam» follow it. With real values: «Firefox Translations bu metni çeviremedi.», «DeepL …», «Gemini …», «ML Kit …», «Hunyuan-MT 7B …», and a user-typed name all read correctly, because the placeholder is a bare subject followed by a space.
+
+**Detached window.**
+- Gestures page: «Sonuç penceresini çekip aç» stands in the Drag picker beside «Üzerine gelinen sözcüğün tanımını göster» as the same kind of verb phrase. «çekip aç» is the drawer idiom (pull, and it opens). «Sonuç penceresi» is singular in the compound, as Turkish compounds are. The window keeps that name, and the detached strings say «bu pencere». The 💬 alternatives «Pencereye dönüştür» for the panel row and «çekip çıkar» for the gesture were weighed and not raised: neither is clearer in context, and «Pencere olarak ayır» sits beside «PlayTranslate uygulamasını aç» as a command row.
+- Bar: «Yakala» is the file's capture verb (`icon_action_capture_screen` «Ekranı yakala», `floating_menu_capture_screen` «Ekranı\nYakala»), one word as the comment asks. «Küçült» is AOSP WM Shell's `minimize_button_text` (checked in the translator's fetched `wmshell-tr.xml`, line 115).
+- Idle text «Oyun ekranını çevirmek için Yakala düğmesine dokunun» names the button byte-exact («Yakala» = `detached_bar_capture`). It uses the frame of `status_idle` («… için Çevir düğmesine dokunun»).
+- Hint «Bu pencereyi taşımak için üst çubuğu sürükleyin. Yeniden boyutlandırmak için alt köşelerden birini sürükleyin. Diğer tüm işlemler ⋯ menüsünde.» has three short sentences, siz imperatives, and the glyph kept. The suffix sits on «menü» (compound «⋯ menüsü»), never on the glyph. «Yeniden boyutlandırmak için … sürükleyin» is AOSP SystemUI's own sentence shape (`magnification_drag_corner_to_resize` «Yeniden boyutlandırmak için köşeyi sürükleyin»).
+- Menu headings, as a set: «Bu sonuç» (rows «Anki\'ye ekle», «Sesli oku»), «Metin» (rows «Furigana», «Orijinal metni gizle», «Çeviriyi gizle», «Metin boyutu»), «Ekran yakalama» (rows «Otomatik», «Yakala», «Bölgeyi düzenle», the languages, OCR, MangaOCR, «Yer paylaşımları»), «PlayTranslate». Each is a noun phrase, not a sentence. The capture heading is a noun, kept apart from the command «Yakala» on a row under it. It is the file's existing noun (`capture_lifecycle_standby_subtitle` «Ekran yakalama beklemede», `notif_channel_name`), and it avoids bare «Yakalama», which can also read as "don't capture". `ActionOverflowMenu.buildHeading` applies no caps transform, so the headings show as written.
+- Eye rows: «Orijinal metni gizle / göster», «Çeviriyi gizle / göster». One verb pair, used identically in both pairs. «Orijinal metni …» is the frame of the same section's existing actions (`cd_read_original_aloud` «Orijinal metni sesli oku», `cd_edit_original` «Orijinal metni düzenle»). Nothing collides with the PlayTranslate group's «Gizle» (`floating_icon_close_label_hide`), which hides the app, as English's "Hide" beside "Hide original" does.
+
+**Auto Copy to Clipboard.**
+- «Panoya otomatik kopyala»: «Pano» is Android's clipboard (SystemUI `clipboard` «Pano», `build_number_copy_toast` «… panoya kopyalandı.», checked in `systemui-tr.xml`). «kopyala» is the file's copy verb (`history_action_copy`, `toast_copied`). It is in sentence case and imperative, like the Overlay group rows above it («OCR sonucundaki furiganayı filtrele», «Dikey metni genişlet»).
+- The subtitle «Bir yakalamadan sonra orijinal metni kopyalar. Otomatik çeviri sırasında kopyalamaz.» has the third-person form of its neighbours («… genişletir.», «… parıltı gösterir.»). «orijinal metin» = `tts_auto_play_original_title`, and «Otomatik çeviri» = `settings_header_auto_translate`. It mirrors `tts_auto_play_original_subtitle` word for word in both frames, each with its own verb.
+
+**Text-to-speech page.**
+- The headers on the page, together: «İÇE AKTARILAN KAYITLAR», «AI SES HİZMETİ», «METİN OKUMA», «OTOMATİK SESLİ OKUMA». They are distinct. `settings_group_header.xml` uses `Text.PT.GroupHeader` (textAllCaps, locale-aware), so the dotted İ comes out right.
+- «Otomatik sesli okuma» is a noun heading on the file's read-aloud verb («Sesli oku»), in the shape of Android's own «Otomatik doldurma» / «Otomatik yedekleme». It cannot be taken as a prohibition over two switches.
+- Rows: «Sözcükler» = `section_words`, and «Orijinal metin» is the original and not the translation. Subtitles: «Bir sözcük aradığınızda sesli okur», where «sözcük arama» is the file's lookup (`icon_action_tap_to_lookup`). «Bir yakalamadan sonra sesli okur. Otomatik çeviri sırasında okumaz.» works as a set with the auto-copy subtitle. The ellipsis «okumaz» after «sesli okur» is ordinary Turkish, and «sesli okumaz» was weighed and not raised.
+- «Çevrimiçi» / «Çevrimdışı» are the file's online/offline words (the picker's own headers). They are short status words that read well before «İndirme gerekli»: «… · Çevrimdışı · İndirme gerekli».
+- MODIFIED «AI ses hizmeti»: «AI» is the file's AI word on all seven AI surfaces (`service_llm_badge` «AI», `ask_no_llm_title` «… AI modeli …»), before a head noun and never suffixed. It is in sentence case like the old value. It works as a header, as the Anki audio picker's section title (same `settings_group_header`) and as the selection label it falls back to (`OnlineTtsAudioSource.selectionLabel`). It does not say «Çevrimiçi». The other `voice_service_*` strings keep the generic «ses hizmeti» (`voice_service_connect_title`, `_failed_title`, `_remove_confirm_title`, `anki_added_voice_fell_back`), as English does. No string cites the header by name.
+
+**Widths** (Measure.java, Android's Roboto; each render read in code):
+
+| widget | text | width | room |
+|---|---|---|---|
+| menu row, 15 sp medium, one line | Orijinal metni göster / gizle | 136.2 / 124.9 dp (177.1 / 162.4 at 1.3×) | 208 dp |
+| menu row | Çeviriyi göster / gizle | 96.2 / 84.9 dp | 208 dp |
+| menu row | Küçült / Yakala | 42.8 / 45.2 dp | 208 dp |
+| menu heading, 12 sp medium, one line | Ekran yakalama / Bu sonuç / Metin | 85.0 / 49.9 / 30.7 dp (Ekran yakalama 110.5 at 1.3×) | 248 dp |
+| toolbar title, 22 sp regular, one line | AI ses hizmeti | 137.5 dp (178.7 at 1.3×; English 157.7) | 296 dp |
+| bar pill label, 14 sp | Yakala, beside Otomatik / Duraklat | 42.2 dp, pill 91.2 (English Capture 49.5, pill 98.5); Otomatik 57.6, pill 106.6; Duraklat 52.6, pill 101.6 | none fixed (see below) |
+| group header, 11 sp medium caps (+1.32 dp per char) | OTOMATİK SESLİ OKUMA / AI SES HİZMETİ | 154.6 / 97.1 dp | wraps |
+| quick-settings row | Pencere olarak ayır | 127.2 dp | sibling «PlayTranslate uygulamasını aç» 203.3 dp |
+
+The pill label is `sans-serif-medium` (`DetachedWindowBar.iconAndLabel`, line 309), not regular as CONTEXT.md says, so the pill numbers above are measured in medium. The regular face differs by under 1 dp. From `DetachedWindowBar.applyFit` and `HeaderFit.plan`: the pills keep their names while 40 + 40 + both pills + 4 × 4 dp fit the bar's content (window width less 8 dp of padding). That is a window about 302 dp wide in Turkish against about 281 dp in English. «Yakala» is 7 dp narrower than "Capture". The 28 dp more come from the existing «Otomatik» (outside this delta). Narrower than that, both pills drop their names and nothing clips. Arithmetic from the code, not rendered.
+
+**Register and terms.** siz in every instruction and the picker title («seçin», «dokunun», «sürükleyin»). Bare imperatives appear only on rows, bar labels and the screen-reader label. «sözcük», «orijinal metin», «yakalama», «Otomatik çeviri», «AI» are each the file's existing term.
+
+### Source-side notes
+
+- `TtsVoiceLabels.subtitle` (tts/TtsVoiceLabels.kt:66-72) hard-codes the quality in English, so a Turkish voice row reads «High quality · Çevrimiçi · İndirme gerekli». Known (CONTEXT.md), and no string can fix it.
+- `detached_status_idle` names the Capture button by its bar label. In a narrow window the pill drops its name, and the button's spoken name is the icon menu's «Ekranı Yakala» / «Bölgeyi Yakala» (`DetachedWindow.refreshActions`, `captureAction.contentDescription`), not «Yakala». It still contains the word, as English "Capture Screen" contains "Capture". The same holds in every locale, and copy or code would have to change it, not a translation.
+
+### Turkish appendix
+
+- **Suffix coverage.** One placeholder in the delta, `translation_pick_failed_generic`. It is a bare subject followed by a space («%1$s bu metni çeviremedi.»), with no suffix. No brand takes a suffix in the delta, and «AI» stands before «ses hizmeti».
+- **Casing.** Two delta strings render in caps: `tts_auto_play_header` and `audio_source_voice_service_name`. Both go through the locale-aware `Text.PT.GroupHeader`, so they show «OTOMATİK SESLİ OKUMA» and «AI SES HİZMETİ». The ⋯ menu's headings and rows apply no transform. Nothing is pre-uppercased. The only capital I in the delta is the acronym «AI», which no transform changes.
+- **-ma/-me readings.** «Ekran yakalama» and «Otomatik sesli okuma» are compound nouns and do not read as prohibitions. «Bir yakalamadan sonra» is noun + ablative + «sonra»; «bir» before it rules out the converb «yakala-madan» ("without capturing"). The file already has the shape: «Denemeden sonra» (`pt_cloud_after_trial_title`).
+- **The translator's notes.** Every judgment call in `translate/tr.md` checks out against the file and the AOSP copies it cites. Its width table matches these measurements, apart from the pill face (above), which changes nothing.
+
+### Verdict (round 1)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. All 28 keys are as they should be, and the orphan is gone. Nothing outside the delta changed.
+
+### Disposition (round 1, 2026-11-23)
+
+No findings, nothing applied. The file stands as translated.
+
+### Round 2 (2026-11-23), final review after applying round 1
+
+Mechanical layer, run again on the file as it stands: `mech_check.py tr` -> "tr: 28 keys checked, 0 problems, 0 warnings"; `l10n_diff.py --english-base en-base.xml` -> `values-tr   missing=0  orphan=0  modified=1`, the one being `audio_source_voice_service_name` (base "Voice service", now "AI Voice Service", loc «AI ses hizmeti»), listed by design. `git diff --stat`: 55 insertions, 2 deletions. The insertions are the 27 new keys with their blank lines. The deletions are the orphan `tts_voices_section_header` and the old «Ses hizmeti». Nothing outside the delta changed. The one `<xliff:g>` is byte-identical to English, the hint's "⋯" is U+22EF in both files, and the delta holds no apostrophe, straight quote, en dash or em dash. **No 🛑 issues.**
+
+Round-1 fixes: none were applied (round 1 found nothing), so there is no fix to re-check and no neighbour a fix could have broken. The whole delta was read again from scratch.
+
+#### Findings (round 2)
+
+None.
+
+#### Clean areas (round 2)
+
+- **Picker, read as one dialog** (TranslationPicker.populate). The title «Çeviri hizmetini seçin» has the structure of «OCR aracını seçin». The gear's label «Çeviri hizmetini seç» relates to it as «OCR aracını seç» does, and TalkBack reads it after «DeepL tarafından çevrildi». In the message «Seçtiğiniz hizmet bu metni yeniden çevirir. Ayarlarınız değişmez.», the service is the subject. «bu metni» carries "only this text", and the second sentence carries "no setting changes". It cannot be read as describing the outlined footer button «Çeviri hizmetleri», which follows the «Çevrimiçi çeviriler» / «Çevrimdışı çeviriler» lists after `beginFooter`, with «İptal» beside it. Register is siz throughout.
+- **Failure alert.** The title «Çevrilemedi» is the file's wording for the same English (`anki_translation_error`, `hold_translation_failed`). The message «%1$s bu metni çeviremedi.» takes the placeholder as a bare subject with no suffix. It reads correctly with Firefox Translations, DeepL, Gemini, ML Kit, Hunyuan-MT 7B and a typed name, followed by «Tamam».
+- **Bar and idle text.** The pills read «Otomatik» / «Duraklat» and «Yakala». «Yakala» is the file's capture verb («Ekranı yakala», «Ekranı\nYakala») and one word. The pill face is sans-serif-medium (DetachedWindowBar.iconAndLabel). Measured at 14 sp: «Yakala» is 42.2 dp against English "Capture" at 49.5. The idle text «Oyun ekranını çevirmek için Yakala düğmesine dokunun» names the button byte-exact. It mirrors the existing `status_idle` («Oyun ekranını yakalamak için Çevir düğmesine dokunun»). In the hint, the three siz sentences keep the glyph and put the suffix on «menü». «Diğer tüm işlemler» agrees with the ⋯ button's own label «Diğer işlemler» (`cd_more_actions`). «Yeniden boyutlandır» and «Küçült» are AOSP WM Shell's words, re-checked in the fetched `tr-aosp/wmshell-tr.xml`: `accessibility_action_pip_resize` (line 31) and `minimize_button_text` (line 115). Minimize always stays on the bar (DetachedWindowBar line 184), so «Küçült» is a screen-reader label only.
+- **The ⋯ menu as a set** (DetachedWindow.Menu.menuGroups). The headings are «Bu sonuç», «Metin», «Ekran yakalama» and «PlayTranslate». The rows are «Anki'ye ekle» and «Sesli oku»; «Furigana», «Orijinal metni gizle/göster», «Çeviriyi gizle/göster» and «Metin boyutu»; the folded «Otomatik» / «Yakala», «Bölgeyi düzenle», the languages, OCR, MangaOCR and «Yer paylaşımları»; then «PlayTranslate uygulamasını aç» and the turn-off row. Each heading is a noun phrase. The capture heading is the file's countable noun («ekran yakalaması», «ekran yakalamaları»), kept apart from the command «Yakala» under it. The eye rows use one gizle/göster pair the same way in both pairs, as the existing «Sözcüğü gizle / göster» does. buildHeading and buildRow apply no case transform.
+- **Gestures page and quick-settings panel.** «Sonuç penceresini çekip aç» is a verb phrase like its siblings («Üzerine gelinen sözcüğün tanımını göster», «Hızlı menüyü aç»). «çekip aç» is the drawer and curtain collocation. This row names the window, and the hint calls it «bu pencere». The panel row «Pencere olarak ayır» (with its detach icon) sits under the longer «PlayTranslate uygulamasını aç». I weighed it again: AOSP's Turkish WM Shell has no "detach" or "pop out" word to match (searched for «pencere» and «ayır»), so I have no new evidence against round 1's choice, and it is understandable.
+- **Overlay group** (CaptureOverlaySettingsActivity, last row under «Kenar göstergesi»). «Panoya otomatik kopyala» is an imperative row title like «OCR sonucundaki furiganayı filtrele» and «Dikey metni genişlet». It has the file's switch precedent «Otomatik güncelle». It is in sentence case. «Pano» and «panoya kopyala» are Android's words (`systemui-tr.xml`: `clipboard` «Pano» line 932, «… panoya kopyalandı.» line 1233). The subtitle «Bir yakalamadan sonra orijinal metni kopyalar. Otomatik çeviri sırasında kopyalamaz.» follows `tts_auto_play_original_subtitle` frame for frame. «Otomatik çeviri» is `settings_header_auto_translate`, and «orijinal metin» is `tts_auto_play_original_title`. Bare «yakalama» rightly also covers the Camera snapshot, which the file calls «kamera yakalaması».
+- **Text-to-speech page** (TtsVoiceActivity.onCreate). The headers, uppercased by the locale-aware GroupHeader, are «İÇE AKTARILAN KAYITLAR», «AI SES HİZMETİ», the device voices (the engine's name once known) and «OTOMATİK SESLİ OKUMA». The new name tells the key-based service apart from the engine's own voices, which was the point of the English change. Under it, «Ses hizmeti bağla» / «… çevrimiçi bir AI sesi kullanın» keep the generic «ses hizmeti», as English does. The auto-play rows are «Sözcükler» (= `section_words`) and «Orijinal metin». Their subtitles are «Bir sözcük aradığınızda sesli okur», where «sözcük arama» is the file's lookup, and «Bir yakalamadan sonra sesli okur. Otomatik çeviri sırasında okumaz.». The voice row's parts give «High quality · Çevrimdışı · İndirme gerekli»; the quality part is the known hard-coded English (TtsVoiceLabels.subtitle). The toolbar title «AI ses hizmeti» (OnlineTtsServiceActivity line 115) is in sentence case like the file's other titles, and «AI» stands before a head noun with no suffix.
+- **Widths** (Measure.java, Roboto; re-measured, not copied from round 1). Menu rows at 15 sp medium against 208 dp: «Orijinal metni göster» 136.2 dp (177.1 at 1.3×), «Orijinal metni gizle» 124.9, «Çeviriyi göster» 96.2 (125.1 at 1.3×), «Küçült» 42.8, «Yakala» 45.2. The row's detail view is GONE when empty, so a row with no value has the full 208 dp. Headings at 12 sp medium against 248 dp: «Ekran yakalama» 85.0 dp (110.5 at 1.3×), «Bu sonuç» 49.9, «Metin» 30.7. Toolbar title at 22 sp against 296 dp: «AI ses hizmeti» 137.5 dp (178.7 at 1.3×). Panel row: «Pencere olarak ayır» 129.1 dp, under its sibling at 205.5. Pill labels at 14 sp medium: «Otomatik» 57.6, «Duraklat» 52.6, «Yakala» 42.2.
+- **Turkish specifics.** The one placeholder is a bare subject. No brand takes a suffix in the delta. The two caps surfaces go through textAllCaps with the view's locale, so they show dotted İ, and nothing is pre-uppercased. «Ekran yakalama» and «Otomatik sesli okuma» are compound nouns, not prohibitions. In «Bir yakalamadan sonra», «bir» rules out the converb reading.
+
+Outside the delta, for the coordinator (not a finding against these 28 keys): the detached window's menu is a new place for the existing `floating_menu_panel_open_app` (DetachedWindow.Menu, the PlayTranslate group). There, «PlayTranslate uygulamasını aç» measures 205.5 dp against the row's 208 dp of label room at the default font size. At font scale 1.15 it measures 236.3 dp, so it ellipsizes at every font size above the default, to about «PlayTranslate uygulamasın…». English "Open PlayTranslate" is 131.4 dp. The Turkish head-noun form is the placeholder rule's (no suffix on `%1$s`), so no translation shortens it without breaking that rule. The cut text stays readable. I leave it as a note.
+
+#### Verdict (round 2)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. All 28 keys are correct as they stand, and the orphan is gone. Nothing outside the delta changed.
+
+### Disposition (round 2, 2026-11-23)
+
+Round 2 found nothing. Applied after the final review at the developer's request, by the coordinator, without a further review round: `ocr_picker_message` (outside the delta) gets the final stop its English has, as its new twin `translation_picker_message` does; and `floating_menu_panel_open_app` (outside the delta) «PlayTranslate uygulamasını aç» → «Aç: PlayTranslate», on round 2's note: the old value measured 205.5 dp, which the detached window's menu (208 dp) cut above the default font size and the floating menu's settings panel (about 159 dp: 300 dp card, 219 dp lane, 12 dp padding each side, a 24 dp icon with 12 dp margin) cut at every size. The new value is 118.0 dp (135.7 at 1.15). It is the parameters file's colon form, chosen by a separate Turkish reviewer over «PlayTranslate'ı aç», which would put a suffix on the placeholder; a verb before the colon is new to the file. Analyzer, mechanical check and `:app:processDebugResources` green afterwards.
+
+## Feature-time review 2026-11-23 (voice quality levels, the detached Capture button's spoken name: 7 keys localized with the code change)
+
+Mechanical: `python3 scripts/l10n_diff.py --locale app/src/main/res/values-tr/strings.xml` -> "values-tr   missing=0  orphan=0  modified=0"; each of the 7 keys has English's previous and next key as its neighbours (the two spoken names after `detached_bar_capture`, before `detached_bar_minimize`; the five levels after `tts_voice_needs_download`, before `tts_voice_online`); no raw quote or apostrophe, no em dash, no leading or trailing space, no line break. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Checked (no findings)
+
+- **Values:** «Çok yüksek kalite» / «Yüksek kalite» / «Normal kalite» / «Düşük kalite» / «Çok düşük kalite».
+- **The five levels as a set:** one noun, «kalite», the word of `note_mlkit_*` («daha düşük kalite») and `offline_backend_quality_label` «Kalite»; yüksek / düşük with «Çok» at both ends, «Normal» in the middle, distinct from `tr_service_quality_okay` «Orta kalite» on the other scale. Adjective before noun throughout, the natural Turkish order.
+- **Style against what follows:** sentence case like «Çevrimiçi» / «Çevrimdışı» / «İndirme gerekli»; no runtime uppercasing on this row, so no i/İ concern.
+- **The spoken names:** «Ekranı yakala» is `icon_action_capture_screen` byte for byte; «Bölgeyi yakala» uses «bölge» as `floating_menu_btn_capture_region` «Bölgeyi\nYakala» does, in the accusative like «Ekranı». Both hold `detached_bar_capture` «Yakala» as a word (lowercased under the Turkish locale «yakala», no dotted/dotless I in it). The bare imperative is the bar label's own form, which the English comment says the name must contain as a word; a polite «yakalayın» would no longer hold it as one.
+- Render, from the code: the subtitle is `TtsVoiceLabels.subtitle` (quality · Online/Offline [· Needs download], joined with " · "), drawn in `settings_row_choice`'s `tvRowSubtitle` (13 sp, wrap_content, no maxLines) by `TtsVoiceActivity.addChoiceRow` and by the Anki audio picker (`AudioSourcePickerView.renderRows`, same layout), so a long subtitle wraps and no width limit applies. The spoken name is set by `DetachedWindow.refreshActions` as the button's contentDescription; the pill keeps `detached_bar_capture`.
+
+### Verdict
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Not checked: nothing was seen on a device or heard through TalkBack.
+
+## Delta review 2026-12-08 (Ask answer picker, saved questions and the Ask settings page, the Anki page for any Anki app, the audio recording alert, the built-in dictionary row: 46 new keys, 11 changed, 8 orphans removed)
+
+Mechanical layer: `mech.py values-tr` -> "values-tr: 0 problems, 2 notes". The two notes are both expected. The em dash in `llm_prompt_fatal_missing_word` is the one its siblings `_missing_text` and `_missing_strings` use, and locale files are exempt from the em-dash rule. `cd_choose_ask_service` «seç» against `ask_picker_title` «seçin» copies the translation picker's pair (`cd_choose_translation_service` «Çeviri hizmetini seç» / «Çeviri hizmetini seçin»). `widths.py values-tr` -> "HARD rows over budget: 0", with two SOFT rows wide (the prompt editor titles, judged below). `git diff --stat` on the file: 69 insertions, 20 deletions, which is 46 keys added, 11 changed and the 8 orphans removed. Nothing else changed. Every key sits after the key `delta-en.md` names. The plural has one/other. Every `<xliff:g>` span is byte-identical to today's English (`brand_anki` replaces `brand_ankidroid`, and `anki_send_failed_message` has one span). `{word}` is literal Latin. `fast_path_alert_message` has exactly one `\n\n`. Apostrophes are escaped (`DeepL\'e`, `Yomitan\'ın`, `Lapis\'in`). **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| anki_download_button | 💬 | `İndir: <xliff:g id="anki_app_name" example="AnkiDroid">%1$s</xliff:g>` | `<xliff:g id="anki_app_name" example="AnkiDroid">%1$s</xliff:g> uygulamasını indir` | On a full-width button, «İndir: AnkiDroid» reads as a label, not an action. The file names an app as an object with the head noun: «PlayTranslate uygulamasını» appears 12 times, and the file's Download verb takes its object the same way («Sözlüğü indir», «Çevrimdışı modelleri indir»). The colon form came into the file with «Aç: PlayTranslate» for width only: 205.5 dp did not fit lanes of 159 to 208 dp (Disposition, round 2, 2026-11-23). This button has 284 dp, and «kuma3 Anki uygulamasını indir» measures 217 dp, «AnkiDroid uygulamasını indir» 203 dp (16 sp regular), one line each. The placeholder still takes no suffix. |
+| ask_prompt_word_row_subtitle | 💬 | Bir sözcüğün açıklama düğmesine dokunduğunuzda sorulan soru. Yukarıdaki sistem istemi de her soruda olduğu gibi bununla birlikte gönderilir. | Bir sözcüğün açıklama düğmesine dokunduğunuzda sorulan soru. Yukarıdaki sistem istemi, her soruda olduğu gibi bu soruyla da gönderilir. | «bununla birlikte» is the stock connective "however, nevertheless". The reader meets it right before the verb and has to reparse it as "together with this". «sistem istemi de … birlikte» also says "also" twice. «bu soruyla da» says what the English says: the prompt above goes with this question too, as with every question. The subtitle wraps (`settings_row_nav`, no maxLines on these two rows, `AskSettingsActivity.wireNavRow`), and the length is the same. |
+
+### Clean areas (checked, no findings)
+
+**1. The Ask answer picker** (`AskPicker` → `TranslationPicker.populate`, read as one alert).
+- Title «Kimin yanıtlayacağını seçin» has the structure of `translation_picker_title` «Çeviri hizmetini seçin» and does not say "service" alone. «kim» for an AI answerer is the English "who".
+- Message «Seçtiğiniz hizmet veya model bu soruyu yeniden yanıtlar. Ayarlarınız değişmez.» mirrors the twin «Seçtiğiniz hizmet bu metni yeniden çevirir. Ayarlarınız değişmez.» clause for clause. The second sentence is byte-identical. «hizmet veya model» names both kinds, one for each header below, so no word fits only one. «bu soruyu» carries "only this question".
+- Headers «Çevrimiçi AI hizmetleri» / «Cihaz üzerindeki modeller» come from `ask_no_llm_message` («çevrimiçi bir AI hizmeti», «cihaz üzerindeki bir modeli»). They are distinct from the Translation services headers «Çevrimiçi çeviriler» / «Çevrimdışı çeviriler». `OverlayAlert` draws the label at 11 sp with `isAllCaps` (OverlayAlert.kt:640-641), giving «ÇEVRİMİÇİ AI HİZMETLERİ» at 162 dp and «CİHAZ ÜZERİNDEKİ MODELLER» at 187 dp, each one line of 232 dp.
+- TalkBack reads the gear «Kimin yanıtlayacağını seç» after «Gemini tarafından yanıtlandı».
+
+**2. Saved questions and the editor page.**
+- «kayıtlı soru» is the one noun phrase for "saved question" in all eight keys: `cd_ask_add_question`, both editor titles, `ask_question_delete_message`, `ask_settings_header_saved`, `ask_settings_add_title`, `settings_ask_summary` and `ask_prompt_system_row_subtitle`. «Kayıtlı» is Android's own word for kept items (AOSP Settings `values-tr` `wifi_saved_access_points_label` «Kayıtlı ağlar», fetched from main), and the file uses it already (`tr_service_remove_message` «kayıtlı API anahtarını»). Ask has no voice input, so it cannot read as "recorded".
+- «Kayıtlı soru ekle» is the same text in both keys.
+- The question hint «Yakalanan metinle ilgili sorulacak soru» uses the file's capture phrase «yakalanan metin» and does not call the text a sentence.
+- The delete alert reads as one unit: «Dil bilgisi çözümlemesi silinsin mi?» / «Bu işlem kayıtlı soruyu Soru sor bölümünden kaldırır.» / «Sil» / «İptal».
+  - The title has the shape of `yomitan_delete_title` and `settings_ocr_delete_title`, with the user's title as a bare subject. It reads right with «Grammar breakdown», a Japanese title or an emoji.
+  - The body has the frame of `tr_service_remove_message` («Bu işlem … kaldırır»). It names the section «Soru sor bölümü», as `cd_toggle_ask_visibility` does.
+  - Delete is «Sil» for both the icon label and the button, never «Kaldır».
+- Editor titles at 22 sp:
+  - «Yeni kayıtlı soru» is 154 dp (296 dp room; 214 dp while typing).
+  - «Kayıtlı soruyu düzenle» is 213 dp (232 dp room beside Delete). While typing it has 214 dp, so it fits with 1 dp to spare.
+  - Both keep "saved", and both say what the page is. I found no shorter natural wording; «Kayıtlı soru düzenle» drops the accusative a definite object needs.
+- «Başlık» is the name-on-the-button hint.
+
+**3. The Ask settings page.**
+- «Dil öğrenimi» is the standard noun for the field. It sits between «Yapılandır» and «Araçlar» and caps as «DİL ÖĞRENİMİ».
+- «Soru sor» is `section_ask` byte for byte, as the cell and as the toolbar title (82 dp).
+- «%d kayıtlı soru» uses the singular noun after the numeral in one and other, which is correct Turkish. It reads right for 0, 1, 2, 3, 5, 11 and 21.
+- «Gelişmiş» = `voice_service_advanced_header`.
+- «Tüm sorular için sistem istemi» keeps the file's «sistem istemi», and "for all questions" goes with the prompt. It measures 203 dp of the row title's 264 dp.
+- The system row subtitle is not calqued. «Her soruyla birlikte gönderilen talimatlar.» has the shape of the existing `llm_prompt_row_system_subtitle` («… gönderilen kişilik ve talimatlar.»). A second sentence with a verb then lists the three kinds. «açıklama düğmesi» takes the verb of `cd_word_explain` «… açıkla», and before «düğmesi» it cannot read as the negative imperative.
+- «Sözcük sorusu» is a question about a word, as «matematik sorusu» is a question about maths. It cannot read as "a question's word" («sorunun sözcüğü») or "a spoken question" («sözlü soru»).
+- **The two prompt editor titles** (my judgment, as the brief asks). The toolbar room on a 360 dp phone is 222 dp: 296 dp minus «SIFIRLA», which is 49.7 dp at 14 sp caps plus 24 dp of padding. The file's own «Çeviri istemi» is 120 dp. English measures 190 dp ("Ask system prompt") and 182 dp ("Ask word question").
+  - «Soru sor: Sistem istemi» (226 dp) shows as «Soru sor: Sistem iste…» on a 360 dp phone and whole from about 365 dp, so on a 384 dp or 411 dp phone.
+  - «Soru sor: Sözcük sorusu» (236 dp) shows as «Soru sor: Sözcük sor…» and whole from about 375 dp.
+  - The colon makes «Soru sor» read as the name of the page the user came from (its toolbar title is «Soru sor»), not as an order. Neither title is a fragment.
+  - No wording that keeps the section's name fits 222 dp. A lowercase «sistem» after the colon is 225 dp. «Sözcük sorusu» alone (144 dp) would fit and would match the row the user tapped. But the English comment asks for the section's name, and dropping it would break the pair. For the system prompt, the section's name is the whole point of the title, since the Translation services page has its own «Sistem istemi».
+  - I keep both: the natural title that is whole on wider phones, as the brief's rule says, and legible when cut.
+
+**4. The prompt editor.**
+- The reset confirmation reads as one unit: «Bu istem sıfırlansın mı?» uses the verb of the `llm_prompt_reset` button «Sıfırla». «Düzenlemelerinizin yerini yerleşik istem alır.» is idiomatic («X\'in yerini Y alır»), with the file's «yerleşik». The buttons are «Sıfırla» and «İptal».
+- The legend lines:
+  - The context line starts with `llm_prompt_kw_context_desc` «Bağlam etkinken son satırlar» verbatim.
+  - The answer-language line names the three values after a colon. «kendi dilindeki adı» is the autonym.
+  - In the word line, «okunuşu» is the pronunciation reading of `anki_content_reading` «Sözcük okunuşu (kana)», and «cümlede aldığı biçimler» are the inflected forms. The instrumental is shared across «okunuşu ve … biçimlerle», a normal Turkish construction.
+  - «aranan bir cümle» follows the file's lookup verb («sözcük arama», «Bir sözcük aradığınızda»). It is as compressed as the English "looked-up sentence" (see Source-side notes), and no clearer Turkish of comparable length also covers a card's sentence.
+- «İstem {word} içermelidir — aksi takdirde modele hangi sözcüğü sorduğunuz hiç bildirilmez.» is built exactly like its two siblings.
+
+**5. The Anki page and its errors.**
+- `anki_page_description` is plain for a first-time reader. It uses «aralıklı tekrar», the reviewed term of the retired `anki_not_installed_message`. «Anki,» takes no suffix. The -ken clause («tam unutmak üzereyken») takes its subject from context, as Turkish does («Tam uyumak üzereyken telefon çaldı»).
+- «Anki Uygulaması» is in title case like its siblings «Deste» and «Kart Türü», and also works as the alert title.
+- The picker line «PlayTranslate, kartları seçtiğiniz uygulamaya kaydeder.» is a statement, and that is the right call. The file never suffixes the PlayTranslate span: it writes «PlayTranslate uygulaması…» 25 times. So an imperative would need «PlayTranslate uygulamasının … uygulamayı seçin», with "app" twice. The buttons below it make the choice obvious.
+- «Erişime izin ver» and «Erişime izin verilmedi» use Android's verb. AOSP PermissionController `values-tr` (fetched from main, base64-decoded) has `grant_dialog_button_allow` «İzin ver» and `app_permissions` «Uygulama izinleri». «PlayTranslate uygulamasının izinlerinden» therefore carries both of Android's words, and it leads to the App info row «İzinler» (AOSP Settings `permissions_label`).
+- The audio offer reads as one unit:
+  - Title «Oyun sesi kaydedilsin mi?» is the question form of «Oyun sesini kaydet».
+  - The body reuses the switch subtitle's «son birkaç dakikasını» and «seslendirme». «seslendirmeden bir kesit» is idiomatic («filmden bir kesit»). «sesin» without «oyun» follows the English, which drops "game" here.
+  - The buttons are «Sesi kaydet» (= `record_audio_action`) and «İptal».
+- «Sözcük ve cümleleri bilgi kartı yapın» is 205 of 216 dp and keeps the file's «bilgi kartı».
+  - Alternatives measured: «… olarak kaydedin» 234 dp, «… bilgi kartına dönüştürün» 254 dp, «Sözcük ve cümlelerden bilgi kartı yapın» 223 dp, «… oluşturun» 247 dp. All are over.
+  - «Sözcük ve cümlelerle bilgi kartı yapın» (212 dp) fits. I weighed it and did not raise it: the accusative form says that the words themselves become cards, which is what the feature does.
+- "Your Anki app" is one phrase in all four keys. Every ending sits on «uygulamanız» (-da, -ı subject, -da, -a) and never on the brand.
+- `anki_card_too_large_prompt` / `_failed` changed only the span. «Anki uygulamasına» / «uygulamasının» puts the suffix on the head noun.
+- The toasts each fit two lines of 296 dp. In `anki_send_failed_message`, «emin olun ve» replaces the reviewed «emin olun, ardından» because of width: the reviewed form wraps to three lines at 296 dp (measured), and the new one to two. I do not ask for it back.
+
+**6. The audio recording alert.**
+- «Ses kaydı hatası» is the file's «Ses kaydı» (`audio_recording_row_failed`), a game-audio recording.
+- The body puts the fix first: «oyununuzu tamamen kapatın», then «PlayTranslate zaten çalışırken oyunu yeniden açın», a state the reader is in. Then comes one plain sentence of why («… yalnızca oyun açılmadan önce kayıt başlamışsa kaydedilebilir»). It is as short as the English and has no audio terms.
+- The button is «Tamam».
+
+**7. The Yomitan page.**
+- «Yerleşik sözlük» (101 of 182 dp) uses `dictionary_title_builtin` «Yerleşik».
+- The subtitle «Kapalıyken yalnızca sözcük başka sözlükte yoksa kullanılır» states the off rule correctly in two lines of 182 dp. Every more explicit form I measured takes three lines («başka hiçbir sözlükte …», «… olmayan sözcükler için kullanılır»).
+- The two reworded keys each lost only their clause («Yerleşik sözlük en sona gelir.», «; yerleşik sözlük son seçenektir»). Nothing else changed.
+
+**8. Translation services.**
+- «… AI çevirmenlerine ve DeepL\'e …» inserts only "and DeepL". The dative «\'e» fits the name's spoken form (dipel).
+- The Bilibili note appends only «Bu metinle ilgili sorduğunuz sorular da oraya gönderilebilir.». «Bu metin» refers back to «Yakalanan metin».
+
+**9. Text-to-speech.**
+- «… Hizmet ayarları bölümünde ses kimliklerini yazın.» names the row byte for byte, in the file's way of naming a row (`voice_service_failure_rejected_asked`).
+- «ses kimlikleri» = `voice_service_manual_voices_label`.
+
+**10. One label.**
+- «Uygulamada aç» is the usual Android wording for "Open in app" and is read by a screen reader only.
+
+### Source-side notes
+
+- `settings_anki_setup_summary`: English itself measures 236 dp in a 216 dp cut line, so it loses its last letters on a 360 dp phone (known, stated in the brief).
+- `llm_prompt_kw_context_translation_desc`: "a looked-up sentence" is not what was looked up, since a word in it was, or it is a card's sentence. Each locale carries that compression, because a faithful translation keeps it. Something like "the screen text around a sentence taken from it" would say what the comment says.
+
+### Turkish appendix
+
+- **Suffix coverage.** No placeholder takes a suffix.
+  - Colon form: `anki_download_button` (the 💬 above moves it to the head-noun form).
+  - Bare subject: `ask_question_delete_title` «%1$s silinsin mi?».
+  - Numeral: `settings_ask_summary` «%d kayıtlı soru».
+  - Fixed brand spans: «Anki,», «Anki Uygulaması», «Anki uygulamanız…», «Anki uygulamasına/-nın», «PlayTranslate,», «PlayTranslate uygulamasının», «PlayTranslate zaten», «Yomitan\'ın», «Lapis\'in». The plain-text «DeepL\'e» is harmonic.
+- **Casing.** Five delta strings are drawn in caps through `isAllCaps` / `Text.PT.GroupHeader` with the view's locale: «Çevrimiçi AI hizmetleri», «Cihaz üzerindeki modeller», «Dil öğrenimi», «Kayıtlı sorular», «Gelişmiş». Each is written in normal case with the right ı / i (KAYITLI with I from ı; DİL, ÇEVRİMİÇİ, GELİŞMİŞ with İ). None is pre-uppercased.
+- **-ma/-me readings.** «açıklama düğmesi» is a compound noun («açıklama» + «düğmesi»), not "don't explain". «Dil öğrenimi» and «Ses kaydı» have no such reading.
+- **Register.** siz in every instruction («seçin», «ekleyin», «yazın», «verebilirsiniz», «değiştirebilirsiniz», «kapatın», «açın», «yapın»). Bare imperatives appear only on buttons, rows and screen-reader labels («Kayıtlı soru ekle», «Kayıtlı soruyu düzenle», «Erişime izin ver», «Kimin yanıtlayacağını seç», «Uygulamada aç», «Sil»).
+- **The translator's notes, tested.** Every call holds:
+  - «kayıtlı soru» and «Anki uygulamanız»: one phrase each, endings on the head noun.
+  - The colon titles: judged above, kept.
+  - seç / seçin: the translation picker's pair.
+  - The statement form of the picker line: the file never suffixes PlayTranslate.
+  - «bilgi kartı yapın»: measured; nothing better fits.
+  - The two-line built-in subtitle: the only form of those measured that fits.
+  - «emin olun ve»: measured as width-forced.
+  - «uygulamasının izinleri»: now checked against AOSP PermissionController tr.
+  - «açıklama düğmesi», «seslendirmeden bir kesit», «aranan bir cümle»: each natural or as exact as the English.
+
+### Verdict (round 1)
+
+**PASS with nits**: 0 🛑 / 0 ❌ / 0 ⚠️ / 2 💬 (`anki_download_button`, `ask_prompt_word_row_subtitle`). The other 55 keys pass as they are, and the 8 orphans are gone. Not checked: nothing was seen on a device or heard through TalkBack. Widths are from Android's fonts at font scale 1 on a 360 dp phone. The caps are from the code (`isAllCaps`, `Text.PT.GroupHeader`) and were not rendered.
+
+### Disposition (round 1, 2026-12-08)
+
+Applied by the coordinator. Both findings applied byte-exact (💬 `anki_download_button` «%1$s uygulamasını indir», 💬 `ask_prompt_word_row_subtitle` «bu soruyla da gönderilir»). Afterwards the analyzer reads missing=0 orphan=0 for the locale, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+### Round 2 (2026-12-08), final review after applying round 1
+
+Mechanical layer, run again on the file as it stands: `mech.py values-tr` -> "values-tr: 0 problems, 2 notes". The notes are the em dash in `llm_prompt_fatal_missing_word`, which its siblings `_missing_text` and `_missing_strings` also have, and the seç / seçin pair of the picker title and its gear, copied from the translation picker. The check covers each key's place after the key `delta-en.md` names, every `<xliff:g>` span against today's English, the plural categories (one, other), escapes, and that no key outside the delta changed. `widths.py values-tr` -> "HARD rows over budget: 0". The two prompt editor titles are SOFT `wide` (226 and 236 of 222 dp). `git diff --stat` on the file: 69 insertions, 20 deletions. **No 🛑 issues.**
+
+Round-1 changes: both landed byte for byte as proposed.
+- `anki_download_button` reads «AnkiDroid uygulamasını indir» / «kuma3 Anki uygulamasını indir», with no suffix on the placeholder.
+  - The button draws sans-serif-medium at 16 sp (`PtAccentButton.kt:35-36`), not the regular face the tool measures. In medium it is 220.2 dp for kuma3 Anki and 205.6 dp for AnkiDroid, one line of 284 dp.
+  - It is the same bare imperative as the button's other state, «Erişime izin ver».
+- `ask_prompt_word_row_subtitle` now ends «… bu soruyla da gönderilir». It keeps «açıklama düğmesi» and «sistem istemi» as the row above writes them.
+
+Neither change touches another key.
+
+#### Findings
+
+None.
+
+#### Checked
+
+All 57 values, read by screen with their neighbours in the file.
+
+- **Ask answer picker.**
+  - The title «Kimin yanıtlayacağını seçin» and the gear «Kimin yanıtlayacağını seç» are read after «Gemini tarafından yanıtlandı».
+  - The message's second sentence is the twin's «Ayarlarınız değişmez.» byte for byte. «hizmet veya model» covers both lists.
+  - The headers are uppercased by `OverlayAlert` (`isAllCaps`, OverlayAlert.kt:640-641): «ÇEVRİMİÇİ AI HİZMETLERİ» and «CİHAZ ÜZERİNDEKİ MODELLER», each written with the right i. They fit one line each (162 and 187 of 232 dp).
+- **Saved questions.**
+  - «kayıtlı soru» is the one phrase in all eight keys that have it, and «Sil» is used for both the icon and the button.
+  - The title «%1$s silinsin mi?» takes the user's title as a bare subject, so it reads right with «Grammar breakdown» or a Japanese title.
+  - The body names the section «Soru sor bölümü», as `cd_toggle_ask_visibility` does.
+  - Toolbar titles: «Yeni kayıtlı soru» is 154 of 296 dp and «Kayıtlı soruyu düzenle» is 213 of 232 dp.
+  - A state round 1 did not measure: **the same titles in the floating page over a game.**
+    - The header title is 16 sp bold, one line, ellipsized (OverlayWorkspace.kt:254-258). Its margin on each side is max(56, end control + 12) dp (`syncTitleClearance`), and the card is inset 12 dp (`pt_workspace_inset`). That gives a 336 dp card on a 360 dp portrait phone.
+    - With Delete (48 dp) at the end, the room is 216 dp: «Kayıtlı soruyu düzenle» (158.9 dp) and «Yeni kayıtlı soru» (115.4 dp) fit.
+    - While typing, Save takes Delete's place (`nav_save_button.xml`: «Kaydet» 40.5 dp + 32 padding, + 10 margin), so the room drops to about 147 dp. The edit title is then cut by about 12 dp, where English "Edit saved question" (140.8 dp) just fits. The new title fits (English "New saved question" 144.8 dp).
+    - This happens only in portrait with the keyboard up. In landscape, the usual way over a game, the card is far wider. These figures are arithmetic from the code, not rendered.
+    - No shorter natural title keeps "saved" and the accusative a definite object needs (round 1 measured «Kayıtlı soru düzenle» and rejected it). «Soruyu düzenle» would drop "saved". The brief's rule applies: keep the natural title.
+- **Ask settings page.**
+  - The headers go through `Text.PT.GroupHeader` (textAllCaps, styles.xml:283-288) and come out as «DİL ÖĞRENİMİ», «KAYITLI SORULAR» and «GELİŞMİŞ».
+  - «Soru sor» is `section_ask` byte for byte. «%d kayıtlı soru» reads right for 0, 1, 2, 3, 5, 11 and 21. «Gelişmiş» is `voice_service_advanced_header`.
+  - The editor titles, re-measured: «Soru sor: Sistem istemi» 226.4 dp and «Soru sor: Sözcük sorusu» 236.5 dp, against 222 dp of room (296 less «SIFIRLA», 49.7 + 24 dp). A lowercase «sistem» gives 224.7 dp, still over.
+    - While typing, Save replaces Reset in the same place (LlmPromptEditorActivity.kt:75-79), and the room is about the same.
+    - I find nothing wrong with round 1's choice to keep them. After the colon, the capital reads as the name of the page, «Sistem istemi» (`llm_prompt_row_system_title`), placed after the toolbar title of the page the user came from, «Soru sor». Cut, they stay legible.
+- **Prompt editor.**
+  - «Bu istem sıfırlansın mı?» uses the button's verb «Sıfırla». «Düzenlemelerinizin yerini yerleşik istem alır.» uses the file's «düzenleme» (`llm_prompt_discard_message`) and «yerleşik».
+  - The context line starts with its sibling verbatim. «aranan» is the lookup verb this editor already uses (`llm_prompt_row_translation_subtitle` «Aradığınız her ifadenin …»).
+  - «okunuşu» is the reading of `anki_content_reading`. The fatal line is built like its two siblings, with `{word}` literal.
+- **Anki page.**
+  - The description uses «aralıklı tekrar». «Anki Uygulaması» is in title case like «Deste» and «Kart Türü». The picker line is a statement, and «Erişime izin ver» uses Android's «İzin ver».
+  - The audio offer: the title is the question form of the switch. The body reuses «son birkaç dakika» and «seslendirme». The buttons are «Sesi kaydet» and «İptal».
+  - «Sözcük ve cümleleri bilgi kartı yapın» is 205 of 216 dp, on the pattern of Android's «Duvar kâğıdı yap».
+  - The four "your Anki app" keys all say «Anki uygulamanız…», with the endings on the head noun. The two `too_large` keys changed only the span. The four toasts fit two lines of 296 dp.
+- **Audio alert.** The fix comes first, PlayTranslate running is a state the reader is already in, and one plain sentence gives the why. There are no audio terms, and `\n\n` appears once.
+- **Yomitan.**
+  - «Yerleşik sözlük» is 101 of 182 dp. The subtitle takes two lines of 182 dp.
+  - The more explicit forms take three lines: «… başka sözlükte olmayan sözcükler için kullanılır» and «… bulunmayan …», measured.
+  - The two reworded keys lost only their clause (per the diff).
+- **Translation services, text-to-speech, the label.**
+  - Only «ve DeepL\'e» was inserted, and the Bilibili sentence was only appended. The rest is byte-identical.
+  - «Hizmet ayarları» names the row byte for byte, and «ses kimlikleri» is the file's term. «Uygulamada aç» is right.
+- **Turkish specifics.**
+  - No placeholder takes a suffix: it is a bare subject, a head noun or a numeral.
+  - Fixed brand spans take an apostrophe suffix only in the reviewed `Yomitan\'ın` / `Lapis\'in`.
+  - The file's terms hold throughout: Sil, indir, sistem istemi, yerleşik, yakalanan metin, cihaz üzerindeki, AI.
+  - Every instruction uses siz.
+
+#### Source-side notes
+
+- `widths.py` does not measure the saved-question editor's floating header (16 sp bold) while Save sits in it: about 147 dp on a 360 dp portrait phone. English "Edit saved question" has 6 dp to spare there, so locales with longer titles are cut in that state.
+- The tool also measures `anki_download_button` in the regular face, while `PtAccentButton` draws medium (+3 dp in Turkish).
+- Neither changes a Turkish value.
+
+#### Verdict
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. All 57 values are correct as they stand, both round-1 changes landed byte-exact, and nothing outside the delta changed. Not checked: nothing was seen on a device or heard through TalkBack. Widths are from Android's fonts at font scale 1 on a 360 dp phone. The floating-header room is arithmetic from the code, and the caps come from the code, not a render.
+
+## Delta review 2026-12-15 (the Anki editor's Sentence header, the Yomitan page's Hanzi headers: 2 new keys, 1 existing key on a new screen)
+
+Mechanical layer: `l10n_diff.py --all` -> `values-tr   missing=0  orphan=0  modified=0`. A scratch check (`mech_tr.py values-tr`) parsed the file as XML and found each of the three keys exactly once, no duplicate name in the file, no orphan, no missing translatable key, and no raw apostrophe in any string. The three values hold no placeholder, `<xliff:g>`, markup, escape, quote, em dash or edge space, and neither does English. `git diff` on the file: 2 insertions, 0 deletions, the two new keys, each between the same neighbours as in English (`anki_group_sentence` after `anki_group_notes`, before `anki_notes_hint`; `yomitan_category_hanzi_frequency` after `yomitan_category_kanji_frequency`, before `yomitan_category_pitch_accent`). `word_detail_group_hanzi` «Hanzi» is unchanged, as is its English text (only the comment changed). Nothing else in the file changed. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Clean areas (checked, no findings)
+
+**`anki_group_sentence` «Cümle»** (WordAnkiReviewBinder.kt:723, through `ankiGroupHeader`, AnkiUiHelper.kt:106).
+- Byte-identical to `anki_mode_sentence` «Cümle», the editor's mode chip (WordAnkiReviewBinder.kt:353, TranslationResultActivity.kt:475, WorkspaceLookupPage.kt:145) and the Sentence page's title (WorkspaceSentencePage.kt:69), as the English comment asks. It stands beside `anki_mode_word` «Sözcük».
+- The Word tab, top to bottom: «TANIMLAR», «NOTLAR», «CÜMLE», «DAHA FAZLA ÖRNEK», «EKRAN GÖRÜNTÜSÜ». A bare noun like its siblings. Singular, because the group holds one sentence, where «Tanımlar» and «Notlar» are lists; English draws the same line. «Cümle» then «Daha fazla örnek» reads as "Sentence" then "More examples" does.
+- Weighed and not raised: «Örnek cümle» would lead into «Daha fazla örnek» a little more smoothly, but it would no longer be the chip's word, which the comment fixes.
+
+**`yomitan_category_hanzi_frequency` «Hanzi Sıklığı»** (YomitanSettingsActivity.kt:66-68, set on the header at :433-435).
+- The character word is `word_detail_group_hanzi` «Hanzi», as the comment asks. Built exactly like its twin `yomitan_category_kanji_frequency` «Kanji Sıklığı»: an indefinite compound with the possessive on «sıklık», so no suffix touches the loanword and vowel harmony never comes up. «Sıklık» is the page's own frequency word (`yomitan_category_frequency`) and the file's (`anki_content_frequency*`). Title case like the page's other two-word headers («Kanji Sıklığı», «Perde Vurgusu»).
+- It says how common each character is, which is what the dictionaries under it give.
+
+**`word_detail_group_hanzi` «Hanzi» on both screens.**
+- Word page (WordDetailBinder.kt:1421, header at :1439): the per-character group of a Chinese word, sibling of `word_detail_group_kanji` «Kanji». Unchanged from the reviewed value.
+- Yomitan page, new (YomitanSettingsActivity.kt:63-64): with a Chinese source the headers read «MADDELER», «HANZİ», «SIKLIK», «HANZİ SIKLIĞI», «PERDE VURGUSU», «TELAFFUZ»; under any other source «KANJİ» and «KANJİ SIKLIĞI» take the second and fourth places. All six are distinct, and the two character headers share one word, as in English. A bare noun works as a section name over a dictionary list, as «Kanji» already does there.
+- Weighed and not raised: a native phrase such as «Çince karakterler». The file treats «kanji» as a loanword on both screens, as the parameters ask. A reader with a Chinese source knows the word, and the rows under the header show the characters. The frequency header would grow to «Çince karakter sıklığı» beside a two-word twin.
+- No other Turkish string names either header, so no cross-reference can break.
+
+**Casing and width.** All three render only through `Text.PT.GroupHeader` (textAllCaps in the UI language, styles.xml:283-288). `ankiGroupHeader`, `WordDetailBinder.addGroupHeader` and the Yomitan page all set the text as written. So the headers show «CÜMLE», «HANZİ» and «HANZİ SIKLIĞI». The written ı gives the dotless I in «SIKLIĞI» and the written i gives the dotted İ in «HANZİ», matching the existing «KANJİ» / «KANJİ SIKLIĞI». Nothing is pre-uppercased. The title is wrap_content in a full-width row, and «Hanzi Sıklığı» (13 characters) is shorter than English "Hanzi Frequency" (15), so there is no width risk. From the code, not rendered.
+
+### Source-side notes
+
+None.
+
+### Turkish appendix
+
+- **Suffix coverage.** No placeholder. The one suffix in the delta, the possessive in «Sıklığı», sits on the Turkish head noun, never on «Hanzi».
+- **Casing.** Each value is written in normal case with the right ı / i, and the caps come from the locale-aware style.
+- **Register.** Three nouns and no verb, so siz does not come up.
+
+### Verdict (round 1)
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. `anki_group_sentence` and `yomitan_category_hanzi_frequency` are correct as written, and `word_detail_group_hanzi` holds on the Yomitan page as well as on the word page. Not checked: nothing was seen on a device; the caps are from the code, not a render.
+
+### Round 2 (2026-12-15), final review after applying round 1
+
+Mechanical layer, run again on the file as it stands: a scratch check (`mech.py values-tr`) parsed it as XML against English and found 0 missing translatable keys, 0 extras and no duplicate name. The three values (`anki_group_sentence` «Cümle», `yomitan_category_hanzi_frequency` «Hanzi Sıklığı», `word_detail_group_hanzi` «Hanzi») hold no placeholder, `<xliff:g>`, markup, raw quote or apostrophe, em dash or edge space, and neither does English. Each new key sits between the same neighbours as in English. `git diff` on the file is the same 2 insertions round 1 saw; nothing changed after round 1. **No 🛑 issues.**
+
+#### Findings
+
+None.
+
+#### Checked
+
+- **`anki_group_sentence` «Cümle».** Byte-identical to `anki_mode_sentence` «Cümle», as its comment asks ("keep the two the same word"). «Cümle» is the file's one word for sentence (no «tümce» anywhere). On the Word side the headers read «TANIMLAR», «NOTLAR», «CÜMLE», «DAHA FAZLA ÖRNEK», «EKRAN GÖRÜNTÜSÜ» (`ankiGroupHeader` sets the text as written, `Text.PT.GroupHeader` is textAllCaps). Singular for one sentence, bare noun like its siblings.
+- **`yomitan_category_hanzi_frequency` «Hanzi Sıklığı».** Uses the word of `word_detail_group_hanzi`, as its comment asks. Built like its twin «Kanji Sıklığı»: indefinite compound, possessive on «sıklık» (k to ğ), no suffix on the loanword. «Sıklık» matches the page's `yomitan_category_frequency` and the `anki_content_frequency*` family. Caps: «HANZİ SIKLIĞI», correct ı and İ.
+- **`word_detail_group_hanzi` «Hanzi» on both screens.** Yomitan page with a Chinese source (`yomitanCategoryTitle`, YomitanSettingsActivity.kt:59-75, set at :433-435): «MADDELER», «HANZİ», «SIKLIK», «HANZİ SIKLIĞI», «PERDE VURGUSU», «TELAFFUZ», all distinct and parallel to the «KANJİ» / «KANJİ SIKLIĞI» set. Word page (WordDetailBinder.kt:1421, `addGroupHeader` as written): sibling of «Kanji», with the «%d karakter» badge.
+- **The two extended English comments.** `anki_mode_sentence` «Cümle» works as the chip beside «Sözcük», as the workspace Sentence page's title (WorkspaceSentencePage.kt:69), and equals `anki_group_sentence`. `yomitan_category_kanji_frequency` «Kanji Sıklığı» and its Chinese-source twin «Hanzi Sıklığı» differ only in the character word. Both comments hold as written now.
+- **Against round 1.** I agree with every point, including the two options it weighed and left out («Örnek cümle», which would break the same-word rule, and «Çince karakterler», which would break the Kanji/Hanzi parallel). One note on its reasoning: the parameters' loanword rule names only kana and kanji (`misc_kana_only` / `misc_kanji_only`). «Hanzi» is less common in Turkish than «kanji», but English uses the loanword too and the parallel with «Kanji» decides it. Same verdict.
+
+Not checked: nothing seen on a device; the caps come from the code, not a render.
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬.

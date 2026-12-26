@@ -28,10 +28,12 @@ internal object PtNoteBuilder {
         reading: String,
         pos: String,
         /** Class-styled per-sense definition HTML — senses only, the
-         *  Tatoeba "More examples" block goes in [examplesHtml]. */
+         *  "More examples" block goes in [examplesHtml]. */
         definitionHtml: String,
-        /** Class-styled "More examples" block, carrying its own
-         *  localized `gl-section` header; "" when there are none. */
+        /** Class-styled "More examples" block ([WordCardExamples.blockHtml]:
+         *  the sentence the word came with, then the Tatoeba pairs),
+         *  carrying its own localized `gl-section` header; "" when there
+         *  are none. */
         examplesHtml: String,
         freqScore: Int,
         pitch: List<Int>,
@@ -99,6 +101,9 @@ internal object PtNoteBuilder {
         /** dictId -> the dictionary's own title, the `data-dictionary` of a
          *  structured row ([CardGlossary]). */
         dictTitles: Map<String, String> = emptyMap(),
+        /** The names the words table's dictionary images are drawn under,
+         *  for this drawing of the card ([CardDictImages]). */
+        dictImages: CardDictImages = CardDictImages.NONE,
     ): PtNote.Sentence {
         val firstHighlighted = cardData.words.firstOrNull {
             it.word in cardData.selectedWords
@@ -137,6 +142,7 @@ internal object PtNoteBuilder {
             structuredGlossaries = structuredGlossaries,
             dictStyles = dictStyles,
             dictTitles = dictTitles,
+            dictImages = dictImages,
         )
         return PtNote.Sentence(
             sentence = SentenceAnkiHtmlBuilder.buildSentencePlain(

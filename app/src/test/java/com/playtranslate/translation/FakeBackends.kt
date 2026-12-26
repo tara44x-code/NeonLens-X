@@ -67,6 +67,39 @@ internal class FakeDegradedBackend(
     }
 }
 
+/** Online backend that takes a sentence's screen text
+ *  ([ScreenTextTranslator]), recording which of its two calls each text
+ *  arrived by. With an [exception] both calls throw it. */
+internal class FakeScreenTextBackend(
+    override val id: BackendId,
+    override val priority: Int,
+    override val displayName: String = "fake-$id",
+    override val status: BackendStatus = BackendStatus.Hidden,
+    private val response: String = "translated-by-$id",
+    private val exception: Exception? = null,
+) : TranslationBackend, ScreenTextTranslator {
+    override val requiresInternet: Boolean = true
+    override val isDegradedFallback: Boolean = false
+
+    /** The texts that arrived by the plain call. */
+    val alone = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** Each call that carried a screen text: the text, then the screen text. */
+    val inView = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+
+    override fun isUsable(source: String, target: String): Boolean = true
+    override suspend fun translate(text: String, source: String, target: String): String {
+        alone += text
+        exception?.let { throw it }
+        return response
+    }
+    override suspend fun translate(text: String, source: String, target: String, screenText: String): String {
+        inView += text to screenText
+        exception?.let { throw it }
+        return response
+    }
+}
+
 /** Online [BatchTranslator] whose batch call throws [batchException]
  *  and whose per-text call succeeds, for pinning what the registry does
  *  after a failed batch: retry per-text on this backend, or move on. */
@@ -190,14 +223,18 @@ internal class FakeMixedResultCooldownableBackend(
  *  suspension), [canComplete] is fixed, and it takes part in cooldowns
  *  through its own [cooldownState]. It also translates, so the same fake
  *  can stand on both sides of a "complete versus translate" contrast.
- *  [requiresInternet] picks the online or the on-device shape. Counters say
- *  what the registry called. */
+ *  [requiresInternet] picks the online or the on-device shape. Counters
+ *  say what the registry called. */
 internal class FakeCompleterBackend(
     override val id: BackendId,
     override val priority: Int,
     override val displayName: String = "fake-llm-$id",
     override val requiresInternet: Boolean = true,
     private val canComplete: Boolean = true,
+    /** [isSetUpToComplete]: [canComplete] without the switch. A completer
+     *  that is switched off and set up passes `canComplete = false,
+     *  setUp = true`. */
+    private val setUp: Boolean = canComplete,
     val cooldownState: CooldownState = CooldownState(context = null, backendId = id),
     private val answer: suspend (system: String, user: String) -> String = { _, _ -> "answer-from-$id" },
 ) : TranslationBackend, PromptCompleter, Cooldownable {
@@ -216,6 +253,7 @@ internal class FakeCompleterBackend(
     }
 
     override fun canComplete(): Boolean = canComplete
+    override fun isSetUpToComplete(): Boolean = setUp
     override suspend fun complete(system: String, user: String): String {
         completeCalls.incrementAndGet()
         lastPrompt = system to user
@@ -244,6 +282,8 @@ internal class FakeAnswererBackend(
     override val priority: Int,
     override val displayName: String = "fake-answerer-$id",
     private val canAnswer: Boolean = true,
+    /** [isSetUpToAnswer]: [canAnswer] without the switch. */
+    private val setUp: Boolean = canAnswer,
     @Volatile var pausedUntil: Long? = null,
     val cooldownState: CooldownState = CooldownState(context = null, backendId = id),
     private val answer: suspend (SentenceQuestion) -> SentenceAnswer = { SentenceAnswer.Text("answer-from-$id") },
@@ -264,6 +304,7 @@ internal class FakeAnswererBackend(
     }
 
     override fun canAnswer(): Boolean = canAnswer
+    override fun isSetUpToAnswer(): Boolean = setUp
     override fun answersUnavailableUntil(): Long? = pausedUntil
     override suspend fun answer(question: SentenceQuestion): SentenceAnswer {
         answerCalls.incrementAndGet()
@@ -331,5 +372,68 @@ internal class FakeSharedPreferences : SharedPreferences {
             data.putAll(puts)
             removes.forEach { data.remove(it) }
         }
+    }
+}
+
+/** A service with a switch of its own, for the run the user asks one
+ *  service for ([TranslationBackendRegistry.translateWith]) and the list
+ *  they pick it from: [enabled] is the switch, [setUp] whether it could
+ *  translate if asked (its key saved, its model on the device), and
+ *  [isUsable] is both, as on the real backends. It takes part in cooldowns
+ *  through its own [cooldownState]; [reply] decides each text's call (a
+ *  translation, a throw, a suspension). [requiresInternet] picks the online
+ *  or the offline shape. Counters say what the registry called. */
+internal open class FakeSwitchedBackend(
+    final override val id: BackendId,
+    final override val priority: Int,
+    final override val displayName: String = "fake-switched-$id",
+    final override val requiresInternet: Boolean = true,
+    @Volatile var enabled: Boolean = true,
+    @Volatile var setUp: Boolean = true,
+    val cooldownState: CooldownState = CooldownState(context = null, backendId = id),
+    private val reply: suspend (String) -> String = { "$id:$it" },
+) : TranslationBackend, Cooldownable {
+    override val status: BackendStatus = BackendStatus.Hidden
+    override val isDegradedFallback: Boolean = false
+    val translateCalls = AtomicInteger(0)
+    val recordSuccessCalls = AtomicInteger(0)
+
+    override fun isUsable(source: String, target: String): Boolean = enabled && isSetUpFor(source, target)
+    override fun isSetUpFor(source: String, target: String): Boolean = setUp
+    override suspend fun translate(text: String, source: String, target: String): String {
+        translateCalls.incrementAndGet()
+        return reply(text)
+    }
+
+    override fun unavailableUntil(): Long? = cooldownState.unavailableUntil()
+    override fun unavailableDescription(): String? = cooldownState.unavailableDescription()
+    override fun unavailableCause(): CooldownCause? = cooldownState.unavailableCause()
+    override fun recordSuccess(attemptStartedAtMs: Long) {
+        recordSuccessCalls.incrementAndGet()
+        cooldownState.recordSuccess(attemptStartedAtMs)
+    }
+    override fun onConnectivityRestored(): Boolean = cooldownState.onConnectivityRestored()
+    override fun resetCooldown() = cooldownState.resetCooldown()
+}
+
+/** [FakeSwitchedBackend] that also takes several texts in one call:
+ *  [batchReply] decides the batch call, the per-text calls stay [reply]'s
+ *  (the registry's retry after a batch reply it could not use). */
+internal class FakeSwitchedBatchBackend(
+    id: BackendId,
+    priority: Int,
+    displayName: String = "fake-switched-batch-$id",
+    enabled: Boolean = true,
+    setUp: Boolean = true,
+    reply: suspend (String) -> String = { "$id:$it" },
+    private val batchReply: suspend (List<String>) -> List<String> = { texts -> texts.map { "$id:$it" } },
+) : FakeSwitchedBackend(
+    id = id, priority = priority, displayName = displayName, enabled = enabled, setUp = setUp, reply = reply,
+), BatchTranslator {
+    val batchCalls = AtomicInteger(0)
+
+    override suspend fun translateBatch(texts: List<String>, source: String, target: String): List<String> {
+        batchCalls.incrementAndGet()
+        return batchReply(texts)
     }
 }

@@ -1281,3 +1281,371 @@ Fresh read of all 39 by surface, against the file:
 #### Verdict (round 2)
 
 **PASS.** 0 ❌, 0 ⚠️, 0 💬. The one round-1 change landed byte-exact, matches the Disposition, and follows the file's parenthesis rule. Nothing is open in the ko translation. Outside it, the cooldown line's English description stays with the developer.
+
+## Delta review 2026-11-16 (Ask and word explain, voice service, imported recordings, PlayTranslate Cloud account, Anki notes, Japanese part-of-speech labels: 206 new keys and 7 changed)
+
+Mechanical layer: `mech_check.py --locale ko --aapt2` -> 213 keys checked, 0 errors, 1 warning (`pt_cloud_email_hint` identical to English: `name@example.com`, a sample address, correct to keep), aapt2 ok; `l10n_diff.py` against `l10n-sync` -> missing=0 orphan=0 modified=7 (the 7 MODIFIED of this delta, each already carrying the new English meaning). **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| pt_cloud_join_nudge_trial | ⚠️ | 체험 기간이 끝난 후에도 <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>을(를) 계속 사용하려면 Ko-fi 멤버십을 추가하세요. | 체험 기간이 끝난 후에도 <xliff:g id="service" example="PlayTranslate Cloud">%1$s</xliff:g>을(를) 계속 사용하려면 Ko-fi 멤버십에 가입하세요. | "Add a membership" calqued: 멤버십을 추가하다 is not how Korean speaks of taking out a paid membership (it is 멤버십에 가입하다, as YouTube's channel memberships say), and in Korea "멤버십 추가" is the wallet action of adding a loyalty card. 가입 also lines the card up with its own button 「… 가입하기」 and 「이미 가입하셨나요?」. |
+| pt_cloud_join_nudge_lapsed | ⚠️ | 이 기능들을 다시 켜려면 Ko-fi 멤버십을 추가하세요. | 이 기능들을 다시 켜려면 Ko-fi 멤버십에 가입하세요. | The same calque on the lapsed card, above the same Join button; same fix so both cards say one thing. |
+| ask_no_llm_message | 💬 | 질문하면 이 문장에 관한 질문이 AI 모델에 전송됩니다. 번역 서비스에서 온라인 AI 서비스를 추가하거나 온디바이스 모델을 사용 설정하세요. | 질문 기능은 이 문장에 관한 질문을 AI 모델에 보냅니다. 번역 서비스에서 온라인 AI 서비스를 추가하거나 온디바이스 모델을 사용 설정하세요. | 질문하면 … 질문이 says 질문 twice in one clause. English names the section ("Ask sends…"), and 질문 기능 does that with the header's own word 질문; the second sentence and the 번역 서비스 cross-reference stay as they are. |
+| pt_cloud_code_invalid | 💬 | 코드가 작동하지 않았습니다. 잘못 입력했거나 만료되었을 수 있습니다. 코드를 확인하거나 새 코드를 보내세요. | 유효하지 않은 코드입니다. 잘못 입력했거나 만료되었을 수 있습니다. 코드를 확인하거나 새 코드를 보내세요. | 코드가 작동하지 않았습니다 is a word-for-word "didn't work". Korean sign-in screens say a code is 유효하지 않다, which is also the word `pt_cloud_code_sent_to` (유효합니다) and `pt_cloud_verify_offline` (아직 유효하니) use for the same code. |
+| voice_service_issue_header_not_ascii | 💬 | API 키에 보낼 수 없는 문자가 있습니다. 공백이나 줄바꿈 없이 다시 붙여 넣으세요. | API 키에 보낼 수 없는 문자가 있습니다. 공백이나 줄바꿈 없이 다시 붙여넣으세요. | The file writes "paste" as one word: `hint_deepl_key` 붙여넣으세요 and `image_import_paste_image` 붙여넣기, which is also Android's own Korean menu word. Both spellings are correct; this one is the file's. |
+| pos_zuru_verb | 💬 | ずる 동사 | ずる동사 | Consistency on the POS line: every class named by a kana ending is attached (い형용사, な형용사, の형용사, たる형용사, と부사), and ずる is the only one spaced. The spaced ones are those named by a class word (5단 동사, サ변 동사, ク활용 형용사), so either keep that split or leave it; the attached form follows the kana-ending pattern. |
+
+### Clean areas (checked, no findings)
+
+**Ask section and the word page's "In this sentence" group.** The header 질문 sits with the other section names 원문 / 번역 / 단어 as a bare noun, and `cd_toggle_ask_visibility` 질문 표시 전환 follows 번역 표시 전환 / 단어 표시 전환 exactly. `ask_question_hint` 질문을 직접 입력하세요… measures 170.4 dp at 16 sp (Noto Sans CJK, against 172.1 dp for the English); the field gets the card width less 16 + 4 dp padding and the 36 dp send button, so it fits whole at 360 dp. The status family reads as one: 질문하는 중… / Gemini에 질문하는 중… (에 is invariant, and right for an inanimate service), `ask_answered_by` 「%1$s 답변」 built like `translation_source_label` 「%1$s 번역」, `ask_answer_cut` 이 답변은 길이 제한에 도달하여 중간에 잘렸습니다, `ask_out_of_scope` with 은(는), `ask_failed` 답변을 받지 못했습니다 followed by the pill's reason line, `ask_retry` 다시 시도 = `update_error_retry`. The spoiler line keeps ⚠ and says the hidden translation may show (숨겨 둔 번역 내용이 드러날 수 있습니다). The preset chip 문법 분석 is 46.8 dp at 12 sp medium in a one-line chip (the English is 112.9 dp). `cd_word_explain` 이 문장에서의 쓰임 설명, `word_explain_title` 이 문장에서의 쓰임 (row title and group header) and the row `word_explain_ask` 이 단어의 쓰임 설명하기 use one noun, 쓰임; `cd_ask_close` 답변 닫기 also works for the X on a word row's answer and on the group. The alert as a set: the title 질문하려면 AI 모델이 필요합니다 (the file also has sentence titles, e.g. `accessibility_dialog_title`), the body (one 💬 above) and the buttons 번역 서비스 + 취소; 번역 서비스 in the body and on the button byte-match `settings_cell_translation_services`.
+
+**Word list, definitions, POS labels.** `section_words_count` 단어 · 6 and `dictionary_title_builtin` 내장 사전 (the term `yomitan_single_dict_subtitle` already uses for the built-in dictionary) are short, and in the WebView title neither needs the capitals the comment mentions. `definitions_need_webview` keeps the name Android System WebView with 가 (read as 웹뷰, vowel-final); I could not check here whether a Korean device labels the app "Android 시스템 WebView", so this is not raised. POS: no label holds ·, ・ or /; 타동사 / 자동사, 1단 / 5단 / 2단 / 4단 동사, サ변 / カ변 / ナ변 / ラ변 동사 (サ행·カ행 변격, as Korean grammars of Japanese shorten them), 문어 サ변 동사 for the classical す verbs, い / な / の / たる형용사, ク활용 / シク활용 형용사 and ナリ활용 형용동사 (the classical-grammar names: ナリ活用 belongs to the 형용동사, so 형용동사 is right there even beside な형용사), 연체사 (連体詞), と부사, 계사 (繫辭, the copula), 미분류. The (특수) / (불규칙) suffixes attach to the word before them, as the file's parentheses do. These are the terms Korean grammars of Japanese use. Where none is settled (ずる), the kana stays, as the comment allows. Read as a line: 명사 · サ변 동사 · 타동사.
+
+**Anki.** User's own note = 메모, kept apart from Anki's note object 노트 (`anki_first_field_unmapped`). The header `anki_group_notes`, the picker option `anki_content_notes` and the alert body's “메모” are one word, as the comments require. The alert as a set: 메모를 넣을 필드가 없음 / … 메모 없이 카드를 저장하시겠습니까? / 그래도 저장 (= `llm_prompt_save_anyway`) + 취소. The Yomitan rows follow the existing desc style (Lapis의 “PitchPosition”… 에 사용합니다): 정의(Yomitan 형식), 주 사전(Yomitan 형식), Yomitan이 (fixed brand, ㄴ-final), Lapis의, 내 사전 순서 (the file's 내 convention). Field names Glossary / MainDefinition are quoted as written. `anki_added_voice_fell_back` matches the sibling toasts' 「Anki에 추가됨(…)」 shape, and its 음성 서비스 is `audio_source_voice_service_name`.
+
+**Capture overlay and icon actions.** 정의 and 없음 fit the four-segment chooser beside 번역 / 후리가나 / 병음. `capture_overlay_pill_collapsed_cd` 오버레이: %1$s. 탭하여 변경하세요. reads correctly with each mode name dropped in, including 오버레이: 없음. `icon_action_tap_to_lookup` 탭하여 단어 검색 켜기 sits with the other action titles (빠른 메뉴 열기, 화면 캡처, 자동 번역 시작/중지), takes 단어 검색 from `onboarding_a11y_row_lookup_title`, and works as the Hotkeys row and dialog title.
+
+**PlayTranslate Cloud.** Read as state families across the pill, the hub digest and the page:
+- trial: 「%s까지 무료 체험」 on the hub and the card.
+- trial ended: 무료 체험 종료 on the pill; 체험 기간 종료 on the hub and the card, and 「11월 3일에 체험 기간 종료」. The English differs the same way ("Free trial ended" / "Trial ended").
+- inactive: 멤버십 비활성 on the pill and the hub, 「11월 3일부터 멤버십 비활성」 and 활성 멤버십 없음 on the card.
+- terms: 약관 미동의 on the pill, the hub and the notice card.
+- closed: 서비스 종료 on the pill, 종료됨 as the status, and 「… 서비스가 종료되었습니다」.
+
+Each state reads as one state, and the states stay apart: 체험 기간 종료 and 서비스 종료 have different nouns, and 중지됨 (not running) is distinct from 일시 중지됩니다 (paused for terms). The pills are noun-final like the existing ones (크레딧 소진, 일일 한도 도달). With "PlayTranslate Cloud: " they measure 199 to 215 dp at 14 sp, against 256 to 262 dp for the English, so no pill is longer than its English. The toolbar titles at Material 3 TitleLarge (22 sp, contentInsetStartWithNavigation 0): 이용약관 및 개인정보처리방침 is 273.0 dp and PlayTranslate Cloud(알파) is 251.5 dp. The English alpha title is 272.8 dp, so the terms title is as wide as an English title that already ships, and both fit after the 56 dp navigation button at 360 dp. `pt_cloud_agree_terms` filled in reads 이용약관 및 개인정보처리방침에 동의합니다, the link byte-matching `pt_cloud_terms_title`, in a row that wraps (no maxLines). The other page strings read naturally in 합니다체: sign-in, code, the eleven notices, sign-out (title, message, 로그아웃), join pending (이미 가입하셨나요? 반영되기까지 몇 초 걸릴 수 있습니다), the terms notices, the privacy notes, and the closed card. The Try for Free button 「PlayTranslate Cloud 무료 체험하기」 is 193.7 dp at 13 sp, shorter than the English, on a full-width button. The 7 MODIFIED keys: the old meanings are gone (화면 텍스트 인식 / 텍스트 번역 / 기기 성능은 모두 게임에 쓰입니다), and the new title, subtitle and 프리미엄 번역 match the page's 서버급 / 이미지 처리 vocabulary. "AI" is one Latin word on the chip, in 고급 AI 설정, in the two AI 번역기 subtitles, and in AI 모델 / AI 서비스. Only the debug row keeps LLM.
+
+**Voice service.** Text-to-speech page rows: 음성 서비스 연결 with 내 API 키로 온라인 AI 음성 사용, 서비스 설정, 음성 없음, and 텍스트 음성 변환 엔진 없음 (the engine term of `tts_no_engine_dialog_message`). The group name 음성 서비스 does not collide with the device voices' 온라인 / 오프라인. Service page: 서비스 / OpenAI 호환 / ElevenLabs 호환, 요청 URL, API 키 (= `llm_backend_api_key_label`), 모델 with the value 선택, 음성 지시문 (지시문 as in the system-prompt subtitle), 고급, 요청. The legend keeps all eight tokens byte-exact ({text} {voice} {model} {instructions} {speed} {language} {language_name} {key}), with no particle on {key}. Alerts as sets: the remove title, message and 서비스 제거 button; Can't save yet with the five issue lines; the unchecked, model-not-listed and voices-not-taken alerts, each with 그래도 저장 + 취소; the key-not-stored message. Cross-references byte-match: “모델” (`voice_service_row_model`) in two alerts, 서비스 설정 (`voice_service_settings_row`), 취소 (`btn_cancel`). The failure lines read as one family of past-tense statements about 서비스 (거부했습니다, 응답하지 않았습니다, 연결할 수 없습니다, 오류가 발생했습니다(HTTP 503)), and `_rejected_asked` reads correctly under the HTTP line with Coral and gpt-4o-mini-tts dropped in.
+
+**Imported recordings.** No string names a language, the file's community name or a website. 「이 파일은 직접 구해야 합니다」 carries "source it yourself". Load is 불러오다 (row, progress title, digest, failure title), kept apart from the group header's 가져온 녹음, as English keeps Load apart from Imported. Progress: 「5.8 GB 중 1.2 GB 복사됨」, mapped correctly (%2$s total first, as `install_downloading_definitions_with_bytes` does), then 파일 확인 중…. Remove is 제거 for the button, title and cd, and the file is 삭제 in the message, as English separates remove and delete. Failure lines: not-a-database, invalid format with the English reason in parentheses, 「전체 5.8 GB 중 2.1 GB뿐입니다」 (have and expected mapped correctly), the copy failure, and 「이 파일을 읽지 못했습니다: …」 with the system's English after the colon.
+
+### Source-side notes
+
+- `voice_service_failed_title` "The voice service did not answer" titles every voice-service failure (`showVoiceServiceFailure`, `VoiceServiceUi.kt`), and most of the bodies under it say the service did answer: refused the API key, rate limit used up, a server error with an HTTP status, refused the request, answered with no usable audio. `voice_service_failure_no_request` says no request was even sent. Every locale carries this contradiction faithfully. A neutral title ("The voice service failed" / "Couldn't use the voice service") would fit every body.
+
+### Korean appendix
+
+- **After variable placeholders**, the combined forms are used everywhere a particle depends on the final sound: 은(는) ×2 (`ask_out_of_scope`, `pt_cloud_intro`), 을(를) ×2 (`pt_cloud_terms_pending`, `pt_cloud_join_nudge_trial`), 이(가) ×3 (`pt_cloud_signin_offline_new`, `pt_cloud_verify_offline`, `voice_service_model_not_listed_message`), (으)로 ×2 (`pt_cloud_code_sent_to`, `pt_cloud_join_email_hint`). The other contact points take invariant particles: 에 (`ask_status_asking`, `pt_cloud_signin_unreachable`, `pt_cloud_agree_terms`, `pt_cloud_trial_ended_on`), 에서 (`pt_cloud_sign_out_title`), 까지 ×3, 부터, 뿐입니다 (`local_audio_error_incomplete`), and 입니다 after the model id (copula, either final). Five strings avoid a particle by adding a head noun: 「%1$s 모델은」, 「%1$s 서비스가」, 「%1$s 무료 체험하기」, 「%1$s 가입하기」, 「%1$s 계속 사용하기」.
+- **After fixed names**, direct particles: Yomitan이 (ㄴ-final) and Yomitan용으로, Lapis의, Anki에, WebView가 (웹뷰, vowel-final), and PlayTranslate 지원팀에.
+- **After literal tokens** (not runtime variables, so fixed particles are right): {text}가 and {text}와 (read 텍스트, vowel-final), {instructions}는 (read 인스트럭션스, vowel-final). {key} takes no particle.
+- **Dates and times** dropped in as Korean formats them: 「11월 3일 오후 3:42까지 무료 체험」, 「오후 3:42까지 무료 체험」 (hub, same day), 「2025년 11월 3일에 체험 기간 종료」, 「12월 5일 오후 3:42까지 멤버십 이용」. All read naturally.
+- **Plural**: `pt_cloud_code_sent_to` has `other` only, the Korean CLDR set; 「10분 동안 유효합니다」 has no counter problem at 1.
+- **Register**: 합니다체 in bodies; -시- appears only in questions to the user (가입하셨나요?, 저장하시겠습니까?, 제거하시겠습니까?, 로그아웃하시겠습니까?), as in the file's existing confirmations. Titles and toasts that are noun-final (~음 / ~됨 / ~없음) follow the file's own split.
+- **띄어쓰기**: 질문하는 중, 불러오는 중, 확인 중, 이용 중 (dependent noun spaced); 1분 후에; 한 줄에 하나씩; 서버급 attached. Opening parentheses attach to the word before them (Cloud(알파), 음성 ID(한 줄에 하나씩), 발생했습니다(HTTP 503)), per the file's rule. Two 💬 above cover the only exceptions found: 붙여 넣으세요 and ずる 동사.
+- **Correction to this section's mechanical line:** the value of `pt_cloud_email_hint` is `you@example.com` (identical in English and Korean), not `name@example.com` as written above; the warning's judgment stands.
+
+### Disposition (2026-11-16)
+
+All 6 findings applied byte-exact from the table (2 ⚠️: `pt_cloud_join_nudge_trial`, `pt_cloud_join_nudge_lapsed`; 4 💬: `ask_no_llm_message`, `pt_cloud_code_invalid`, `voice_service_issue_header_not_ascii`, `pos_zuru_verb`). After applying: mech_check 213 keys, 0 errors (the email hint warning stands), aapt2 ok; only delta keys changed. The source-side note on `voice_service_failed_title` is reported to the developer, not fixed here.
+
+### Round 2 (2026-11-16), final review after applying round 1
+
+Mechanical layer: `mech_check.py --locale ko --aapt2` -> `ko: 213 keys checked, 0 errors, 1 warnings, aapt2 ok` (the warning is `pt_cloud_email_hint` identical to English, `you@example.com`, correct to keep); `l10n_diff.py` against `git show l10n-sync:…/values/strings.xml` -> `values-ko   missing=0  orphan=0  modified=7` (the 7 changed keys, each already carrying the new English meaning); README `readme_l10n_check.py ko` -> `[PASS] ko -> readme/README.ko.md`.
+
+Round-1 changes checked (each value compared byte for byte with the round-1 table's `suggested` cell by script; all six match, and no old value survives in the file):
+- `pt_cloud_join_nudge_trial`: landed. Neighbours agree: the Join button 「%1$s 가입하기」 and `pt_cloud_join_pending` 이미 가입하셨나요? now say the same verb; `pt_cloud_join_email_hint` keeps 구독 for "Subscribe", as English keeps the two words apart.
+- `pt_cloud_join_nudge_lapsed`: landed; both nudge cards now say 「Ko-fi 멤버십에 가입하세요」.
+- `ask_no_llm_message`: landed; 질문 기능 uses the header's word, 번역 서비스 still byte-matches `settings_cell_translation_services` and the button `ask_no_llm_open_services`. No other string quoted the old body.
+- `pt_cloud_code_invalid`: landed; 유효하지 않은 matches 유효합니다 (`pt_cloud_code_sent_to`) and 유효하니 (`pt_cloud_verify_offline`), and 새 코드를 보내세요 still names the 새 코드 보내기 button as prose.
+- `voice_service_issue_header_not_ascii`: landed; the file now has one spelling, 붙여넣- (`hint_deepl_key`, `image_import_paste_image`), and no 붙여 넣 remains anywhere.
+- `pos_zuru_verb`: landed; ずる동사 now attaches like the other kana-named classes (い형용사, な형용사, の형용사, たる형용사, と부사), while the class-word names (5단 동사, サ변 동사, ク활용 형용사) stay spaced.
+
+#### Findings (round 2)
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| icon_action_tap_to_lookup | ⚠️ | 탭하여 단어 검색 켜기 | 탭으로 단어 검색 켜기 | Wrong on screen, though fine on its own. `HoldAction.TAP_TO_LOOKUP` is offered on every language (`IconGestureBindings.kt` :103/:117), and `IconGesturesSettingsActivity.renderSection` draws it as a choice row under the 길게 누르기 header. In this file 탭하여 always means "tap to …" for the gesture being made: all 9 other uses are instructions (`notif_text`, `capture_overlay_pill_collapsed_cd`, `tts_no_engine_row_subtitle`, …), and two are the Hotkeys page's own row titles 탭하여 화면 캡처 / 탭하여 자동 번역 시작/중지 ("Tap to capture screen"). So under Hold the row reads "Tap to turn on word lookup", and none of the other Hold options names a gesture. 탭으로 단어 검색 makes "tap" the means of the mode ("look up words by tapping", as in 음성으로 검색), which is how English uses it in the mode name "tap-to-lookup". It still reads correctly as the Hotkeys row and dialog title, and 단어 검색 (`onboarding_a11y_row_lookup_title`) is kept. Both measure 143.2 dp at 16 sp; the choice row's title has no maxLines. Round 1 cleared this key against the Hotkeys page only. |
+
+Fresh read of all 213 keys by screen, against the strings already on each screen:
+
+**Ask section and the "In this sentence" group.** 질문 sits as a bare noun with 원문 / 번역 / 단어, and its eye toggle follows the sibling toggles. The status family (질문하는 중…, Gemini에 질문하는 중…, 「Gemini 답변」 built like 「%1$s 번역」), the cut-off line, the spoiler line with ⚠, the out-of-scope line with 은(는), 답변을 받지 못했습니다 and 다시 시도 (= `update_error_retry`) all read naturally. I read the alert as one unit: its sentence title, the body as applied, and the buttons 번역 서비스 + 취소. 쓰임 is the one noun across `cd_word_explain`, `word_explain_title` and `word_explain_ask`.
+
+**Word list, definitions, POS.** 단어 · 6 and 내장 사전 fit. I read the POS line with real tags dropped in (명사 · サ변 동사 · 타동사, 5단 동사(특수) · 자동사). No label holds a separator. The labels use the Korean grammar terms for Japanese classes (1단/5단/2단/4단, サ변/カ변/ナ변/ラ변, ク활용/シク활용, ナリ활용 형용동사, 연체사, 계사, 미분류), in the register of the existing `pos_*` labels (명사, 조동사, 분류사).
+
+**Anki.** 메모 (the user's note) stays apart from 노트 (Anki's note object). The header, the picker option and the alert's “메모” are one word. The alert reads as one unit with 그래도 저장 (= `llm_prompt_save_anyway`). The Yomitan option descriptions use the existing desc style with fixed particles after the brands (Yomitan이, Lapis의, Yomitan용으로). `anki_added_voice_fell_back` has the 「Anki에 추가됨(…)」 shape of its five sibling toasts.
+
+**Capture overlay, icon actions, hotkeys.** 정의 / 없음 fit the four-segment chooser with 번역 / 후리가나 / 병음. 「오버레이: 없음. 탭하여 변경하세요.」 reads correctly with each mode name dropped in. The one finding is above.
+
+**PlayTranslate Cloud.** I read each state family as a set across the pill, the hub digest and the card:
+- trial: 「11월 3일까지 무료 체험」 / 「11월 3일 오후 3:42까지 무료 체험」;
+- trial ended: 무료 체험 종료 / 체험 기간 종료 / 「11월 3일에 체험 기간 종료」;
+- inactive: 멤버십 비활성 / 「11월 3일부터 멤버십 비활성」 / 활성 멤버십 없음;
+- terms: 약관 미동의 everywhere;
+- closed: 서비스 종료 / 종료됨 / 「… 서비스가 종료되었습니다」.
+
+Different states keep different nouns. Particles after the service name and the email are combined forms (은(는), 을(를), 이(가), (으)로). `pt_cloud_agree_terms` with `pt_cloud_terms_link` filled in reads 이용약관 및 개인정보처리방침에 동의합니다, which byte-matches the page title. `pt_cloud_code_sent_to` has `other` only, the Korean CLDR set. The sign-in notices, sign-out confirmation, terms notices and privacy notes are consistent 합니다체, with -시- only in the questions. The 7 MODIFIED keys carry the new meanings. AI is one Latin word on the chip, the header, both AI 번역기 subtitles and the Ask alert, and LLM survives only in the debug row (`settings_debug_force_mmap_weights`) and in section-banner comments.
+
+**Voice service.** The Text-to-speech page rows, the service page fields and 고급 / 요청 read naturally. The legend keeps all eight tokens byte-exact, with no particle on {key}. Fixed particles after literal tokens are correct ({text}가, {text}와, {instructions}는). I read each alert as title + body + buttons. The failure lines read as one family of past-tense statements. Cross-references byte-match: “모델” = `voice_service_row_model`, 서비스 설정 = `voice_service_settings_row`. 「요청에 지정된 음성은 Coral, 모델은 gpt-4o-mini-tts입니다」 reads correctly with real values dropped in. The title/body contradiction on `voice_service_failed_title` is round 1's source-side note, still with the developer.
+
+**Imported recordings.** No string names a language, the file's community name or a website. The terms stay apart: 불러오다 (Load) vs 가져온 (Imported), and 제거 (Remove) vs 삭제 (deleted, in the message). I read the progress and failure lines with sizes dropped in: 「5.8 GB 중 1.2 GB 복사됨」 and 「전체 5.8 GB 중 2.1 GB뿐입니다」, with %1$s and %2$s mapped correctly in both. The cause and reason spans keep the system's English after the colon or inside the parentheses.
+
+**README.** The diff of `readme/README.ko.md` is the one Bilibili Index-Translate line. Its link target is `https://github.com/bilibili/Index-Translate`, byte-identical to `README.md` line 185. The link text is unchanged, and "May be temporary" is carried as 한시적으로만 제공될 수 있음 inside the bullet's existing parenthesis.
+
+#### Verdict (round 2)
+
+**FAIL**: 🛑 0 / ❌ 0 / ⚠️ 1 / 💬 0. The one open ⚠️ is `icon_action_tap_to_lookup`: under the floating icon's Hold header it reads as "Tap to …". The suggested 탭으로 단어 검색 켜기 is a paste-in fix and changes no width. With it applied, the locale passes.
+
+#### Disposition (round 2, 2026-11-16)
+
+The open ⚠️ applied byte-exact at the developer's request: `icon_action_tap_to_lookup` 「탭으로 단어 검색 켜기」. With it no ⚠️ is open, so the locale passes. After applying: mech_check 0 errors, aapt2 ok, only delta keys changed, `:app:processDebugResources` green.
+
+## Delta review 2026-11-23 (translation service picker, detached window, Auto Copy to Clipboard, text-to-speech auto-play, AI Voice Service: 27 new keys, 1 changed, 1 orphan removed)
+
+Mechanical layer: `python3 mech_check.py ko` -> `ko: 28 keys checked, 0 problems, 0 warnings`; `l10n_diff.py --english-base en-base.xml` -> `values-ko   missing=0  orphan=0  modified=1` (the one MODIFIED, `audio_source_voice_service_name`, listed by design; loc 「AI 음성 서비스」 carries the new meaning). `git diff` of the file holds the 27 inserted keys, the changed value and the removed `tts_voices_section_header`, nothing else. The single placeholder span is byte-identical to English; ⋯ is U+22EF in both files; no em or en dash, double space or stray edge space in any delta value. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Clean areas (checked, no findings)
+
+**Translation service picker, read as one alert.** Title 번역 서비스 선택 is built as 「OCR 도구 선택」 with 번역 서비스 (= `settings_cell_translation_services`), and `cd_choose_translation_service` repeats it, as `cd_choose_ocr` repeats the OCR title; TalkBack reads 「DeepL 번역」 then 「번역 서비스 선택」. The message 「선택한 서비스로 이 텍스트만 다시 번역합니다. 설정은 그대로 유지됩니다.」 carries both facts (만 for "only this text", and the settings left alone, which tells it apart from the OCR picker whose pick is remembered) and names nothing that could be read as the footer button. Under it the existing headers 온라인 번역 / 오프라인 번역, then the footer 번역 서비스 + 취소. The failure alert as a set: 번역할 수 없음 (byte-matches `anki_translation_error` and `hold_translation_failed`, and the file already titles alerts with noun-final ~수 없음: 아직 저장할 수 없음, 키를 확인할 수 없음), the body 「%1$s이(가) 이 텍스트를 번역하지 못했습니다.」, and 확인. Read with real values: Firefox Translations이(가), DeepL이(가), Gemini이(가), ML Kit이(가), Hunyuan-MT 7B이(가), and a typed Korean name such as 「내 서버이(가)」 all read correctly with the combined form.
+
+**Detached window.** One name for the window, 결과 창, at both ways in: the gesture row 결과 창 꺼내기 under 드래그 beside 단어 위에 올려 정의 보기 (꺼내다 is the drawer verb the comment asks for, and it describes the drag away from the screen edge; noun-final like 빠른 메뉴 열기, 화면 캡처), and the panel row 결과 창으로 전환 beside 「PlayTranslate 열기」, a command that says what happens where a bare 분리 would have nothing visible to separate from. The hint then says 이 창, as English says "this window". Bar: 자동 / 일시정지 and 캡처 are all bare nouns, as the icon menu's 화면\n캡처; 최소화 is AOSP's own `minimize_button_text` (checked in the local AOSP WindowManager Shell ko file). `detached_status_idle` 「“캡처” 버튼을 눌러 게임 화면을 번역하세요」 is built as its sibling `status_idle` 「“번역” 버튼을 눌러 게임 화면을 캡처하세요」 (no final period, as the sibling and English), and the quoted name byte-matches `detached_bar_capture`. The hint follows `label_region_drag_hint` (…하려면 … 드래그하세요), keeps 가장자리 (edge) apart from 모서리 (corner) as that string does, says 아래쪽 as that string does, and 아래쪽 모서리 fits the code (`DetachedWindow`: two pads, bottom left and bottom right; Korean need not mark "a"); 크기 조절 is AOSP's `accessibility_action_pip_resize`. Menu headings as a set: 이 결과 / 텍스트 / 캡처 / PlayTranslate. The capture heading and the folded Capture row are both 캡처: in this register the Korean button is the bare noun too, 캡처하기 would be the only ~하기 on the bar, and a heading such as 캡처 설정 would misname a group that holds Auto, Capture and Edit region; English has the same coincidence. Menu rows: 원문 숨기기 / 원문 표시 / 번역 숨기기 / 번역 표시, one pair of words used identically in both pairs, the file's own pair (`hidden_word_hide_content_description` 단어 숨기기 / `hidden_word_show_content_description` 단어 표시), 번역 숨기기 also matching `history_hide_translations_toggle_title`; they sit with 글자 크기, 소리 내어 읽기, Anki에 추가, 영역 편집 as noun-final rows.
+
+**Auto Copy to Clipboard.** 클립보드 and 복사 are Android's words (AOSP SystemUI ko, fetched: `clipboard` 「클립보드」, `clipboard_overlay_text_copied` 「복사됨」; the file's `history_action_copy` 복사, `toast_copied` 복사됨). Title 클립보드에 자동 복사 follows the Overlay group's noun-final rows (가장자리 표시); Korean has no title case to carry. The subtitle 「캡처 후 원문을 복사합니다. 자동 번역 중에는 복사하지 않습니다.」 mirrors `tts_auto_play_original_subtitle` 「캡처 후 소리 내어 읽습니다. 자동 번역 중에는 읽지 않습니다.」 word for word except the verb; 자동 번역 = `settings_header_auto_translate`, 원문 = `tts_auto_play_original_title` and `section_original`. Both are whole 합니다체 sentences, not a calque of the verbless English.
+
+**Text-to-speech page.** Header 자동 재생 (the everyday Korean "autoplay"), rows 단어 (= `section_words`) and 원문 (= `section_original`), both nouns for the thing played. 「단어를 검색할 때 소리 내어 읽습니다.」 uses the file's lookup word (단어 검색: `onboarding_a11y_row_lookup_title`, `icon_action_tap_to_lookup`, `words_loading`) and its read-aloud phrase (`header_action_read_aloud`). Voice subtitle parts 온라인 / 오프라인 match the headers 온라인 번역 / 오프라인 번역 and stand alone before 다운로드 필요. `audio_source_voice_service_name` 「AI 음성 서비스」 uses the file's Latin AI (`service_llm_badge` AI, `settings_header_advanced_llm` 고급 AI 설정, `ask_no_llm_title` AI 모델) and is not 온라인; the other `voice_service_*` strings and `anki_added_voice_fell_back` keep the generic 음성 서비스, as English keeps "voice service" there. It renders as a group header in `TtsVoiceActivity` and in `AudioSourcePickerView` (settings_group_header, wraps) and as the `OnlineTtsServiceActivity` toolbar title.
+
+**Widths** (Measure.java `--lang ko`, Noto Sans CJK):
+
+| widget | text | width | room |
+|---|---|---|---|
+| menu rows, 15 sp medium, one line | 원문 숨기기 / 원문 표시 / 번역 숨기기 / 번역 표시 / 최소화 | 72.7 / 58.9 / 72.7 / 58.9 / 41.4 dp | ≤ 208 dp (neighbours 글자 크기 58.9, 소리 내어 읽기 90.3, Anki에 추가 75.1) |
+| menu headings, 12 sp medium, one line | 이 결과 / 텍스트 / 캡처 | 36.1 / 33.1 / 22.1 dp | ≤ 248 dp (PlayTranslate 74.0) |
+| toolbar title, 22 sp regular, one line | AI 음성 서비스 | 132.4 dp; 172.1 dp at 1.3× | 296 dp on a 360 dp phone |
+| bar pill label, 14 sp | 캡처 beside 자동 / 일시정지 | 25.8 dp (pill 74.8 dp) beside 25.8 / 51.5 dp | English Capture 49.1 dp; never clips (the bar drops names first) |
+| quick-settings panel row, 15 sp medium, one line ellipsized (`QuickSettingsRows.populate`) | 결과 창으로 전환 | 104.1 dp | narrower than its neighbour 「PlayTranslate 열기」 123.8 dp in the same panel |
+
+### Source-side notes
+
+- `TtsVoiceLabels.subtitle` (`TtsVoiceLabels.kt:67-72`) hard-codes the quality part in English, so a Korean voice row reads 「High quality · 온라인 · 다운로드 필요」. Already known from the brief; no string can fix it.
+- Outside the delta, not filed: the translator's hand-back names 7 Korean values that still hold an em dash the English has since dropped. Spot-checked 3 of them, all as stated: `audio_source_game_enable_hint` (EN 「Not recording. Turn on to capture…」, KO 「녹음 중이 아님 — 켜면 …」), `error_capture_blocked_secure`, `llm_status_low_memory_badge`. The analyzer does not list them as MODIFIED (their English changed before the `l10n-sync` baseline). The other 4 were not checked.
+
+### Korean appendix
+
+- **Particles after a variable:** one contact point in the delta, `translation_pick_failed_generic` 「%1$s이(가)」, combined form. No particle follows a fixed brand in the delta.
+- **띄어쓰기:** 번역할 수 없음, 번역하지 못했습니다, 소리 내어, 자동 번역 중에는, 결과 창, 상단 바, 아래쪽 모서리, 이 결과 all spaced per the norms; no parenthesis in the delta.
+- **Register:** 합니다체 in every sentence (picker message, failure message, the three subtitles, the hint's last sentence), polite imperative ~하세요 in the idle text and hint, nouns or ~기 on titles, rows and headings, as the file does.
+- **Quotes:** “캡처” with the file's “ ”.
+
+### Verdict (round 1)
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Nothing for the coordinator to apply.
+
+### Disposition (round 1, 2026-11-23)
+
+No findings, nothing applied. The file stands as translated.
+
+### Round 2 (2026-11-23), final review after applying round 1
+
+Mechanical layer: `python3 mech_check.py ko` -> `ko: 28 keys checked, 0 problems, 0 warnings`; `l10n_diff.py --english-base en-base.xml` -> `values-ko   missing=0  orphan=0  modified=1` (`audio_source_voice_service_name`, listed by design; loc 「AI 음성 서비스」). `git diff` of the file holds the 27 inserted keys, the one changed value and the removed `tts_voices_section_header`, nothing else; no code or layout still names the removed key. A scripted scan of the 28 values finds no em or en dash, no NBSP or zero-width character, no double or edge space and no raw apostrophe; ⋯ is U+22EF in English and Korean. **No 🛑 issues.**
+
+Round-1 fixes: none were filed, so none were applied. All 28 values compared by script with the translator's hand-back table are byte-identical, so the file stands as translated and this read is of the translator's own text, judged without leaning on round 1's PASS.
+
+#### Findings (round 2)
+
+None.
+
+#### Clean areas (round 2)
+
+Read fresh, screen by screen, against the code that draws each string and the Korean strings beside it.
+
+**Translation service picker** (`TranslationPicker.kt`: title, message, section labels, service buttons, `beginFooter`, outlined button with a gear icon, Cancel). Title 번역 서비스 선택 has the structure of 「OCR 도구 선택」. The message 「선택한 서비스로 이 텍스트만 다시 번역합니다. 설정은 그대로 유지됩니다.」 states both facts (만 for "only this text"; settings left alone, which sets it apart from the OCR picker whose pick is remembered) and describes no button, so the footer's 번역 서비스 cannot be read as what it explains. Considered and not filed: the title and the footer button share 번역 서비스, where English tells "service" from the page name "services" by the plural; Korean has no plural to mark, the footer sits after a rule with a gear icon, and the title mirrors the OCR twin as the comment asks. TalkBack reads the credit 「DeepL 번역」 then the gear's 번역 서비스 선택, as `cd_choose_ocr` follows 「… 인식」.
+
+**Failure alert** (`ChosenServiceTranslation.failureAlert`): title 번역할 수 없음 byte-matches `anki_translation_error` and `hold_translation_failed`; body 「%1$s이(가) 이 텍스트를 번역하지 못했습니다.」; button 확인. Read with real names: Firefox Translations이(가), DeepL이(가), Gemini이(가), ML Kit이(가), Hunyuan-MT 7B이(가), PlayTranslate Cloud이(가), a typed Korean name 「내 서버이(가)」; the combined form reads correctly with each. Noun-final ~수 없음 title over a past-tense ~지 못했습니다 body is the ordinary Korean alert pairing.
+
+**Detached window bar and idle text** (`DetachedWindow.kt`, `DetachedPage.showIdle`). The pills 자동 / 일시정지 and 캡처 are bare nouns, as the icon menu's 화면\n캡처. 「“캡처” 버튼을 눌러 게임 화면을 번역하세요」 quotes `detached_bar_capture` byte for byte, is built as `status_idle` 「“번역” 버튼을 눌러 게임 화면을 캡처하세요」 (눌러 for "Tap", no final period, as English and the sibling). The hint 「이 창을 이동하려면 상단 바를 드래그하세요. 크기를 조절하려면 아래쪽 모서리를 드래그하세요. 나머지 기능은 모두 ⋯ 메뉴에 있습니다.」 puts each purpose first as Korean does, takes the right particles (창을, 바를, 모서리를, 메뉴에), and 상단 바 cannot be taken for Android's status bar (상태 표시줄). 최소화 and 크기 조절 re-checked in the saved AOSP WM Shell ko file (`minimize_button_text` line 115, `accessibility_action_pip_resize` line 31).
+
+**Detached window menu** (`DetachedWindow.Menu.menuGroups`). Headings 이 결과 / 텍스트 / 캡처 / PlayTranslate over the rows Anki에 추가, 소리 내어 읽기 | 후리가나 or 병음, 원문 숨기기 / 원문 표시, 번역 숨기기 / 번역 표시, 글자 크기 | folded 자동 and 캡처, 영역 편집, the language rows, OCR, MangaOCR, 오버레이 | PlayTranslate 열기 and the turn-off row. 숨기기 / 표시 is one pair used identically in both pairs, the file's own (`hidden_word_hide_content_description` / `_show_`), and `TranslationSectionBinder` (:392, :493) shows one of each pair at a time. Considered and not filed: 이 결과 against 현재 결과 (both natural, 이 결과 follows English "This result"); the 텍스트 heading over the 글자 크기 row (글자 크기 is the file's established text-size term); a folded 캡처 row under the 캡처 heading (Korean's bare-noun button cannot differ from the noun, and English has the same coincidence).
+
+**Gestures page and quick-settings panel.** 결과 창 꺼내기 under 드래그 beside 단어 위에 올려 정의 보기 (`DragAction.titleRes`); 꺼내다 is the drawer verb the comment asks for, noun-final as 빠른 메뉴 열기. The panel row 결과 창으로 전환 (one line, ellipsized: `QuickSettingsRows.populate`, maxLines 1, END) says what happens where a literal 분리 would show nothing to separate from, and names the window as the gesture row does; the hint's 이 창 then follows English "this window".
+
+**Overlay group** (`CaptureOverlaySettingsActivity`, rowAutoCopy after rowEdgeIndicator). 클립보드에 자동 복사 is noun-final like 가장자리 표시, 세로 텍스트 넓히기, OCR 결과에서 후리가나 제외. 클립보드 and 복사 re-checked in the saved SystemUI ko file (`clipboard` 「클립보드」 line 932, `clipboard_overlay_text_copied` 「복사됨」 line 1311), and match the file's 복사 / 복사됨. The subtitle 「캡처 후 원문을 복사합니다. 자동 번역 중에는 복사하지 않습니다.」 and `tts_auto_play_original_subtitle` 「캡처 후 소리 내어 읽습니다. 자동 번역 중에는 읽지 않습니다.」 share 캡처 후 and 「자동 번역 중에는 …지 않습니다」 and differ only in the verb (and the object 원문, which the TTS row's title already names); 자동 번역 = `settings_header_auto_translate`, 원문 = `tts_auto_play_original_title` = `section_original`.
+
+**Text-to-speech page** (`activity_tts_voice.xml` order: speed, 자동 재생 with 단어 and 원문, AI 음성 서비스, the engine's voices, 가져온 녹음). Header 자동 재생, row titles 단어 (= `section_words`) and 원문 as nouns for the thing played. 「단어를 검색할 때 소리 내어 읽습니다.」 is a whole sentence where English is a fragment. Considered and not filed: 검색 is also the dictionary search box's word (`dictionary_search_hint`), but the file names the lookup 단어 검색 throughout (`onboarding_a11y_row_lookup_title`, `words_loading`, `icon_action_tap_to_lookup`), so the subtitle follows the file. Voice row subtitle (`TtsVoiceLabels.subtitle`): 「High quality · 온라인」, 「High quality · 오프라인 · 다운로드 필요」; 온라인 / 오프라인 stand alone and match the picker's 온라인 번역 / 오프라인 번역 (the English quality part is code, already known).
+
+**AI Voice Service.** 「AI 음성 서비스」 uses the file's Latin AI (`service_llm_badge`, `settings_header_advanced_llm`, `ask_no_llm_title`), is not 온라인, and renders as the TTS page header, the Anki audio picker section (`OnlineTtsAudioSource.label`) and the `OnlineTtsServiceActivity` toolbar title. The four other strings that say "voice service" in English (`anki_added_voice_fell_back`, `voice_service_connect_title`, `voice_service_failed_title`, `voice_service_remove_confirm_title`) keep the generic 음성 서비스 in Korean, so nothing names the page by its old title.
+
+**Widths**, re-measured with Measure.java `--lang ko`:
+
+| widget | text | width | room |
+|---|---|---|---|
+| menu rows, 15 sp medium, one line | 원문 숨기기 / 원문 표시 / 번역 숨기기 / 번역 표시 / 최소화 | 72.7 / 58.9 / 72.7 / 58.9 / 41.4 dp | ≤ 208 dp |
+| menu headings, 12 sp medium, one line | 이 결과 / 텍스트 / 캡처 | 36.1 / 33.1 / 22.1 dp | ≤ 248 dp |
+| quick-settings row, 15 sp medium, one line | 결과 창으로 전환 | 104.1 dp | under its neighbour 「PlayTranslate 열기」 123.8 dp |
+| bar pill label, 14 sp medium | 캡처 beside 자동 / 일시정지 | 25.8 dp beside 25.8 / 51.5 dp | never clips (the bar drops names first) |
+| toolbar title, 22 sp regular, one line | AI 음성 서비스 | 132.4 dp; 172.1 dp at 1.3× | 296 dp on a 360 dp phone |
+
+**Korean particles, spacing, register.** One particle after a variable, 이(가) in `translation_pick_failed_generic`; every fixed particle agrees with its final sound (창을 / 창으로, 바를, 모서리를, 텍스트를 / 텍스트만, 설정은, 서비스로, 크기를). 띄어쓰기 correct throughout (번역할 수 없음, 소리 내어, 자동 번역 중에는, 캡처 후, 결과 창, 상단 바, 아래쪽 모서리, AI 음성 서비스). 합니다체 in every sentence, polite ~하세요 in the idle text and hint, nouns or ~기 on titles, rows and headings. Quotes “ ”.
+
+#### Verdict (round 2)
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Nothing for the coordinator to apply or decide.
+
+### Disposition (round 2, 2026-11-23)
+
+Round 2 found nothing. Applied after the final review at the developer's request, by the coordinator, without a further review round: `ocr_picker_message` (outside the delta) gets the final stop its English has, as its new twin `translation_picker_message` does. Analyzer, mechanical check and `:app:processDebugResources` green afterwards.
+
+## Feature-time review 2026-11-23 (voice quality levels, the detached Capture button's spoken name: 7 keys localized with the code change)
+
+Mechanical: `scripts/l10n_diff.py` missing=0 orphan=0; the 5 `tts_voice_quality_*` keys sit between `tts_voice_needs_download` and `tts_voice_online`, and the 2 `cd_detached_capture_*` keys between `detached_bar_capture` and `detached_bar_minimize`, as in English; no raw quote or apostrophe, no em dash, no leading or trailing space, no line break; each spoken name contains `detached_bar_capture` (case-insensitive, as `DetachedCaptureSpokenNameTest` checks). **No 🛑.**
+
+### Findings
+
+None.
+
+### Clean areas
+
+- **Scale.** 매우 높은 품질 / 높은 품질 / 보통 품질 / 낮은 품질 / 매우 낮은 품질: 품질 is the file's word (`note_mlkit_*` 품질 저하, `offline_backend_quality_label`). Five distinct values, symmetric around 보통 품질; 매우 matches `tr_service_speed_very_slow` 매우 느림. 띄어쓰기 correct throughout. As the subtitle reads: 「매우 높은 품질 · 온라인 · 다운로드 필요」, noun phrases throughout. 낮은 품질 and 보통 품질 also stand in the translation service picker's four-step scale (`tr_service_quality_bad` / `_okay`), on another screen and never beside a voice row, so the shared wording collides nowhere.
+- **Spoken names.** 화면 캡처 is byte-identical to `icon_action_capture_screen`; 영역 캡처 uses 영역, the word of `floating_menu_btn_capture_region` 영역\n캡처. Both hold 캡처 (`detached_bar_capture`) as its own word, are one line, noun-style button names as the file's buttons are; no particle is involved.
+- **Render.** Both surfaces put the subtitle in `settings_row_choice`'s `tvRowSubtitle` (13 sp, no maxLines, no ellipsize: `TtsVoiceActivity.addChoiceRow`, `AudioSourcePickerView`), so a long level wraps and never clips; no width finding is possible here.
+
+### Verdict
+
+**PASS**: 0 🛑 / 0 ❌ / 0 ⚠️ / 0 💬. Nothing for the coordinator to decide.
+
+## Delta review 2026-12-08 (Ask answer picker, saved questions and the Ask settings page, the Anki page for any Anki app, the audio recording alert, the built-in dictionary row: 46 new keys, 11 changed, 8 orphans removed)
+
+Mechanical layer: `mech.py values-ko` -> `values-ko: 0 problems, 1 notes`. The note is that `llm_prompt_fatal_missing_word` contains an em dash. That is a false alarm: it repeats the 「… 합니다 — 없으면 …」 of its two siblings `llm_prompt_fatal_missing_text` / `_missing_strings`, and the no-em-dash rule binds only the English source. `widths.py values-ko` -> `HARD rows over budget: 0`. `git diff` of the file has 46 keys added, 11 changed and the 8 orphans removed (`anki_not_installed_title` / `_message` / `_get`, `anki_permission_rationale_title` / `_message`, `btn_continue`, `settings_anki_get_app_summary`, `settings_anki_grant_summary`), and nothing else. The diff adds no other em or en dash. `settings_ask_summary` has `other` only, indented like the file's other plurals. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| fast_path_alert_message | 💬 | 오디오 녹음 문제를 해결하려면 게임을 완전히 종료한 다음, <xliff:g id="app_name" example="PlayTranslate">PlayTranslate</xliff:g>가 이미 실행 중인 상태에서 게임을 다시 실행하세요.\n\n일부 게임은 게임을 실행하기 전에 녹음이 켜져 있어야만 녹음할 수 있는 방식으로 오디오를 재생합니다. | 오디오 녹음 문제를 해결하려면 게임을 완전히 종료한 다음, <xliff:g id="app_name" example="PlayTranslate">PlayTranslate</xliff:g>가 이미 실행 중인 상태에서 게임을 다시 실행하세요.\n\n일부 게임은 실행되기 전에 녹음이 켜져 있어야만 녹음할 수 있는 방식으로 오디오를 재생합니다. | Only the why sentence changes. 「일부 게임은 게임을 실행하기 전에」 names the game twice in one clause, with the topic 일부 게임은 and then the object 게임을. A Korean writer drops the second one, and with the game as topic the verb turns passive (실행되기). The sentence gets shorter, which this alert is meant to be, and its meaning does not change. The first paragraph keeps its second 게임을 because the PlayTranslate clause sits between the two verbs, and without it 다시 실행하세요 could be read as being about PlayTranslate. |
+
+### Clean areas (checked, no findings)
+
+**1. Ask answer picker** (`AskPicker.populate` into the translation picker's card: title, message, two headers, buttons, the 번역 서비스 footer). 답변할 AI 선택 is built like its twin 번역 서비스 선택 and says neither 서비스 nor 모델, so it covers both lists. AI is the file's Latin AI (`service_llm_badge`, `ask_no_llm_title`). The message 「선택한 AI에 이 질문만 다시 묻습니다. 설정은 그대로 유지됩니다.」 has a second sentence byte-identical to `translation_picker_message`. Its first sentence keeps the twin's 만 for "only the question on screen". It uses 에, the recipient particle the file puts after an answerer (「Gemini에 질문하는 중…」), and 선택한 AI fits both a service and a model. The headers 온라인 AI 서비스 / 온디바이스 모델 are the wording of `ask_no_llm_message` and differ from the Translation services headers 온라인 번역 / 오프라인 번역. They measure 90 / 84 of 232 dp. `cd_choose_ask_service` repeats the title, so TalkBack reads 「Gemini 답변」 and then 「답변할 AI 선택」. Considered and not filed: 질문만 다시 묻습니다, 물어볼 질문 (`ask_question_editor_question_hint`) and 묻는 질문 (`ask_prompt_word_row_subtitle`) put 질문 and 묻다 together, a pairing careful style guides call redundant. All three are everyday Korean, and none reads as an error.
+
+**2. Saved questions.** One term, 저장된 질문, in all nine keys that have it (`cd_ask_add_question`, both editor titles, the delete message, `ask_settings_header_saved`, `ask_settings_add_title`, `settings_ask_summary`, `ask_prompt_system_row_subtitle`). Its 질문 is `section_ask`'s word. I tested the translator's note: 저장된 질문 is the ordinary Korean UI passive (저장된 비밀번호, 저장된 항목). 「새 저장된 질문」 is clumsy, as the translator says, and a bare 새 질문 would read as asking a new question in the very section the + sits in. So 저장된 질문 추가 is a good page title: Korean apps title an add page with the row that opens it (계정 추가). It equals the + button's label and the Ask page's first row. 저장된 질문 편집 uses the file's Edit word (`label_edit`, `anki_card_type_edit_mapping_row_label`, `custom_region_edit_title`). 제목 is the hint for the button's short name. 「캡처한 텍스트에 관해 물어볼 질문」 uses the capture form of `history_hide_translations_toggle_subtitle` and the 에 관한 of `ask_no_llm_message`, and does not call the text a sentence. 삭제 is the Delete word of `history_action_delete` / `yomitan_delete_confirm`. I read the alert as one unit. The title 「%1$s을(를) 삭제하시겠습니까?」 is built like `yomitan_delete_title`, with the combined particle after a user-typed title: 「문법 분석을(를)」 and 「Grammar breakdown을(를)」 both read correctly. The body 「“질문” 섹션에서 이 저장된 질문을 제거합니다.」 quotes the section's name with the file's “ ”, the way the file quotes UI names in sentences (“모델”, “캡처” 버튼). Its 제거 follows English "removes", while the title and the button say 삭제, as English says Delete there. The buttons are 삭제 + 취소.
+
+**3. Ask settings page.** 언어 학습 sits as a plain noun header between 구성 and 도구, over 질문 / Anki 플래시카드 / Yomitan / 텍스트 음성 변환. The cell and its toolbar title are 질문, exactly `section_ask`. 「저장된 질문 3개」 is built like 「사전 3개 가져옴」 and reads correctly at 0 and 1 (92 of 216 dp at 12). 고급 = `voice_service_advanced_header`. 모든 질문용 시스템 프롬프트 uses `llm_prompt_row_system_title` with 용, as in 모든 기기용. The system row's subtitle is a whole 합니다체 sentence, not a calque of the verbless English: it lists the three kinds and then 「… 모든 질문과 함께 전달되는 지시문입니다」. 지시문 is the noun of `llm_prompt_row_system_subtitle`, 직접 입력한 echoes `ask_question_hint`, and 쓰임 설명 is `cd_word_explain`'s verb. Like the English, it counts the explain button among the questions, and a Korean reader takes that as the button's question. 단어 질문 reads as a question about a word, not as a question's word (that would be 질문 단어) and not as a spoken question. Its subtitle takes 위의 시스템 프롬프트 for the row above.
+
+The editor titles, the brief's main point. 질문 시스템 프롬프트 names the section and the full term, so it tells this editor from the Translation services one titled 시스템 프롬프트. It is built like 번역 프롬프트 and measures 192 of 233 dp, whole on a 360 dp phone. I tested the translator's note on 단어 질문: the section's name is the noun "question" itself, so 「질문 단어 질문」 would say question twice. 단어 질문 still names the page fully, since there is only one word question in the app. It is the row's own title and measures 86 dp. Neither title is a fragment, and both fit at 360 dp.
+
+**4. Prompt editor.** 「이 프롬프트를 초기화하시겠습니까?」 takes `llm_prompt_reset`'s verb 초기화 and is shaped like `llm_prompt_discard_title`. 「편집 내용이 내장 프롬프트로 대체됩니다.」 reuses 편집 내용 from `llm_prompt_discard_message` and the file's 내장 (`settings_ocr_note_builtin`, `dictionary_title_builtin`); the buttons are 초기화 + 취소. The legend lines are built like their siblings. 「최근 문장(문맥 사용 시) 및 검색한 문장 주변의 화면 텍스트」 starts with the sibling's exact text. Its 검색한 문장 sounded like a calque at first, but this line shows only in the Translation prompt editor (`PromptKind.TRANSLATION`), whose row subtitle already says 「검색하는 각 구문을 감싸는 요청입니다」, so it follows the file. 「답변에 사용할 언어의 영어 이름, 그 언어로 된 이름, 언어 코드」 follows 「대상 언어의 영어 이름」. 그 언어로 된 이름 is a plain way to say the language's own name. 「질문한 단어와 그 읽기, 문장에서 쓰인 형태」 uses 읽기, the file's term for a pronunciation reading (`anki_content_reading` 단어 읽기(가나), `anki_content_reading_desc`, `anki_content_words_table_desc`), not the act of reading. 쓰인 형태 is the inflected form. `llm_prompt_fatal_missing_word` follows `_missing_strings` word for word: {word}를 (read 워드, vowel-final) keeps the literal Latin token.
+
+**5. Anki page and its errors.** `anki_page_description` reads as an introduction for someone new to Anki. It opens 「Anki는 … 무료 플래시카드 앱입니다」 (Anki read 앙키, vowel-final, as in `anki_first_field_empty` Anki는). 간격 반복 is the retired reviewed term and what the Korean Anki community calls it, and the method is explained in the same sentence (잊어버리기 직전에 보여 주므로 … 어려운 내용은 자주, 쉬운 내용은 가끔). The rows read Anki 앱 / 덱 / 카드 유형. The picker alert's title is 「Anki 앱」 over 「PlayTranslate가 카드를 저장할 앱을 선택하세요.」. 「AnkiDroid 다운로드」 / 「kuma3 Anki 다운로드」 use the file's Download word (`lang_download`, `cd_yomitan_download`); the longer one measures 147 of 284 dp. 접근 허용 has the verb of Android's prompt and follows the file's own `camera_permission_grant` 카메라 접근 허용. I checked it against AOSP PermissionController ko (android13-release, fetched): `grant_dialog_button_allow` 「허용」, `grant_dialog_button_deny` 「허용 안함」, `app_permissions` 「앱 권한」. So `anki_permission_denied` 「접근이 허용되지 않았습니다. PlayTranslate의 앱 권한에서 허용할 수 있습니다.」 names Android's page as Android names it, and its 허용 is the button's verb. I tested the translator's note: "Your Anki app" is 사용 중인 Anki 앱 in all four keys. 사용 중인 is the idiomatic "your current" (사용 중인 기기, 사용 중인 요금제) and says "whichever one you chose" better than 내 Anki 앱. 「사용 중인 Anki 앱이 … 앱이 실행 중인지 확인한 후」 does not contradict itself: 사용 중 there is the app you use, 실행 중 is running. The reworded keys changed only where English did. In `anki_send_failed_message` the second brand became 앱이. The two too-large keys only swapped the span: Anki에 / Anki가 (vowel-final, as AnkiDroid가 was). The other particles fall on 앱 (앱에서, 앱이, 앱에). All four toasts fit two lines of 296 dp. The audio offer reads as one unit: 「게임 오디오를 녹음하시겠습니까?」 is the question form of 게임 오디오 녹음, its body reuses the subtitle's 최근 몇 분간의 and 음성 대사, and the buttons are 오디오 녹음 + 취소. 「단어와 문장을 플래시카드로 저장」 measures 176 of 216 dp, whole.
+
+**6. Audio recording alert.** 오디오 녹음 오류 stays apart from the row state 오디오 녹음 실패. The body's first paragraph gives the fix first. It says close the game for good (완전히 종료), not just leave it, and puts PlayTranslate already running as a state (이미 실행 중인 상태에서), not a step. Then comes one plain why with no audio terms. `\n\n` is kept once. One 💬 above.
+
+**7. Yomitan page.** 내장 사전 = `dictionary_title_builtin` (59 of 182 dp). 「끄면 다른 사전에 없는 단어에만 사용됩니다」 says what Off does in two lines of 182 dp. Each of the two reworded keys lost only its clause: `yomitan_single_dict_subtitle` has 가져오며 → 가져옵니다, the ending the cut forces, still with no final stop like English, and `anki_content_glossary_primary_desc` lost 「내장 사전은 맨 마지막입니다.」 and nothing else.
+
+**8. Translation services.** `settings_llm_context_subtitle` adds only 「와 DeepL」 (번역기와, vowel-final; DeepL에). `llm_backend_index_translate_note` adds only 「그 텍스트에 관한 질문도 Bilibili로 전송될 수 있습니다.」. That mirrors the sentence before it (Bilibili로 전송됩니다), keeps Bilibili in Latin, and 그 refers back to the captured text.
+
+**9. Voice page.** 반환하지 않았습니다 is the verb of `voice_service_no_model_list_type_model`, and 음성 ID is `voice_service_manual_voices_label`. I tested the translator's note: 서비스 설정 byte-matches `voice_service_settings_row` and is unquoted exactly as in `voice_service_failure_rejected_asked` 「서비스 설정에서 다른 모델을 선택하세요」, the same row named in the same family. (“모델” is quoted because the bare word could be any model.)
+
+**10. `cd_open_in_app`.** 앱에서 열기 is the standard Korean label, a noun phrase like `cd_close` 닫기.
+
+### Source-side notes
+
+- In the Ask prompt editors (`ASK_LANGUAGE_KEYWORDS`), the legend describes {target} as "The language answers are written in", and the line right under it still describes {target_code} with the shared `llm_prompt_kw_target_code_desc` "The target language code". It is the same language (`AskPrompts`: `sentence.targetLang`), but the Ask legend names it two ways, and "target" means nothing on a page with no translation. An Ask-only line ("The answer language's code, e.g. en") would read as one legend. No translation can fix this, because the string is shared with the translation editors.
+
+### Korean appendix
+
+- **Particles after a variable:** one contact point, `ask_question_delete_title` 「%1$s을(를)」, combined form. `anki_download_button` and `settings_ask_summary` take no particle (「%1$s 다운로드」, 「%d개」).
+- **After fixed names:** PlayTranslate가 / PlayTranslate는 / PlayTranslate의, Anki는 / Anki가 / Anki에, DeepL에, Bilibili로, and {word}를 after the literal token. Each agrees with how the name is read.
+- **띄어쓰기:** 암기하는 데, 보여 주므로, 몇 분간의, 실행 중인, 켜져 있어야만, 녹음할 수 있는, 그 언어로 된, 문맥 사용 시 and 탭할 때 are spaced. 질문용, 3개 and 웹사이트에서 are attached. All follow the norms.
+- **Register:** 합니다체 in every body and subtitle sentence. -시- appears only in the three questions to the user (삭제하시겠습니까?, 초기화하시겠습니까?, 녹음하시겠습니까?). The imperatives are polite ~하세요. Titles, rows, headers and the two toasts that were already noun-final (~수 없음) stay noun-final.
+- **Quotes:** “질문” uses the file's “ ”.
+
+### Verdict (round 1)
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 1. The one 💬 (`fast_path_alert_message`, drop the repeated 게임을 in the why sentence) is ready to paste. Not checked: nothing was seen on a device or heard in TalkBack, and widths are the tool's 360 dp font measurements. Android's Korean "Allow" / "앱 권한" were checked against AOSP PermissionController (android13-release), not against an OEM skin's Settings app.
+
+### Disposition (round 1, 2026-12-08)
+
+Applied by the coordinator. The one finding applied byte-exact (💬 `fast_path_alert_message`, the second paragraph's 「일부 게임은 실행되기 전에」). Afterwards the analyzer reads missing=0 orphan=0 for the locale, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+### Round 2 (2026-12-08), final review after applying round 1
+
+Mechanical layer: `mech.py values-ko` -> `values-ko: 0 problems, 1 notes`. The note (`llm_prompt_fatal_missing_word` contains an em dash) is a false alarm: the value repeats the 「… 합니다 — 없으면 …」 of its siblings `llm_prompt_fatal_missing_text` / `_missing_strings`, and the no-em-dash rule covers only the English source. `widths.py values-ko` -> `HARD rows over budget: 0`, and no SOFT row is marked `wide`. `git diff` of the file has the 46 inserted keys, the 11 changed values and the 8 removed orphans, and nothing else. Every key sits after the key `delta-en.md` names. A scripted scan of the added lines finds no NBSP, zero-width character, en dash, double space or raw apostrophe. `settings_ask_summary` has `other` only, laid out like `word_detail_senses_count` (「뜻 %d개」). **No 🛑 issues.**
+
+Round-1 change: `fast_path_alert_message` matches the round-1 `suggested` value byte for byte (checked by script against `values-ko-r1.json`). Only the second paragraph changed. The first paragraph, the title 오디오 녹음 오류 and the single `\n\n` are as they were. Read again in place: 「일부 게임은 실행되기 전에 녹음이 켜져 있어야만 녹음할 수 있는 방식으로 오디오를 재생합니다.」 The passive 실행되기 takes the topic 일부 게임은 as its subject, so it cannot be read as being about the recording. The alert body wraps freely, so there is no width to recheck. The change broke nothing around it.
+
+#### Findings
+
+None.
+
+#### Checked
+
+I read all 57 values against `delta-en.md`, the code that draws them and their Korean neighbours. Round 1 kept three calls with reasons (단어 질문, 저장된 질문 추가, 사용 중인 Anki 앱). I tested each one again below and found none of them wrong.
+
+**1. Ask answer picker** (`AskPicker`, inside the translation picker's card). 답변할 AI 선택 is built like 번역 서비스 선택 and covers both lists, because it names neither 서비스 nor 모델. `cd_choose_ask_service` is the same text, so TalkBack reads 「Gemini 답변」 and then 「답변할 AI 선택」. 「선택한 AI에 이 질문만 다시 묻습니다. 설정은 그대로 유지됩니다.」: the second sentence is byte-identical to `translation_picker_message`. The first sentence keeps the twin's 만 and puts 에 after the answerer, as the file's 「Gemini에 질문하는 중…」 does. The headers 온라인 AI 서비스 / 온디바이스 모델 (90 and 84 of 232 dp) are the wording of `ask_no_llm_message`, not the Translation services headers.
+
+**2. Saved questions.** 저장된 질문 is the term in all 8 keys whose English says "saved question" (counted by grep in both files). Its 질문 is `section_ask`'s word. 「저장된 질문 추가」 as the new-question page title is the ordinary Korean add-page title (계정 추가). 「새 저장된 질문」 stacks two modifiers awkwardly, and a bare 새 질문 would read as asking a new question, so round 1's call stands. 저장된 질문 편집 uses the file's Edit word (`label_edit`). The two titles measure 152 of 296 / 232 / 230 dp, whole in every state. The hint 제목 names the button's short title. 「캡처한 텍스트에 관해 물어볼 질문」 uses the capture form of `history_hide_translations_toggle_subtitle` and does not call the text a sentence. I read the delete alert as one unit (`AskPresetEditorView.confirmDelete`). The title 「%1$s을(를) 삭제하시겠습니까?」 is built like `yomitan_delete_title`, and 「문법 분석을(를)」 / 「Grammar breakdown을(를)」 both read correctly with the combined particle. The body 「“질문” 섹션에서 이 저장된 질문을 제거합니다.」 quotes the section's name with the file's “ ”. Its 제거 follows English "removes", and the title and the danger button use 삭제 as English uses Delete. The buttons are 삭제 + 취소, and the trash icon's label is 삭제.
+
+**3. Ask settings page.** 언어 학습 sits between 구성 and 도구 over 질문 / Anki 플래시카드 / Yomitan / 텍스트 음성 변환. The cell and its toolbar title are 질문, exactly `section_ask`. 「저장된 질문 %d개」 reads correctly at 0, 1, 2, 3, 5, 11 and 21, as 「뜻 3개」 does (92 of 216 dp at 12). 고급 = `voice_service_advanced_header`. 모든 질문용 시스템 프롬프트 is 176 of 264 dp. Its subtitle is a whole 합니다체 sentence that ends in `llm_prompt_row_system_subtitle`'s 지시문 and names the button with `cd_word_explain`'s 쓰임 설명. 단어 질문 reads as a question about a word, not as a question's word (질문 단어) or a spoken question. Its subtitle 「… 탭할 때 묻는 질문입니다. 다른 모든 질문과 마찬가지로 위의 시스템 프롬프트가 함께 전달됩니다.」 points at the row above.
+
+The four editor titles, the brief's main point. 질문 시스템 프롬프트 (192 of 233 dp, whole on a 360 dp phone) names the section with its own word and keeps the full term. That tells this editor apart from the Translation services editor titled 시스템 프롬프트, and the title is built like 번역 프롬프트. 단어 질문 (86 of 233 dp) also carries the section's name, because that name is the noun 질문. 「질문 단어 질문」 would say "question" twice, and the app has only one word question, so round 1's call stands. Neither title is an order to ask, and neither is a fragment.
+
+**4. Prompt editor.** 「이 프롬프트를 초기화하시겠습니까?」 takes the verb of `llm_prompt_reset` 초기화. 「편집 내용이 내장 프롬프트로 대체됩니다.」 reuses 편집 내용 (`llm_prompt_discard_message`) and the file's 내장. The legend lines are built like their siblings. 「최근 문장(문맥 사용 시) 및 …」 starts with `llm_prompt_kw_context_desc` verbatim, and its 검색한 문장 follows the same editor's row subtitle 「검색하는 각 구문을 감싸는 요청입니다」. The {target} line 「답변에 사용할 언어의 영어 이름, 그 언어로 된 이름, 언어 코드」 is checked against `LlmPromptTemplates.ASK_LANGUAGE_KEYWORDS`. 「질문한 단어와 그 읽기, 문장에서 쓰인 형태」 uses 읽기, the pronunciation reading of `anki_content_reading` 단어 읽기(가나). `llm_prompt_fatal_missing_word` follows `_missing_strings` word for word, with 「어떤 단어를 질문했는지 모델에 전달되지 않습니다」 shaped like `llm_prompt_advisory_missing_source`. {word}를 is right for the token read 워드.
+
+**5. Anki page and its errors.** `anki_page_description` introduces Anki to someone who has never heard of it. It uses 간격 반복, the retired reviewed term, and explains the method in plain words (잊어버리기 직전에 보여 주므로 …). Anki는 / Anki가 / Anki에 are right for a name read 안키. The row and alert title is Anki 앱, over 「PlayTranslate가 카드를 저장할 앱을 선택하세요.」. 「AnkiDroid 다운로드」 / 「kuma3 Anki 다운로드」 use `lang_download` (147 of 284 dp). 접근 허용 follows `camera_permission_grant` 카메라 접근 허용. I checked 허용 and 앱 권한 in the saved AOSP PermissionController ko file (`grant_dialog_button_allow` 「허용」, `grant_dialog_button_deny` 「허용 안함」, `app_permissions` 「앱 권한」), and `anki_permission_denied` uses both. 사용 중인 Anki 앱 is the one phrase for "your Anki app" in all four keys. It is idiomatic, and in `anki_send_failed_message` 「사용 중인 … 앱이 실행 중인지」 keeps "the app you use" apart from "running", so round 1's call stands. Each reworded key changed only where English changed (compared with part C of the precedent file). All four toasts fit two lines of 296 dp. I read the audio offer as one unit: 「게임 오디오를 녹음하시겠습니까?」 is the question form of 게임 오디오 녹음, its body reuses 최근 몇 분간의 and 음성 대사, and its buttons are 오디오 녹음 (record icon) + 취소. 「단어와 문장을 플래시카드로 저장」 is 176 of 216 dp.
+
+**6. Audio recording alert** (`OverlayUiController.showFastPathAlert`: title, body, 확인). The fix comes first. 완전히 종료 says close the game for good, and 「PlayTranslate가 이미 실행 중인 상태에서」 states something already true, not a step. Then one plain why with no audio terms. 실행 is used throughout for launching and running.
+
+**7. Yomitan page.** 내장 사전 = `dictionary_title_builtin` (59 of 182 dp). 「끄면 다른 사전에 없는 단어에만 사용됩니다」 fills two lines of 182 dp and says what Off does. The two keys that lost a clause lost only that clause: 가져오며, … → 가져옵니다 (still without a final stop, like English), and 「내장 사전은 맨 마지막입니다.」 is gone with one space left between the sentences.
+
+**8. Translation services.** Only 「와 DeepL」 was added (번역기와), and only 「그 텍스트에 관한 질문도 Bilibili로 전송될 수 있습니다.」, which mirrors the sentence before it and keeps Bilibili in Latin script.
+
+**9. Voice page.** 반환하지 않았습니다 is the verb of `voice_service_no_model_list_type_model`. 음성 ID = `voice_service_manual_voices_label`. 서비스 설정 byte-matches `voice_service_settings_row` and is unquoted, as in `voice_service_failure_rejected_asked`.
+
+**10. `cd_open_in_app`.** 앱에서 열기 is a noun-final label like `cd_close` 닫기.
+
+**Korean throughout.** Combined particles appear only after the variable title (을(를)). Plain particles follow fixed names (PlayTranslate가 / 는 / 의, Anki는 / 가 / 에, DeepL에, Bilibili로). 띄어쓰기 is correct (암기하는 데, 보여 주므로, 몇 분간의, 켜져 있어야만, 그 언어로 된, 탭할 때, 질문용, 3개). Body sentences are 합니다체, -시- appears only in the three questions to the user, and titles, rows and headers are noun-final.
+
+**Source side.** Round 1's note still holds. I checked it in code: the Ask legend gives {target} as 「답변에 사용할 언어…」, and right under it `ASK_LANGUAGE_KEYWORDS` reuses the shared `llm_prompt_kw_target_code_desc` 「대상 언어 코드」 for {target_code}, which names the same language two ways. One small comment mismatch, with no effect in Korean: `ask_question_editor_new_title`'s comment says a saved question is asked "about any sentence", while `ask_question_editor_question_hint`'s comment says the text is not called a sentence.
+
+#### Verdict
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Nothing for the developer to decide in this locale. Not checked: nothing was seen on a device or heard in TalkBack. Widths are the tool's 360 dp font measurements. Android's 허용 / 앱 권한 were checked against AOSP PermissionController, not against an OEM skin's Settings app.
+
+## Delta review 2026-12-15 (the Anki editor's Sentence header, the Yomitan page's Hanzi headers: 2 new keys, 1 existing key on a new screen)
+
+Mechanical layer: a scripted check of `values-ko` finds each of the three names exactly once, the file parses, there are no duplicate names, and none is missing or extra against the English translatable set. `git diff` of the file adds `anki_group_sentence` (between `anki_group_notes` and `anki_notes_hint`) and `yomitan_category_hanzi_frequency` (between `yomitan_category_kanji_frequency` and `yomitan_category_pitch_accent`), the same neighbours as in English, and changes nothing else. `word_detail_group_hanzi` is unchanged. The three values have no placeholder, `<xliff:g>`, markup, quote or apostrophe, no leading or trailing space, and are NFC Hangul with one ASCII space. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Clean areas (checked, no findings)
+
+- **`anki_group_sentence` 문장.** Read in `WordAnkiReviewBinder` (the group built through `ankiGroupHeader`, `settings_group_header`; textAllCaps does nothing to Hangul). It is byte-identical to `anki_mode_sentence` 문장, the chip on the editor's other side and the title of `WorkspaceSentencePage`, as the English comment asks. The Word tab reads 정의 / 메모 / 문장 / 더 많은 예문 / 스크린샷, plain nouns like their neighbours. 문장 above 더 많은 예문 follows English "Sentence" above "More examples": the header names the sentence the word was found in, and the list below adds more. It stays apart from 원문 (`anki_group_original`, the Sentence side's source text) and from 예문 (`anki_content_examples`).
+- **`word_detail_group_hanzi` 한자, on the word page and the Yomitan page.** Korean has one word for Chinese characters, 漢字 = 한자, whether Japanese kanji or Chinese hanzi, so the key equals `word_detail_group_kanji` and `yomitan_category_kanji`. The two never meet on one screen. `WordDetailBinder` picks one header from the first character detail, and `yomitanCategoryTitle` picks one of the pair from the source language. A Chinese learner reads 한자 as the characters of the Chinese text, and the Yomitan page under Chinese reads 용어 / 한자 / 빈도 / 한자 빈도 / 고저 악센트 / 발음, a natural list. A transliteration such as 한쯔 would be wrong, for the same reason the full review kept 한자 over 간지 for kanji.
+- **`yomitan_category_hanzi_frequency` 한자 빈도.** It uses the word of `word_detail_group_hanzi` for the character, as its comment asks, and is built like `yomitan_category_kanji_frequency` 한자 빈도. The spaced compound is correct 띄어쓰기, and it stays apart from the word-frequency header 빈도 two rows above it. It is identical to the kanji twin, which is correct here, because the code shows only one of the two.
+
+### Source-side notes
+
+None.
+
+### Korean appendix
+
+- **Particles:** none of the three values has a particle or placeholder.
+- **Register:** all three are bare noun headers, as every header on both screens is.
+- **The kanji/hanzi pair:** Korean writes both with the one word 한자, so the two pairs (`word_detail_group_kanji` / `_hanzi`, `yomitan_category_kanji_frequency` / `_hanzi_frequency`) hold identical values on purpose. The code never puts the two values of a pair on one screen.
+
+### Verdict
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Not checked: nothing was seen on a device.
+
+### Round 2 (2026-12-15), final review after applying round 1
+
+Mechanical layer: a script in my scratch folder takes the folder name `values-ko`. It parses both files and finds no duplicate names, no name missing or extra against the English translatable set, and no `translatable="false"` entry. `git diff` of the file has two inserted lines and nothing else: `anki_group_sentence` after `anki_group_notes` and `yomitan_category_hanzi_frequency` after `yomitan_category_kanji_frequency`, the same places as in English. `word_detail_group_hanzi`, `anki_mode_sentence` and `yomitan_category_kanji_frequency` are unchanged. The values 문장, 한자 빈도 and 한자 have no placeholder, `<xliff:g>`, markup, escape, quote, apostrophe or dash. They are precomposed Hangul syllables with no leading or trailing space, and the one space in 한자 빈도 is U+0020. **No 🛑 issues.**
+
+#### Findings
+
+None.
+
+#### Checked
+
+- **`anki_group_sentence` 문장.** It is drawn by `ankiGroupHeader` (`settings_group_header`, `Text.PT.GroupHeader`, whose textAllCaps does nothing to Hangul) on the editor's Word side. The tab reads 정의 / 메모 / 문장 / 더 많은 예문 / 스크린샷, all bare nouns. It is the same word as the Sentence side's chip `anki_mode_sentence` 문장, as its comment asks. 문장 then 더 많은 예문 keeps English's "Sentence" then "More examples": one sentence, then more of them. The header stays apart from 원문 (`anki_group_original`) and 예문 (`anki_content_examples`). The locale's other sentence strings (원본 문장, 번역된 문장, 문장 카드, 문장 속 단어) use the same 문장.
+- **`word_detail_group_hanzi` 한자, on both screens.** Korean calls Japanese kanji and Chinese hanzi alike 한자 (漢字). The locale already uses 한자 for `word_detail_group_kanji`, `yomitan_category_kanji` and `misc_kanji_only` 한자 전용, and the full review rejected 간지 (line 190 of this file). On the word page `WordDetailBinder` shows one header, chosen from the first character detail. On the Yomitan page `yomitanCategoryTitle` picks the Hanzi or the Kanji key from the source language. So the identical pair never shares a screen. Under a Chinese source the page reads 용어 / 한자 / 빈도 / 한자 빈도 / 고저 악센트 / 발음, a natural list of headers.
+- **`yomitan_category_hanzi_frequency` 한자 빈도.** It uses the character word of `word_detail_group_hanzi`, as its comment asks, and is built like its kanji twin. 띄어쓰기 is correct, and it is clearly apart from the word-frequency header 빈도 two rows above.
+- **The two extended English comments.** `anki_mode_sentence` 문장 works as the chip beside 단어, as the title of `WorkspaceSentencePage` (whose sibling word page takes the word itself as its title), and as the word of `anki_group_sentence`, which holds the same bytes. `yomitan_category_kanji_frequency` 한자 빈도 matches its newly named Chinese-source twin `yomitan_category_hanzi_frequency` 한자 빈도. Identical values are correct here because the code shows only one of the two.
+- **Round 1.** I agree with every point of round 1's report and found no point to differ on. I checked its supporting claims and each one holds: 예문 is `anki_content_examples`, the 간지 ruling is in the full review, the Word tab order is as it says, and the neighbours in the diff are as it says.
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Not checked: nothing was seen on a device.

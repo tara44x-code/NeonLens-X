@@ -8,6 +8,7 @@ import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
@@ -21,6 +22,11 @@ import com.playtranslate.DrawRateProbe
 import com.playtranslate.displaySizePx
 import com.playtranslate.displayWindowMetrics
 import com.playtranslate.overlay.OwnWindows
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Owns every overlay window the app paints on a game display — the registry,
@@ -63,10 +69,23 @@ class OverlayHost(
          *  refresh finds it different and lays it out again. */
         var laidOutWith: OverlayEnvironment? = null
 
+        /** False once a commit report asked of this window timed out
+         *  ([OverlayState.awaitHidden]): it is not asked again, so a window
+         *  that cannot report costs a capture one bounded wait, not one per
+         *  capture. Its hide then has the frame count alone. */
+        internal var reportsCommit = true
+
         /** The environment moves this window: it is pinned to the display's
          *  size, or the host places it. */
         val followsEnvironment: Boolean
             get() = pinned || placement is OverlayPlacement.Placed
+
+        /** The alpha this window comes back to, while it is hidden without
+         *  being removed ([setWindowHidden]); null while it is not. */
+        internal var hiddenAlpha: Float? = null
+
+        /** Hidden without being removed ([setWindowHidden]). */
+        val hidden: Boolean get() = hiddenAlpha != null
     }
 
     private val overlayWindows = mutableListOf<OverlayHandle>()
@@ -108,7 +127,9 @@ class OverlayHost(
         val blankedAnything: Boolean,
         /** A just-removed window is a defused-but-not-yet-composited
          *  [WindowChurnGate] ghost on this display — visible when defused,
-         *  unregistered, surface still live until its alpha-0 commits. Its
+         *  unregistered, surface still live until its alpha-0 commits, and
+         *  counted for [CompositorAck.MIRROR_FRAMES] after SurfaceFlinger
+         *  reports that commit. Its
          *  repaint is guaranteed to have been PRODUCED (visible → invisible
          *  is a content change) but may have been DELIVERED before any
          *  anchor a consumer takes now, so an anchored wait can starve on a
@@ -118,7 +139,114 @@ class OverlayHost(
          *  are false, no frame can contain this backend's overlays and no
          *  repaint of ours is coming — waiting would only burn budget. */
         val uncompositedGhost: Boolean,
+        /** The commit reports this capture waits on ([awaitHidden]): the
+         *  windows it blanked, those a capture already in flight on the
+         *  display blanked, and windows just removed that are still on
+         *  their way out of the frames. */
+        internal val reports: List<HideReport> = emptyList(),
+        /** A hide this capture depends on has no report: the frame count
+         *  alone stands for it. */
+        internal val unreported: Boolean = false,
+    ) {
+        /**
+         * Whether SurfaceFlinger has reported at least one of this
+         * capture's hides: a report ([HideReport.reported]) that has come
+         * in. Read after [awaitHidden]. It is what a capture reading a
+         * mirrored stream gives the stream [CompositorAck.MIRROR_FRAMES]
+         * after, whatever the other windows did: one that could not report,
+         * or whose report timed out, takes nothing from the frame of the
+         * one that did.
+         *
+         * Not the same as [reports] holding something: a removed window
+         * that could not report is in there with its two-frame estimate,
+         * which already stands for commit and delivery together. And not
+         * [HideProof], which speaks for all the windows at once.
+         */
+        val anyHideReported: Boolean
+            get() = reports.any { it.reported && it.committed.isCompleted }
+
+        /**
+         * Suspend until this capture's hide has reached the compositor:
+         * every report in hand ([CompositorAck], API 33+), AND the two
+         * frames every clean capture has always waited. The longer of the
+         * two; a report is waited on for [CompositorAck.TIMEOUT_MS] at
+         * most.
+         *
+         * The two frames stay as a floor because some hides still have no
+         * report: below API 33 all of them, and on any level a window
+         * hidden by its own visibility just before the capture (a root
+         * that is not visible draws no frame for a report to ride), a
+         * window outside the registry, a bar a root took down
+         * ([CleanCaptureAware]). So a capture never shoots earlier than it
+         * did, and never before SurfaceFlinger has the empty frame of a
+         * window that can say so.
+         *
+         * A window whose report does not come is not asked again
+         * ([OverlayHandle.reportsCommit]). Call on the main thread.
+         */
+        suspend fun awaitHidden(): HideProof = coroutineScope {
+            val start = SystemClock.uptimeMillis()
+            val floor = launch { awaitFrames(FLOOR_FRAMES) }
+            val reported = reports.isEmpty() ||
+                withTimeoutOrNull(CompositorAck.TIMEOUT_MS) {
+                    reports.map { it.committed }.awaitAll()
+                } != null
+            val reportMs = SystemClock.uptimeMillis() - start
+            floor.join()
+            val proof = when {
+                !reported -> HideProof.TIMED_OUT
+                reports.isNotEmpty() && !unreported -> HideProof.ACKNOWLEDGED
+                else -> HideProof.ESTIMATED
+            }
+            val windows = reports.count { it.handle != null }
+            Log.d(
+                HIDE_LOG_TAG,
+                "HIDE $proof display=$displayId reports=${reportMs}ms " +
+                    "total=${SystemClock.uptimeMillis() - start}ms " +
+                    "(windows=$windows removed=${reports.size - windows} unreported=$unreported)",
+            )
+            if (!reported) {
+                val missing = reports.filter { !it.committed.isCompleted }
+                missing.forEach { it.handle?.reportsCommit = false }
+                Log.w(
+                    HIDE_LOG_TAG,
+                    "HIDE no commit report in ${CompositorAck.TIMEOUT_MS}ms from " +
+                        missing.joinToString { it.name },
+                )
+            }
+            proof
+        }
+    }
+
+    /** One commit report a clean capture waits on: a window it blanked
+     *  ([handle]), or one just removed and still on its way out of the
+     *  frames (the gate's, no handle). */
+    internal class HideReport(
+        val handle: OverlayHandle?,
+        val name: String,
+        val committed: Deferred<Unit>,
+        /** Whether [committed] is SurfaceFlinger's report. False for a
+         *  removed window that could not give one: [committed] is then the
+         *  gate's two-frame estimate ([WindowChurnGate.PendingHide]). */
+        val reported: Boolean,
     )
+
+    /** What a clean capture knows about its hide when
+     *  [OverlayState.awaitHidden] returns. */
+    enum class HideProof {
+        /** SurfaceFlinger reported the empty frame of every window the
+         *  capture hid or found on its way out. */
+        ACKNOWLEDGED,
+
+        /** Some hide had no report, or there was nothing to report on: the
+         *  two-frame count stands for it, as it did for every capture
+         *  before. */
+        ESTIMATED,
+
+        /** A report that was asked for did not come in time. The capture
+         *  goes on: the window-alpha hide has had that long as well. */
+        TIMED_OUT,
+    }
 
     /**
      * Add a window via [WindowManager.addView] AND register it for
@@ -579,10 +707,14 @@ class OverlayHost(
      *  [immediate] used to mean [WindowManager.removeViewImmediate] so a
      *  clean capture started right after couldn't race the leftover visible
      *  surface (the floating menu's dim/hint in live mode's first frame).
-     *  That guarantee is now structural instead: a defused ghost arms
-     *  [OverlayState.awaitRepaint] until its alpha-0 has provably composited
-     *  ([WindowChurnGate.hasUncompositedGhostOn]), so the capture paths wait
-     *  for a post-defuse frame instead of relying on synchronous teardown.
+     *  That guarantee now comes from the removal itself: the defused window
+     *  draws one empty frame and SurfaceFlinger reports it
+     *  ([CompositorAck], API 33+; two frames stand in below). Until then
+     *  the ghost counts in [WindowChurnGate.hasUncompositedGhostOn] and a
+     *  clean capture waits on it ([OverlayState.awaitHidden]) instead of
+     *  relying on synchronous teardown. Until 2026-11-28 "composited" was
+     *  two frames counted on every API level, and only the MediaProjection
+     *  path read it: the menu was in the first "Capture Screen" shot.
      *  Both variants defuse identically; the flag is vestigial. */
     fun removeOverlayWindow(view: View, immediate: Boolean = false): Boolean {
         val handle = overlayWindows.firstOrNull { it.view === view } ?: return false
@@ -594,6 +726,78 @@ class OverlayHost(
         WindowChurnGate.removeWindow(view, handle.wm, handle.params, handle.displayId)
         return true
     }
+
+    /**
+     * Take the registered window of [view] off the screen without removing
+     * it, or put it back: for a surface that steps aside for another and
+     * comes back as it was (the capture sheet under a page of the floating
+     * workspace). Hidden, it is what a removed window is until the gate
+     * destroys it ([makeInert]): nothing composited, no touches, no keys,
+     * no outside-touch callbacks, and its surface kept. The surface is the
+     * point. Hiding the root view instead would release it, here beside the
+     * other surface's being created, which is what [WindowChurnGate] keeps
+     * apart; and a window left at its alpha, only untouchable, blocks the
+     * touches meant for another app's window under it on Android 12 and up
+     * (a permission prompt).
+     *
+     * Shown again, the window gets the alpha it had. Its flags are the
+     * caller's, which sets its own on the params before this call (the
+     * hide set three and cannot know what they were for).
+     *
+     * This is a third writer of a window's alpha beside a clean capture's
+     * blanking and the gate, so its place among them is settled here:
+     *  - a capture that starts while the window is hidden leaves it alone
+     *    ([prepareForCleanCapture] skips a window at alpha 0);
+     *  - a capture that blanked the window before it was hidden leaves it
+     *    hidden when it restores ([restoreAfterCapture]), and the alpha the
+     *    window comes back to is the one that capture found, not its blank;
+     *  - a window shown again while a capture of its display is in flight
+     *    stays blanked and comes back with that capture, as a window added
+     *    meanwhile does ([addOverlayWindow]);
+     *  - a window removed while hidden goes through the gate as one that
+     *    composited nothing.
+     * A view that is not registered, or already as asked: nothing.
+     */
+    fun setWindowHidden(view: View, hidden: Boolean) {
+        val handle = overlayWindows.firstOrNull { it.view === view } ?: return
+        if (handle.hidden == hidden) return
+        val params = handle.params
+        val inFlight = capturesInFlight[handle.displayId].orEmpty()
+        val blankedBy = inFlight.firstOrNull { capture -> capture.saved.any { it.handle === handle } }
+        if (hidden) {
+            handle.hiddenAlpha =
+                blankedBy?.saved?.first { it.handle === handle }?.originalAlpha ?: params.alpha
+            params.makeInert()
+        } else {
+            val back = checkNotNull(handle.hiddenAlpha)
+            handle.hiddenAlpha = null
+            val joins = blankedBy ?: inFlight.lastOrNull()
+            if (joins == null) {
+                params.alpha = back
+            } else if (blankedBy == null) {
+                joins.saved.add(SavedHandle(handle, back))
+            }
+        }
+        try {
+            handle.wm.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * A window placed as [OverlayPlacement.Content] is up on [displayId]:
+     * one of the surfaces the user works in over the game (a popover, the
+     * word lens, the floating workspace, an alert, the capture sheet). Each
+     * covers the display with a card, a scrim or a page of text somewhere
+     * in it, and every add states its placement, so a surface added later
+     * is counted here without a list of them to keep. An auto-translate
+     * that reads frames of the whole screen and shows its results in the
+     * detached window's page waits while one is up
+     * ([com.playtranslate.OverlayUiController.windowBusy]): its text would
+     * be read as the game's.
+     */
+    fun hasContentWindowOn(displayId: Int): Boolean =
+        overlayWindows.any { it.displayId == displayId && it.placement == OverlayPlacement.Content }
 
     /**
      * Add a 1×1 transparent watcher window on [displayId]. With
@@ -646,37 +850,78 @@ class OverlayHost(
      * blanking them would flicker every cycle when N displays are captured in
      * turn.
      *
-     * Uses [WindowManager.LayoutParams.alpha] (window-level, applied by
-     * SurfaceFlinger during composition) rather than [View.alpha] (applied
-     * during view drawing, which can lag a frame behind). Combined with the
-     * 2-vsync wait in the capture path, this reliably composites the
-     * overlay-free frame before capture.
+     * Two hides per window. [WindowManager.LayoutParams.alpha], as always:
+     * window-level, and what the rest of the app reads as "blanked". It
+     * reaches SurfaceFlinger through the window manager with nothing to say
+     * when, so it had only the capture path's two-frame count behind it,
+     * and that count lost (the floating menu in the first "Capture Screen"
+     * shot, 2026-11-28). And an empty frame drawn by the window itself
+     * ([CompositorAck.hide]), which SurfaceFlinger reports on: the returned
+     * state's [OverlayState.awaitHidden] is what a capture waits on before
+     * it shoots.
      *
      * Skips handles already at alpha=0 — they belong to a concurrent in-flight
-     * capture that hasn't restored yet. Including them would let our restore
-     * re-show overlays another capture still needs hidden.
+     * capture that hasn't restored yet, or are hidden without being removed
+     * ([setWindowHidden]). Including them would let our restore re-show
+     * overlays another capture still needs hidden, or one that is to stay
+     * hidden.
      */
     fun prepareForCleanCapture(displayId: Int): OverlayState {
+        // First what the blanking cannot reach: windows a registered view put
+        // up of its own (a text field's bar). Every window of the display,
+        // one already blanked by another capture included.
+        for (handle in overlayWindows.toList()) {
+            if (handle.displayId == displayId) (handle.view as? CleanCaptureAware)?.beforeCleanCapture()
+        }
         val saved = mutableListOf<SavedHandle>()
+        val reports = mutableListOf<HideReport>()
+        var unreported = false
+        // The windows skipped below as already blanked belong to a capture
+        // still in flight on this display: its reports are this one's too.
+        capturesInFlight[displayId]?.forEach { other ->
+            reports += other.reports
+            unreported = unreported || other.unreported
+        }
         for (handle in overlayWindows) {
             if (handle.displayId != displayId) continue
             if (handle.params.alpha == 0f) continue
             val originalAlpha = handle.params.alpha
             handle.params.alpha = 0f
-            try {
+            val blanked = try {
                 handle.wm.updateViewLayout(handle.view, handle.params)
-                saved += SavedHandle(handle, originalAlpha)
+                true
             } catch (_: Exception) {
                 // Roll back the params mutation so the in-memory state still
                 // reflects what's on screen.
                 handle.params.alpha = originalAlpha
+                false
             }
+            if (!blanked) continue
+            saved += SavedHandle(handle, originalAlpha)
+            // The window alpha above is on its way through the window
+            // manager with nothing to say when it lands. The empty frame
+            // asked for here is what SurfaceFlinger reports on.
+            val committed = if (handle.reportsCommit) CompositorAck.hide(handle.view) else null
+            if (committed != null) {
+                reports += HideReport(handle, handle.view.javaClass.simpleName, committed, reported = true)
+            } else {
+                unreported = true
+            }
+        }
+        // And what the registry no longer holds: a window just removed that
+        // may still be in the frames.
+        val leaving = WindowChurnGate.pendingHidesOn(displayId)
+        for (ghost in leaving) {
+            reports += HideReport(null, ghost.name, ghost.committed, ghost.reported)
+            if (!ghost.reported) unreported = true
         }
         val state = OverlayState(
             displayId,
             saved,
             blankedAnything = saved.isNotEmpty(),
-            uncompositedGhost = WindowChurnGate.hasUncompositedGhostOn(displayId),
+            uncompositedGhost = leaving.isNotEmpty(),
+            reports = reports,
+            unreported = unreported,
         )
         capturesInFlight.getOrPut(displayId) { mutableListOf() } += state
         return state
@@ -718,10 +963,20 @@ class OverlayHost(
                 WindowChurnGate.correctSnapshotAlpha(saved.handle.view, saved.originalAlpha)
                 continue
             }
+            // Hidden since this capture blanked it ([setWindowHidden]): it
+            // stays off the screen, and its own show gives it the alpha this
+            // capture found. Only the empty frame the blank asked of it is
+            // undone, or it would come back drawing nothing.
+            if (saved.handle.hidden) {
+                CompositorAck.show(saved.handle.view)
+                continue
+            }
             saved.handle.params.alpha = saved.originalAlpha
             try {
                 saved.handle.wm.updateViewLayout(saved.handle.view, saved.handle.params)
             } catch (_: Exception) {}
+            // The empty frame [CompositorAck.hide] asked of it, if it did.
+            CompositorAck.show(saved.handle.view)
         }
     }
 
@@ -739,6 +994,14 @@ class OverlayHost(
 
     companion object {
         private const val TAG = "OverlayHost"
+
+        /** The capture paths' own log tag, so one `logcat -s` shows a
+         *  capture's hide next to its "OVERLAY HIDDEN" line. */
+        private const val HIDE_LOG_TAG = "DetectionLog"
+
+        /** The frames a clean capture waits whatever is reported
+         *  ([OverlayState.awaitHidden]). */
+        private const val FLOOR_FRAMES = 2
 
         /** Passes a [refresh] runs while windows keep moving. Derivations go
          *  one level deep (the spinner, sonar intro and menu from the icon;

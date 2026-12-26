@@ -16,12 +16,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.playtranslate.MainActivity
 import com.playtranslate.OcrManager
 import com.playtranslate.Prefs
+import com.playtranslate.audio.FakeSpeech
+import com.playtranslate.audio.AudioRequest
 import com.playtranslate.R
 import com.playtranslate.displaySizePx
+import com.playtranslate.language.SourceLangId
 import com.playtranslate.language.TokenSpan
 import com.playtranslate.overlay.OverlayHost
 import com.playtranslate.overlay.OwnWindows
 import com.playtranslate.overlayThemedContext
+import com.playtranslate.themeColor
 import com.playtranslate.translation.FakeCompleterBackend
 import com.playtranslate.translation.TranslationBackendRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -51,9 +55,10 @@ import java.time.Duration
  * up closes it, a tap off every word closes a card and is the host's with
  * none); a card that ends by its own means ends the presentation, one the
  * session closes does not; Back closes a card and is the host's with none;
- * the controller lights, moves and selects, the card never taking it. A card
- * cites the capture's frame whether it came with the lines or after the card
- * opened.
+ * the controller lights, moves and selects, and with a controller attached
+ * the card takes it, its cursor on its first row when A opened it, until B
+ * closes the card and hands it back to the boxes. A card cites the capture's
+ * frame whether it came with the lines or after the card opened.
  */
 @RunWith(RobolectricTestRunner::class)
 class WordLookupSessionTest {
@@ -65,6 +70,11 @@ class WordLookupSessionTest {
     private val view = WordBoxesView(overlayThemedContext(ctx))
     private var ended = 0
     private val settled = mutableListOf<Boolean>()
+
+    /** Whether the host keeps the presentation through a page the card
+     *  opened, and how often it was asked. */
+    private var keepsForPage = false
+    private var pagesOpened = 0
     private var tokenizer: suspend (String) -> List<TokenSpan> = { text ->
         text.split(' ').filter { it.isNotEmpty() }.map { TokenSpan(it, it) }
     }
@@ -72,17 +82,20 @@ class WordLookupSessionTest {
     /** Built on first use, so a test can attach a controller first. */
     private val session by lazy {
         WordLookupSession(
-            context = ctx,
-            displayCtx = ctx,
-            wm = wm,
-            overlayHost = host,
-            displayId = Display.DEFAULT_DISPLAY,
+            kit = LookupLensKit.overGame(
+                context = ctx,
+                displayCtx = ctx,
+                wm = wm,
+                overlayHost = host,
+                displayId = Display.DEFAULT_DISPLAY,
+            ),
             density = ctx.resources.displayMetrics.density,
             view = view,
             scope = scope,
             tokenize = { tokenizer(it) },
             onEnded = { ended++ },
             onBoxesSettled = { settled += it },
+            onPageOpened = { pagesOpened++; keepsForPage },
         )
     }
 
@@ -105,6 +118,8 @@ class WordLookupSessionTest {
         scope.cancel()
         host.removeAll()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        FakeSpeech.uninstall()
+        Prefs(ctx).autoPlayWords = false
     }
 
     // ── harness ──────────────────────────────────────────────────────────
@@ -121,6 +136,9 @@ class WordLookupSessionTest {
     private fun highlighted(): Int? = view.field("highlighted")
 
     private fun cursor(): Int? = session.field("cursor")
+
+    /** The words whose outlines are drawn. */
+    private fun outlined(): List<String> = view.outlinedBoxes.map { it.surface }
 
     private fun lens(): MagnifierLens = session.field("magnifier")
 
@@ -208,6 +226,38 @@ class WordLookupSessionTest {
         load(helloWorld)
 
         assertEquals(1, selected())
+        assertEquals("and its word is still the only one outlined", listOf("world"), outlined())
+        assertEquals(0, ended)
+    }
+
+    @Test fun `a reload that puts another word where the card's word was closes the card, and the presentation goes on`() {
+        load(helloWorld)
+        session.onTapAt(260f, 315f)
+        val lens = cardUp()
+        assertEquals(1, selected())
+
+        // The same frame read again, differently.
+        load(line("world hello", 300, (0 until 11).map { 100 + it * 20 }))
+
+        assertNull("the box at the card's index is another word's", selected())
+        assertNull(highlighted())
+        assertFalse("the card is gone", lens.isInteractive)
+        assertEquals("every word of the new read is outlined", listOf("world", "hello"), outlined())
+        assertEquals("closed by the session, so the presentation goes on", 0, ended)
+        assertTrue("and a tap picks a word of the new read", session.onTapAt(150f, 315f))
+        assertEquals(0, selected())
+    }
+
+    @Test fun `a reload with no box left at the card's place closes the card`() {
+        load(helloWorld)
+        session.onTapAt(260f, 315f)
+        val lens = cardUp()
+
+        load(line("hello", 300, (0 until 5).map { 100 + it * 20 }))
+
+        assertNull(selected())
+        assertFalse("the card is gone, not left up with no word", lens.isInteractive)
+        assertEquals(listOf("hello"), outlined())
         assertEquals(0, ended)
     }
 
@@ -289,6 +339,53 @@ class WordLookupSessionTest {
         assertEquals(0, ended)
     }
 
+    // ── outlines ─────────────────────────────────────────────────────────
+
+    @Test fun `with a card up only its word is outlined, the outline moving with the card, and every word again once it closes`() {
+        load(helloWorld)
+        assertEquals("every word, before one is picked", listOf("hello", "world"), outlined())
+
+        session.onTapAt(150f, 315f)
+        assertEquals(listOf("hello"), outlined())
+
+        assertTrue("a word whose outline is hidden still takes a tap", session.onTapAt(260f, 315f))
+        assertEquals(listOf("world"), outlined())
+
+        session.onTapAt(600f, 600f)
+        assertEquals(listOf("hello", "world"), outlined())
+    }
+
+    @Test fun `the controller cursor on a word, with no card up, hides no outline`() {
+        load(helloWorld)
+
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+
+        assertEquals(0, highlighted())
+        assertEquals(listOf("hello", "world"), outlined())
+    }
+
+    @Test fun `a cursor moved off the word whose card is up is outlined with it, and no other word`() {
+        // Two rows of two words; the card on "bb", at the first row's end.
+        load(
+            line("aa bb", 300, listOf(100, 120, 0, 600, 620)),
+            line("cc dd", 340, listOf(160, 180, 0, 700, 720)),
+        )
+        session.onTapAt(610f, 315f)
+        assertEquals(1, selected())
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("the first press starts on the card's word", listOf("bb"), outlined())
+
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+
+        assertEquals(0, cursor())
+        assertEquals("the card stays on its word", 1, selected())
+        assertEquals(listOf("aa", "bb"), outlined())
+
+        press(KeyEvent.KEYCODE_BUTTON_A)
+        assertEquals("the card moved to the cursor's word", 0, selected())
+        assertEquals(listOf("aa"), outlined())
+    }
+
     @Test fun `on two screens a word's card leaves the app's page to the capture`() {
         // The app in front on a second screen, where a drag's lookup sends
         // its sentence to the page.
@@ -318,18 +415,43 @@ class WordLookupSessionTest {
     // sentence its lookup cut out of the line's group) and raises the
     // "needs an AI model" alert itself.
 
+    @Test fun `with the Words setting on, a word's card speaks the word as it comes up, and with it off says nothing`() {
+        val speech = FakeSpeech().also { it.install() }
+        cardOnHello()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("off until the user turns it on", speech.played.isEmpty())
+
+        // The card closed, the setting on, and the same word tapped again.
+        session.onTapAt(150f, 315f)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("precondition: a tap on the card's own word closed it", lens().isInteractive)
+        Prefs(ctx).autoPlayWords = true
+        cardOnHello()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            "the lookup's release path, which the drag lens shares",
+            listOf(Triple("hello", AudioRequest.Kind.WORD, SourceLangId.EN)),
+            speech.played.map { Triple(it.surface, it.kind, it.lang) },
+        )
+    }
+
     /** The card up on "hello" by the real lookup, its row laid out. */
     private fun cardOnHello(): DefRow.Word {
         Prefs(ctx).sourceLang = "en"
         load(helloWorld)
         session.onTapAt(150f, 315f)
+        awaitCard()
+        return lens().shownRowsForTest().filterIsInstance<DefRow.Word>().first()
+    }
+
+    /** Wait out the real lookup until its card is up and sticky. */
+    private fun awaitCard() {
         val deadline = System.currentTimeMillis() + 3000
         while (!lens().isInteractive && System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
         assertTrue("precondition: the card came up", lens().isInteractive)
-        return lens().shownRowsForTest().filterIsInstance<DefRow.Word>().first()
     }
 
     private fun alertTexts(): List<String> {
@@ -383,6 +505,21 @@ class WordLookupSessionTest {
         assertEquals(1, ended)
         val texts = alertTexts()
         assertTrue("the alert the Ask section raises: $texts", ctx.getString(R.string.ask_no_llm_title) in texts)
+        // Its button in the accent and the accent's text colour, as the alert
+        // resolves its own colours: the card hands it the service's context,
+        // whose theme has none of the app's.
+        val button = alertButton(ctx.getString(R.string.ask_no_llm_open_services)) as android.widget.Button
+        val themed = overlayThemedContext(ctx)
+        // A zero fill is drawn as no fill at all, a transparent colour.
+        val fill = when (val bg = button.background) {
+            is android.graphics.drawable.GradientDrawable -> bg.color!!.defaultColor
+            is android.graphics.drawable.ColorDrawable -> bg.color
+            else -> error("unexpected background $bg")
+        }
+        assertEquals(
+            themed.themeColor(R.attr.ptAccent) to themed.themeColor(R.attr.ptAccentOn),
+            fill to button.currentTextColor,
+        )
 
         // Its button opens Translation services, as a new task: there is no
         // activity of ours under an over-game card to start it from.
@@ -435,6 +572,113 @@ class WordLookupSessionTest {
         assertEquals(1, ended)
     }
 
+    // The card's own action closes it before what it opens is up
+    // ([DragLookupController.onLaunching]'s bracket): its end waits there.
+
+    /** The card's action closes it and puts [kind] up, or nothing with
+     *  null, as the lens's actions report it. */
+    private fun cardLaunches(kind: SourceLensActions.LaunchKind?) {
+        lookup().onLaunching!!.invoke(true)
+        lookup().onSettled!!.invoke()
+        assertEquals("nothing ends before the action says what it put up", 0, ended)
+        kind?.let { lookup().onLaunched!!.invoke(it) }
+        lookup().onLaunching!!.invoke(false)
+    }
+
+    // Mutations: the presentation ends as the card goes, before the page
+    // is up; it ends at the action's return, the page kept or not; the
+    // card's word stays selected, and the boxes come back with one outline.
+    @Test fun `a card that goes for a page its host steps aside for leaves the presentation up, no word selected`() {
+        keepsForPage = true
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+
+        cardLaunches(SourceLensActions.LaunchKind.Page)
+
+        assertEquals(1, pagesOpened)
+        assertEquals("the presentation goes on", 0, ended)
+        assertNull(selected())
+        assertEquals("every word is outlined again", listOf("hello", "world"), outlined())
+        assertTrue("and takes the next tap", session.onTapAt(270f, 315f))
+        assertEquals(1, selected())
+    }
+
+    // Mutation: a page ends nothing whoever hosts the card, and a host
+    // that does not step aside is left with its boxes over the page.
+    @Test fun `a page its host does not step aside for ends the presentation`() {
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+
+        cardLaunches(SourceLensActions.LaunchKind.Page)
+
+        assertEquals(1, pagesOpened)
+        assertEquals(1, ended)
+    }
+
+    // Mutations: an Activity is taken for a page, and the host is asked to
+    // step aside for a screen that never brings it back; the end held for
+    // the launch is dropped, and the boxes stay over the Activity.
+    @Test fun `a card that goes for an Activity ends the presentation, whatever the host does for a page`() {
+        keepsForPage = true
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+
+        cardLaunches(SourceLensActions.LaunchKind.Anki)
+
+        assertEquals("no page was opened", 0, pagesOpened)
+        assertEquals(1, ended)
+        // The end is no longer held: a page reported later (a held
+        // one-tap's editor) is not taken for this card's.
+        lookup().onLaunched!!.invoke(SourceLensActions.LaunchKind.Page)
+        assertEquals(0, pagesOpened)
+    }
+
+    // Mutation: an action that closed the card and put nothing up leaves
+    // the presentation up with a word selected and no card.
+    @Test fun `a card closed by an action that put nothing up ends the presentation`() {
+        keepsForPage = true
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+
+        cardLaunches(null)
+
+        assertEquals(1, ended)
+    }
+
+    // An action that returns with the card still up (a row with no
+    // sentence to open). Mutations: its return ends the presentation; the
+    // bracket stays open, and the card's next end by its own means is held
+    // for ever.
+    @Test fun `an action that leaves the card up ends nothing, and the card's own end after it still ends the presentation`() {
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+
+        lookup().onLaunching!!.invoke(true)
+        lookup().onLaunching!!.invoke(false)
+
+        assertEquals(0, ended)
+        assertEquals(0, selected())
+        lookup().onSettled!!.invoke()
+        assertEquals(1, ended)
+    }
+
+    // A held one-tap's editor, opened late for a card type that needs
+    // mapping: the card went long before, outside any bracket. Mutation:
+    // the late page is taken for this card's, and the host steps aside
+    // for it with a presentation that has already ended.
+    @Test fun `a page reported with no end held is not the card's`() {
+        keepsForPage = true
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+        lookup().onSettled!!.invoke()
+        assertEquals(1, ended)
+
+        lookup().onLaunched!!.invoke(SourceLensActions.LaunchKind.Page)
+
+        assertEquals(0, pagesOpened)
+        assertEquals(1, ended)
+    }
+
     @Test fun `a card the session closes ends nothing`() {
         load(helloWorld)
         session.onTapAt(150f, 315f)
@@ -460,6 +704,7 @@ class WordLookupSessionTest {
 
         assertNull("the card's word is cleared", selected())
         assertNull("and no longer lit", highlighted())
+        assertEquals("every word is outlined again", listOf("hello", "world"), outlined())
         assertFalse("the card is gone", lens.isInteractive)
         assertFalse("with none, Back is the host's", session.onBack())
         assertEquals(0, ended)
@@ -541,7 +786,7 @@ class WordLookupSessionTest {
         assertEquals("down crosses to the next row", 3, cursor())
     }
 
-    @Test fun `A on the word whose card is up closes it, and A on another word moves the card there`() {
+    @Test fun `with no controller attached, A on the word whose card is up closes it, and A on another word moves the card there`() {
         load(helloWorld)
         press(KeyEvent.KEYCODE_DPAD_RIGHT)
         press(KeyEvent.KEYCODE_BUTTON_A)
@@ -557,20 +802,270 @@ class WordLookupSessionTest {
         assertEquals(0, ended)
     }
 
-    @Test fun `with a controller attached the card leaves the controller to the boxes`() {
+    /** A gamepad attached, as a handheld's built-in controls are. */
+    private fun controllerAttached() {
         val pad = ShadowInputDevice.makeInputDeviceNamed("pad")
         ReflectionHelpers.setField(pad, "mId", 42)
         ReflectionHelpers.setField(pad, "mSources", InputDevice.SOURCE_GAMEPAD)
         shadowOf(ctx.getSystemService(InputManager::class.java)).addInputDevice(pad)
-        load(helloWorld)
-        session.onTapAt(150f, 315f)
-        val lens = cardUp()
+    }
 
-        assertFalse("the card does not take the controller", lens.isConsumingController)
-        // So A reaches the boxes: the first press puts the cursor on the
-        // card's word, the next closes its card.
+    /** With a controller attached, A on "hello": its card up by the real
+     *  lookup. */
+    private fun cardByController() {
+        controllerAttached()
+        Prefs(ctx).sourceLang = "en"
+        load(helloWorld)
         press(KeyEvent.KEYCODE_DPAD_RIGHT)
         press(KeyEvent.KEYCODE_BUTTON_A)
+        awaitCard()
+    }
+
+    /** B on the card's own window, where the keys go while it holds them. */
+    private fun pressBOnCard() {
+        val window = requireNotNull(lens().rootViewForTest())
+        window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B))
+        window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun `with a controller attached, the card A opens takes the controller, its cursor on its first row`() {
+        cardByController()
+
+        assertTrue("the card holds the controller", lens().isConsumingController)
+        lens().layoutRowsForTest(ROW_CSS_PX)
+        val first = lens().navRowsForTest().first()
+        assertEquals("the next A opens the word", first to DefAction.OPEN, lens().cursorForTest())
+    }
+
+    @Test fun `a card a tap opens takes the controller too, its cursor waiting for the first press`() {
+        controllerAttached()
+        cardOnHello()
+
+        assertTrue(lens().isConsumingController)
+        lens().layoutRowsForTest(ROW_CSS_PX)
+        assertNull(lens().cursorForTest())
+    }
+
+    @Test fun `B on the card closes the card alone, and the boxes have the controller again on the same word`() {
+        cardByController()
+
+        pressBOnCard()
+
+        assertFalse("the card is gone", lens().isInteractive)
+        assertNull("its word is no longer selected", selected())
+        assertEquals("the presentation goes on", 0, ended)
+        assertTrue("the boxes stay", session.hasBoxes)
+        assertEquals("the cursor is on the word it was on", 0, cursor())
+        assertEquals("and lit", 0, highlighted())
+        assertEquals("among every word's outline again", listOf("hello", "world"), outlined())
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("the D-pad moves it on from there", 1, cursor())
+        assertFalse("with no card up, Back is the host's", session.onBack())
+    }
+
+    // ── a host whose picture moves, and a word known before the read ─────
+
+    /** [helloWorld] moved by ([dx], [dy]): the same line, shown elsewhere. */
+    private fun moved(dx: Int, dy: Int) = line("hello world", 300 + dy, (0 until 11).map { 100 + dx + it * 20 })
+
+    @Test fun `the same lines moved on screen are boxed where they are now, at once, without tokenizing again`() {
+        var tokenized = 0
+        tokenizer = { text -> tokenized++; text.split(' ').filter { it.isNotEmpty() }.map { TokenSpan(it, it) } }
+        load(helloWorld)
+        assertEquals(1, tokenized)
+        settled.clear()
+
+        assertTrue(session.relocate(listOf(moved(dx = 40, dy = 100))))
+
+        assertFalse("no tokenization to wait for", session.pending)
+        assertEquals(1, tokenized)
+        assertEquals(listOf("hello", "world"), view.shownBoxes.map { it.surface })
+        assertEquals("the boxes are on the moved line", 400f - 3f * ctx.resources.displayMetrics.density, view.shownBoxes[0].rect.top)
+        assertTrue("a tap where the word is now picks it", session.onTapAt(190f, 415f))
+        assertEquals(0, selected())
+        assertEquals("the first load's settle is the only one reported", emptyList<Boolean>(), settled)
+    }
+
+    @Test fun `moving the lines closes a card, whose word has moved from under it`() {
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+        assertEquals(0, selected())
+
+        assertTrue(session.relocate(listOf(moved(dx = 0, dy = 100))))
+
         assertNull(selected())
+        assertNull(highlighted())
+        assertEquals(listOf("hello", "world"), outlined())
+        assertEquals("closed by the session, so the presentation goes on", 0, ended)
+    }
+
+    @Test fun `other lines are not moved but loaded`() {
+        load(helloWorld)
+        val other = line("goodbye world", 300, (0 until 13).map { 100 + it * 20 })
+        assertFalse("another text is another read", session.relocate(listOf(other)))
+        assertEquals(listOf("hello", "world"), view.shownBoxes.map { it.surface })
+
+        session.load(listOf(other), null, 0L)
+        settle()
+        assertEquals(listOf("goodbye", "world"), view.shownBoxes.map { it.surface })
+    }
+
+    @Test fun `lines moved while their tokens are on the way keep the one tokenization, which lands where they are now`() {
+        val gate = CompletableDeferred<Unit>()
+        var tokenized = 0
+        tokenizer = { text ->
+            tokenized++
+            gate.await()
+            text.split(' ').filter { it.isNotEmpty() }.map { TokenSpan(it, it) }
+        }
+        session.load(listOf(helloWorld), null, 0L)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(session.pending)
+
+        // A gesture moves them frame after frame while they are tokenized.
+        assertTrue(session.relocate(listOf(moved(dx = 10, dy = 30))))
+        assertTrue(session.relocate(listOf(moved(dx = 20, dy = 60))))
+        assertTrue(session.relocate(listOf(moved(dx = 40, dy = 100))))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("still the first tokenization", session.pending)
+        assertTrue("nothing drawn before the tokens are in", view.shownBoxes.isEmpty())
+
+        gate.complete(Unit)
+        settle()
+
+        assertEquals("tokenized once", 1, tokenized)
+        assertEquals(listOf("hello", "world"), view.shownBoxes.map { it.surface })
+        assertEquals("at the last place they were moved to", 400f - 3f * ctx.resources.displayMetrics.density, view.shownBoxes[0].rect.top)
+        assertEquals(listOf(true), settled)
+    }
+
+    @Test fun `a word known by its text is found nearest to where it was picked, then under the point, then not at all`() {
+        // "world" twice: 220..320 on the first line, 100..200 on the second.
+        val second = line("world hello", 400, (0 until 11).map { 100 + it * 20 })
+        load(helloWorld, second)
+        val radius = 96f * ctx.resources.displayMetrics.density
+
+        assertEquals("the one on the first line", 1, session.boxFor("world", 270f, 320f, radius))
+        assertEquals("the one on the second line", 2, session.boxFor("world", 150f, 410f, radius))
+        assertEquals(
+            "a text this read does not have falls back to the word under the point",
+            0, session.boxFor("absent", 150f, 315f, radius),
+        )
+        assertNull("no such text and no word there", session.boxFor("absent", 900f, 900f, radius))
+        assertNull("the text exists, but too far from the point to be the same word", session.boxFor("hello", 900f, 900f, 10f))
+    }
+
+    @Test fun `a word sought by its text is measured against a slanted box as it is drawn, not the upright rectangle around it`() {
+        // "w" on a line turned 20 degrees about (250, 120), 300 long and 40
+        // tall in its own frame: its left end rises, its right end drops,
+        // and the upright rectangle around it reaches down to y = 190.
+        val slanted = OcrManager.OcrLine(
+            text = "w", bounds = Rect(100, 50, 400, 190),
+            angleDeg = 20f, orientedWidth = 300f, orientedHeight = 40f,
+        )
+        // The same word upright, under that rectangle's empty bottom-left corner.
+        val upright = line("w", 200, listOf(100))
+        load(slanted, upright)
+        val radius = 96f * ctx.resources.displayMetrics.density
+
+        // (140, 185) is inside the slanted word's rectangle but some 75 px
+        // from the word itself, and 15 px above the upright one.
+        assertEquals(1, session.boxFor("w", 140f, 185f, radius))
+        assertEquals("on the slanted word's own raised end", 0, session.boxFor("w", 140f, 80f, radius))
+    }
+
+    @Test fun `opening a found word is a tap on it`() {
+        load(helloWorld)
+        session.open(1)
+        assertEquals(1, selected())
+        assertEquals(1, highlighted())
+    }
+
+    @Test fun `a host that keeps the boxes up when a card ends drops only the selection`() {
+        load(helloWorld)
+        session.onTapAt(150f, 315f)
+        session.deselect()
+        assertNull(selected())
+        assertNull(highlighted())
+        assertEquals("every word is outlined again", listOf("hello", "world"), outlined())
+        assertTrue("the boxes stay", session.hasBoxes)
+        assertTrue("and take the next tap", session.onTapAt(270f, 315f))
+        assertEquals(1, selected())
+    }
+
+    @Test fun `a session hosted in an activity builds its card from the activity's own windows`() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val inApp = WordLookupSession(
+            kit = LookupLensKit.inActivity(activity),
+            density = ctx.resources.displayMetrics.density,
+            view = WordBoxesView(overlayThemedContext(ctx)),
+            scope = scope,
+            tokenize = { tokenizer(it) },
+            onEnded = {},
+            onBoxesSettled = {},
+        )
+        try {
+            inApp.load(listOf(helloWorld), null, 0L)
+            val deadline = System.currentTimeMillis() + 3000
+            while (inApp.pending && System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            assertTrue(inApp.onTapAt(150f, 315f))
+            assertTrue(inApp.hasCard)
+            assertFalse(
+                "no overlay window is involved",
+                host.hasContentWindowOn(Display.DEFAULT_DISPLAY),
+            )
+        } finally {
+            inApp.release()
+        }
+    }
+
+    @Test fun `a host's shoulder hook reaches its card, and without one L1 and R1 on the card go unhandled`() {
+        load(helloWorld)
+        val window = requireNotNull(cardUp().rootViewForTest())
+        assertFalse(
+            "no hook, as the two-screen window builds it",
+            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_R1)),
+        )
+        assertFalse(window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_R1)))
+
+        val steps = mutableListOf<Boolean>()
+        val hooked = WordLookupSession(
+            kit = LookupLensKit.overGame(
+                context = ctx,
+                displayCtx = ctx,
+                wm = wm,
+                overlayHost = host,
+                displayId = Display.DEFAULT_DISPLAY,
+            ),
+            density = ctx.resources.displayMetrics.density,
+            view = WordBoxesView(overlayThemedContext(ctx)),
+            scope = scope,
+            tokenize = { tokenizer(it) },
+            onEnded = {},
+            onBoxesSettled = {},
+            onShoulderKey = { steps += it },
+        )
+        try {
+            val card: MagnifierLens = hooked.field("magnifier")
+            val screen = ctx.displaySizePx()
+            assertTrue(card.show(150, 300, screen.x, screen.y, anchorHeight = 30))
+            assertTrue(card.makeInteractive())
+            val hookedWindow = requireNotNull(card.rootViewForTest())
+            assertTrue(hookedWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_L1)))
+            assertTrue(hookedWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_L1)))
+            assertEquals("L1: the left", listOf(false), steps)
+        } finally {
+            hooked.release()
+        }
+    }
+
+    private companion object {
+        /** A laid-out row's height in the page's CSS px
+         *  ([MagnifierLens.layoutRowsForTest]). */
+        const val ROW_CSS_PX = 300
     }
 }

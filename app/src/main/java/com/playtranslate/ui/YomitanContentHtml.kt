@@ -20,12 +20,16 @@ import com.google.gson.JsonParser
  * its declaration and inject properties outside the whitelist (the CSSOM
  * would reject such values too — Yomitan assigns per-property).
  *
- * Deliberate degradations, all graceful: `?`-internal cross-references
- * unwrap to their text (no in-app search surface to navigate), and an
- * image's collapse/appearance dance is reduced to the image itself with
- * declared sizing. External http(s) links are real anchors — in-app the
- * WebView's client routes the tap to the system browser instead of
- * navigating.
+ * Deliberate degradations, all graceful: an image's collapse/appearance
+ * dance is reduced to the image itself with declared sizing (an Anki card
+ * marks one its dictionary calls monochrome, [MONOCHROME], and nothing
+ * more). External
+ * http(s) links are real anchors — in-app the WebView's client routes the
+ * tap to the system browser instead of navigating. A dictionary's link to
+ * another of its words (`?query=…`) is a link only where the caller follows
+ * them ([References]): there it carries the action the page reports its
+ * tap by ([DefAction.reference]) and no href, so nothing navigates.
+ * Everywhere else, on an Anki card among them, its text stands alone.
  */
 internal object YomitanContentHtml {
 
@@ -33,14 +37,52 @@ internal object YomitanContentHtml {
      *  media URLs are `$MEDIA_ORIGIN/media/<dictId>/<zip-relative path>`. */
     const val MEDIA_ORIGIN = "https://pt-media.internal"
 
+    /**
+     * Handed to [glossaryHtml] by a caller that follows a dictionary's
+     * links to its other words: one for everything drawn into one row, since
+     * it numbers the row's links as they are written
+     * ([DefAction.reference]).
+     */
+    class References {
+        internal var next = 0
+    }
+
+    /** Where a glossary's images are on the surface it is drawn for. */
+    sealed interface Images {
+        /** A definitions page of the app: each image at its address under
+         *  [MEDIA_ORIGIN], which the page's WebView answers from the
+         *  database. */
+        data object Page : Images
+
+        /** An Anki card: each image under the name the Anki app holds it
+         *  by ([CardDictImages]). An image with no name there writes
+         *  nothing; every other node is drawn as usual. */
+        class Card(val names: CardDictImages) : Images
+    }
+
+    /**
+     * What a card's image carries when its dictionary marks it
+     * monochrome: a shape meant to be drawn in the text's colour. A card
+     * draws the file as it is, so a field that holds one also ships the
+     * rule that keeps it visible on a dark card
+     * ([AnkiCardCss.MONOCHROME_NIGHT_STYLE]). Never written on a page.
+     */
+    const val MONOCHROME = " data-appearance=\"monochrome\""
+
+    /** Whether [html], a glossary drawn for a card, holds a [MONOCHROME]
+     *  image. Text and attribute values are escaped, so the raw quotes
+     *  stand only where [imageHtml] wrote them. */
+    fun drawsMonochrome(html: String): Boolean = MONOCHROME in html
+
     /** Converts one glossary array's JSON to HTML; null when [glossaryJson]
      *  doesn't parse (caller falls back to the flat text). */
     fun glossaryHtml(
         glossaryJson: String,
         dictId: String,
-        /** False for Anki cards (no media pipeline v1): img nodes emit
-         *  nothing; every other node renders as usual. */
-        includeImages: Boolean = true,
+        images: Images = Images.Page,
+        /** Non-null where a link to another word is followed
+         *  ([References]); null leaves such a link as its text. */
+        references: References? = null,
     ): String? {
         val root = try {
             JsonParser.parseString(glossaryJson)
@@ -50,15 +92,16 @@ internal object YomitanContentHtml {
         if (!root.isJsonArray) return null
         val items = root.asJsonArray
             .mapNotNull { item ->
-                itemHtml(item, dictId, includeImages)
+                itemHtml(item, dictId, images, references)
                     .takeIf { h -> h.isNotBlank() }
-                    // Card mode: an image nested in a container survives
-                    // image-stripping as a TEXT-LESS wrapper — drop the
-                    // item like the top-level image case so a wrapper-only
-                    // glossary returns null and callers keep the flat
-                    // fallback (Codex P2). In-app (includeImages) an
-                    // image IS content, so no text gate there.
-                    ?.takeIf { h -> includeImages || hasTextContent(h) }
+                    // On a card an image with no name writes nothing, and
+                    // one nested in a container then leaves a wrapper with
+                    // no text and no image: drop the item, so a glossary
+                    // of such wrappers returns null and the caller keeps
+                    // the flat text (Codex P2). An image that is drawn IS
+                    // content, on a card as on a page, where every image
+                    // is drawn and nothing is gated.
+                    ?.takeIf { h -> images is Images.Page || hasTextContent(h) || IMAGE_OPEN in h }
             }
         if (items.isEmpty()) return null
         return items.joinToString("") { "<div class=\"gloss-item\">$it</div>" }
@@ -66,15 +109,20 @@ internal object YomitanContentHtml {
 
     // ── Glossary items ──────────────────────────────────────────────────
 
-    private fun itemHtml(item: JsonElement, dictId: String, includeImages: Boolean): String = when {
+    private fun itemHtml(
+        item: JsonElement,
+        dictId: String,
+        images: Images,
+        refs: References?,
+    ): String = when {
         item.isJsonPrimitive && item.asJsonPrimitive.isString -> multiline(item.asString)
         item.isJsonObject -> {
             val obj = item.asJsonObject
             when (str(obj, "type")) {
                 "text" -> multiline(str(obj, "text").orEmpty())
-                "image" -> if (includeImages) imageHtml(obj, dictId) else ""
+                "image" -> imageHtml(obj, dictId, images)
                 "structured-content" ->
-                    obj.get("content")?.let { nodeHtml(it, dictId, includeImages) }.orEmpty()
+                    obj.get("content")?.let { nodeHtml(it, dictId, images, refs) }.orEmpty()
                 else -> ""
             }
         }
@@ -83,22 +131,27 @@ internal object YomitanContentHtml {
 
     // ── Structured-content nodes ────────────────────────────────────────
 
-    private fun nodeHtml(node: JsonElement, dictId: String, includeImages: Boolean): String = when {
+    private fun nodeHtml(
+        node: JsonElement,
+        dictId: String,
+        images: Images,
+        refs: References?,
+    ): String = when {
         node.isJsonPrimitive && node.asJsonPrimitive.isString -> multiline(node.asString)
-        node.isJsonArray -> node.asJsonArray.joinToString("") { nodeHtml(it, dictId, includeImages) }
-        node.isJsonObject -> elementHtml(node.asJsonObject, dictId, includeImages)
+        node.isJsonArray -> node.asJsonArray.joinToString("") { nodeHtml(it, dictId, images, refs) }
+        node.isJsonObject -> elementHtml(node.asJsonObject, dictId, images, refs)
         else -> ""
     }
 
     /** The closed tag switch. Unknown tags render NOTHING (their content
      *  included) — matching Yomitan, where an unrecognized tag returns null
      *  and the node is dropped. */
-    private fun elementHtml(obj: JsonObject, dictId: String, includeImages: Boolean): String {
+    private fun elementHtml(obj: JsonObject, dictId: String, images: Images, refs: References?): String {
         return when (val tag = str(obj, "tag")) {
             "br" -> "<br>"
 
             "ruby", "rt", "rp", "table", "thead", "tbody", "tfoot", "tr" -> {
-                val html = container(tag, obj, dictId, includeImages, attrs(obj, style = false, title = false))
+                val html = container(tag, obj, dictId, images, refs, attrs(obj, style = false, title = false))
                 if (tag == "table") "<div class=\"gloss-sc-table-container\">$html</div>" else html
             }
 
@@ -106,28 +159,38 @@ internal object YomitanContentHtml {
                 val extra = StringBuilder()
                 int(obj, "colSpan")?.takeIf { it > 1 }?.let { extra.append(" colspan=\"$it\"") }
                 int(obj, "rowSpan")?.takeIf { it > 1 }?.let { extra.append(" rowspan=\"$it\"") }
-                container(tag, obj, dictId, includeImages, attrs(obj, style = true, title = false) + extra.toString())
+                container(tag, obj, dictId, images, refs, attrs(obj, style = true, title = false) + extra.toString())
             }
 
             "span", "div", "ol", "ul", "li", "details", "summary" -> {
                 val extra = if (tag == "details" && obj.get("open")?.takeIf { it.isJsonPrimitive }
                         ?.asJsonPrimitive?.let { it.isBoolean && it.asBoolean } == true
                 ) " open" else ""
-                container(tag, obj, dictId, includeImages, attrs(obj, style = true, title = true) + extra)
+                container(tag, obj, dictId, images, refs, attrs(obj, style = true, title = true) + extra)
             }
 
-            "img" -> if (includeImages) imageHtml(obj, dictId) else ""
+            "img" -> imageHtml(obj, dictId, images)
 
             "a" -> {
-                val content = obj.get("content")?.let { nodeHtml(it, dictId, includeImages) }.orEmpty()
+                val content = obj.get("content")?.let { nodeHtml(it, dictId, images, refs) }.orEmpty()
                 val href = str(obj, "href").orEmpty()
+                val reference = if (refs != null) referenceOf(href) else null
                 when {
                     // External links: real anchors. In-app the WebView's
                     // client hands the tap to the system browser; on Anki
                     // cards the reviewer's own link handling applies.
                     href.startsWith("http:") || href.startsWith("https:") ->
                         "<a class=\"gloss-link\" href=\"${esc(href)}\">$content</a>"
-                    // Internal search links (Yomitan's ?query=…): the
+                    // A link to another word (Yomitan's ?query=…), where the
+                    // caller follows them: no href, so the page reports its
+                    // tap as the row's action and nothing navigates. The
+                    // link's own language rides along, as on any element.
+                    reference != null && refs != null -> {
+                        val act = DefAction.reference(refs.next++, reference.term, reference.reading)
+                        val lang = str(obj, "lang")?.takeIf { LANG.matches(it) }?.let { " lang=\"$it\"" }.orEmpty()
+                        "<a class=\"gloss-link\" role=\"link\" data-act=\"${esc(act)}\"$lang>$content</a>"
+                    }
+                    // Elsewhere, and for any other internal link: the
                     // cross-reference text stands alone.
                     else -> content
                 }
@@ -141,10 +204,11 @@ internal object YomitanContentHtml {
         tag: String,
         obj: JsonObject,
         dictId: String,
-        includeImages: Boolean,
+        images: Images,
+        refs: References?,
         attributes: CharSequence,
     ): String {
-        val content = obj.get("content")?.let { nodeHtml(it, dictId, includeImages) }.orEmpty()
+        val content = obj.get("content")?.let { nodeHtml(it, dictId, images, refs) }.orEmpty()
         return "<$tag class=\"gloss-sc-$tag\"$attributes>$content</$tag>"
     }
 
@@ -169,11 +233,48 @@ internal object YomitanContentHtml {
         return sb.toString()
     }
 
-    private fun imageHtml(obj: JsonObject, dictId: String): String {
+    /**
+     * The word an internal link's [href] names: Yomitan's search link,
+     * `?query=<term>` with an optional `primary_reading=<reading>` among its
+     * other parameters, each percent-encoded as a query string is (a `+` is
+     * a space). Null for any other href, and for one whose term does not
+     * decode or is blank.
+     */
+    internal fun referenceOf(href: String): DefAction.Reference? {
+        if (!href.startsWith("?")) return null
+        var term: String? = null
+        var reading: String? = null
+        for (pair in href.substring(1).split('&')) {
+            val eq = pair.indexOf('=')
+            if (eq <= 0) continue
+            val value = try {
+                java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
+            } catch (_: IllegalArgumentException) {
+                continue
+            }
+            when (pair.substring(0, eq)) {
+                "query" -> if (term == null) term = value.trim()
+                "primary_reading" -> if (reading == null) reading = value.trim()
+            }
+        }
+        val t = term?.takeIf { it.isNotEmpty() } ?: return null
+        return DefAction.Reference(t, reading?.takeIf { it.isNotEmpty() })
+    }
+
+    private fun imageHtml(obj: JsonObject, dictId: String, images: Images): String {
         val path = str(obj, "path")?.takeIf { it.isNotEmpty() } ?: return ""
-        val sb = StringBuilder("<img class=\"gloss-image\" src=\"")
-        sb.append(MEDIA_ORIGIN).append("/media/").append(dictId).append("/")
-            .append(encodePath(path)).append("\"")
+        val sb = StringBuilder(IMAGE_OPEN).append(" src=\"")
+        when (images) {
+            Images.Page -> sb.append(MEDIA_ORIGIN).append("/media/").append(dictId).append("/")
+                .append(encodePath(path)).append("\"")
+            is Images.Card -> {
+                // The Anki app's name for the file, as a card's picture
+                // is written: bare, the media folder being the card's base.
+                val name = images.names.nameOf(dictId, path) ?: return ""
+                sb.append(esc(name)).append("\"")
+                if (str(obj, "appearance") == "monochrome") sb.append(MONOCHROME)
+            }
+        }
         str(obj, "alt")?.let { sb.append(" alt=\"").append(esc(it)).append("\"") }
         str(obj, "title")?.let { sb.append(" title=\"").append(esc(it)).append("\"") }
         val style = StringBuilder()
@@ -274,6 +375,10 @@ internal object YomitanContentHtml {
         v.none { it == ';' || it == '{' || it == '}' } && v.length <= 512
 
     // ── Small shared pieces ─────────────────────────────────────────────
+
+    /** How every image this file draws opens, and nothing else does (text
+     *  is escaped): what tells a card's item that it draws one. */
+    private const val IMAGE_OPEN = "<img class=\"gloss-image\""
 
     private val TAG_PATTERN = Regex("<[^>]+>")
 

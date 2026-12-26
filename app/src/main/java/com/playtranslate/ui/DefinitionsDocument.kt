@@ -41,9 +41,14 @@ internal object DefinitionsDocument {
 
     /** Theme palette for the shell, resolved by the host surface from its
      *  own themed context ([com.playtranslate.themeColor] + [cssHex]).
-     *  [panel] must be the surface's real panel color (not transparent):
+     *  [panel] must be the colour the surface's panel is drawn in, opaque:
      *  it backs `--background-color`, which dictionary dark-mode CSS
-     *  composites against (Jitendex mixes it into its info boxes). */
+     *  composites against (Jitendex mixes it into its info boxes), and it is
+     *  the band a word's head stands on, which hides what scrolls under a
+     *  pinned one. The band is one flat colour, so it matches only a panel
+     *  that is one flat colour: a surface whose other cards let something
+     *  show through draws this one opaque (the capture sheet's Words card,
+     *  [WordRowsBinder]). */
     class Tokens(
         val text: Int,
         val textMuted: Int,
@@ -306,6 +311,13 @@ internal object DefinitionsDocument {
   color: var(--pt-secondary);
 }
 .gloss-link { color: var(--pt-accent); text-decoration: underline; }
+/* A link to another word reports its tap as an action and so takes a
+   controller's cursor, drawn as every control's is. A link that wraps is
+   lit on each of its lines. */
+.gloss-link[data-act] {
+  border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.gloss-link[data-act]:active, .gloss-link.cur { background: var(--pt-press); }
 .gloss-image { max-width: 100%; height: auto; border-radius: 4px; vertical-align: text-bottom; }
 .gloss-sc-table-container { overflow-x: auto; max-width: 100%; }
 .gloss-sc-table { border-collapse: collapse; }
@@ -412,12 +424,31 @@ ruby > rt { font-size: .5em; }
      * To the page: `ptTheme`, `ptApplyDictCss`, `ptSet(html, gen)` (all the
      * rows), `ptAppend(html, gen)` (more rows at the end), `ptReplace(id,
      * html, gen)` (one element), `ptCursor(rowId, act)` (the controller's
-     * highlight). From the page: `PTBridge.onLayout(gen, height, targets)`
-     * after every change, and when the rows' height changes with none (a
-     * late image, an opened `<details>`), `targets` a flat JSON array of
-     * rowId, act, left, top, width, height (CSS px from the root's corner)
-     * for every row and every tappable element; and
-     * `PTBridge.onAction(rowId, act)` for a tap.
+     * highlight), and `ptMark(tapId, start, end, draw)` / `ptUnmark()`, the
+     * host's answer to a tap on a row's text (`PTBridge.onText`, from a row
+     * marked `data-words`; `PTBridge.onMark` is the page's reply). From the
+     * page: `PTBridge.onLayout(gen, height, targets,
+     * heads, redrawn, labels)` after every change, and when the rows' height
+     * changes with none (a late image, an opened `<details>`), `targets` a
+     * flat JSON array of rowId, act, left, top, width, height (CSS px from
+     * the root's corner) for every row and every tappable element, `heads`
+     * one of rowId, top, height for every word head that pins, and `labels`
+     * one of rowId, then left, top, width, height of the box around a word
+     * row's word and the reading beside it, then the same four of the box
+     * around its line of readings (zeros for a row with none), all measured
+     * with every head in its place in its row, and `redrawn` the rows
+     * replaced since the last report; and `PTBridge.onAction(rowId, act)`
+     * for a tap.
+     *
+     * The page scrolls in step with the host's scroll
+     * ([DefinitionDocumentView]): its top edge is the top of what is visible
+     * of it, which is where a word's head pins while its row's definitions
+     * scroll under it. It has room below its rows for that scroll, outside
+     * the root, and nothing but the host moves it: no touch pans it
+     * vertically (a dictionary's own sideways scroller keeps its pan), and
+     * no change of content anchors it. A resize reports only when the width
+     * changed: the host sizes the page's height to its own viewport, which
+     * changes no row.
      *
      * The page is the authority on what a tap hit, as in the first shell: a
      * link navigates (the client hands it to the browser) unless its row is
@@ -435,6 +466,20 @@ ruby > rt { font-size: .5em; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: transparent; }
 #root { display: flow-root; }
+/* The page scrolls in step with the host's scroll (DefinitionDocumentView).
+   It has room below the rows for that scroll, outside the root so the
+   reported height is unchanged, plus two pixels because the host's height
+   for the page is the page's own rounded up. Only the host moves it: no
+   vertical touch pan (pan-x on every element, so a dictionary's own sideways
+   scroller keeps its pan while a vertical drag stays the host's) and no
+   scroll anchoring when content changes. */
+html, body { overflow-anchor: none; }
+* { touch-action: pan-x; }
+/* A press held on an element that takes a hold is the hold's alone: the
+   engine's own long press, which comes before the page's, selects no text
+   under it. */
+[data-hold] { -webkit-user-select: none; user-select: none; }
+body::after { content: ''; display: block; height: calc(100vh + 2px); }
 body {
   color: var(--pt-fg);
   font-family: sans-serif;
@@ -465,22 +510,30 @@ $DOCUMENT_JS
      */
     private const val ROW_CSS = """
 .row { position: relative; }
+/* The highlight of a word tapped in a row's text (ptMark): boxes in a layer
+   over the rows and outside the root, which takes no touch and no room. */
+#pt-marks { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+#pt-marks > div { position: absolute; background: var(--pt-rail); border-radius: 2px; }
 /* The hairline between rows, inset from the start like the native divider. */
 .row + .row::before {
   content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px;
   background: var(--pt-divider);
 }
 [dir=rtl] .row + .row::before { left: 0; right: 16px; }
-/* 10px over the head, 4 under the 14 below the definitions: the head is a
-   40px line (its buttons' height) around the headword, which already stands
-   the word off the row's top edge. */
-.cell { padding: 10px 4px 14px 16px; }
-[dir=rtl] .cell { padding: 10px 16px 14px 4px; }
+/* 6px over the head and 14 below the definitions: the head is a 40px line
+   (its buttons' height) around the headword, which already stands the word
+   off the row's top edge. The 14 is a block of its own at the row's end
+   (::after), not padding: a pinned head stays inside its row's content box,
+   and padding there would push it off before the next row reaches it. */
+.cell { padding: 6px 4px 0 16px; }
+[dir=rtl] .cell { padding: 6px 16px 0 4px; }
+.cell::after { content: ''; display: block; height: 14px; }
 /* Pressed only when the press is the row's own (the page marks the others
    np): an element is :active while anything inside it is, so the row would
    light up behind its own button. */
 .cell[data-act]:active:not(.np), .row.cur { background: var(--pt-press); }
-.cell.stub { padding-top: 8px; padding-bottom: 8px; background: var(--pt-band); }
+.cell.stub { padding-top: 4px; background: var(--pt-band); }
+.cell.stub::after { height: 4px; }
 /* The head: the title (the headword and a lone reading), the row's buttons
    as one group, and the chevron of a row that opens.
 
@@ -501,6 +554,27 @@ $DOCUMENT_JS
    (op), so it stays on the headword's line when the buttons leave it. The
    buttons stand at the top of their line, level with it. */
 .head { display: flex; flex-wrap: wrap; align-items: center; position: relative; }
+/* A word's head pins at the top of what is visible while its row's
+   definitions scroll under it, until the next row's top pushes it off (the
+   page's top edge is the visible top: see the shell's comment). It stands on
+   a band as wide as the row, so what passes under it is hidden: the panel
+   (the surface's card as seen), with the row's press or cursor tint over it
+   as on the row. A hidden word's stub has nothing under its head: it neither
+   pins nor has a band. The definitions are a stacking context of their own,
+   so nothing positioned in a dictionary's content paints over a pinned head.
+   Under ptm, set while the page measures (report), every head sits in its
+   place in its row. */
+.cell:not(.stub) > .head { position: sticky; top: 0; z-index: 2; }
+.ptm .cell:not(.stub) > .head { position: relative; }
+.cell:not(.stub) > .head::before {
+  content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: -16px; right: -4px;
+  background: var(--pt-panel);
+}
+[dir=rtl] .cell:not(.stub) > .head::before { left: -4px; right: -16px; }
+.cell[data-act]:active:not(.np) > .head::before, .row.cur > .head::before {
+  background: linear-gradient(var(--pt-press), var(--pt-press)), var(--pt-panel);
+}
+.cell > .body { position: relative; z-index: 0; }
 .head.op { padding-right: 24px; }
 [dir=rtl] .head.op { padding-right: 0; padding-left: 24px; }
 .title {
@@ -527,15 +601,24 @@ $DOCUMENT_JS
 .rds .rd { display: inline-block; margin: 0 12px 6px 0; }
 [dir=rtl] .rds { margin: 2px 0 0 12px; }
 [dir=rtl] .rds .rd { margin: 0 0 6px 12px; }
+/* A button is a square as tall as the head's line, so its press is a circle
+   and a controller's ring around it a square. The icons stand 52px apart: a
+   40px button and a 12px gap. The group takes the room of 36px buttons with
+   16px gaps (52 per button, less 16), as it always has: the 2px a button
+   reaches past that at each of the group's ends stands outside the group's
+   room (the first button's start margin, the group's end margin, into the
+   row's end padding). So the headword's room, where the buttons wrap under
+   it and where each icon stands do not depend on the buttons' size. */
 .act {
-  flex: none; width: 36px; height: 40px; margin: 0 0 0 16px; padding: 0;
+  flex: none; width: 40px; height: 40px; margin: 0 0 0 12px; padding: 0;
   border: 0; border-radius: 50%; background: none; color: var(--pt-secondary);
   display: flex; align-items: center; justify-content: center;
 }
-[dir=rtl] .act { margin: 0 16px 0 0; }
-.acts { flex: none; display: flex; align-self: flex-start; margin-left: auto; }
-[dir=rtl] .acts { margin-left: 0; margin-right: auto; }
-.acts > .act:first-child, [dir=rtl] .acts > .act:first-child { margin: 0; }
+[dir=rtl] .act { margin: 0 12px 0 0; }
+.acts { flex: none; display: flex; align-self: flex-start; margin-left: auto; margin-right: -2px; }
+[dir=rtl] .acts { margin-left: -2px; margin-right: auto; }
+.acts > .act:first-child { margin: 0 0 0 -2px; }
+[dir=rtl] .acts > .act:first-child { margin: 0 -2px 0 0; }
 .act.chev { position: absolute; top: 0; right: 0; width: 20px; margin: 0; color: var(--pt-hint); }
 [dir=rtl] .act.chev { right: auto; left: 0; margin: 0; }
 /* Lit while its answer is open. */
@@ -561,8 +644,11 @@ button.act:active, .act.cur { background: var(--pt-press); }
   font-size: .72em; font-weight: 600; letter-spacing: .07em;
   text-transform: uppercase; color: var(--pt-accent);
 }
+/* Square like the head's buttons: 36px tall on its 32px line, the 2px over
+   and under it outside the line's room (its margins), so the line keeps its
+   height. */
 .xp-x {
-  flex: none; width: 36px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  flex: none; width: 36px; height: 36px; margin: -2px 0; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--pt-hint);
   display: flex; align-items: center; justify-content: center;
 }
@@ -761,6 +847,14 @@ button.act:active, .act.cur { background: var(--pt-press); }
   var cursor = null;
   // The height the last report gave (see the observer at the end).
   var sent = 0;
+  // The rows replaced since the last report, by their element ids: what the
+  // next report's layout redraws.
+  var redrawn = [];
+  // The text the last tap on a row's words fell in, and the part of it the
+  // host took (see wordTap and ptMark).
+  var run = null;
+  var mark = null;
+  var taps = 0;
 
   function rootEl() { return document.getElementById('root'); }
 
@@ -770,7 +864,12 @@ button.act:active, .act.cur { background: var(--pt-press); }
     // Not laid out yet (zero-width viewport): content would wrap at every
     // character and report an enormous bogus height. The resize listener
     // reports the moment the real width arrives.
-    if (document.documentElement.clientWidth < 1) return;
+    var de = document.documentElement;
+    if (de.clientWidth < 1) return;
+    // Measured with every head in its place in its row (ptm), never where
+    // it is pinned: a target is where it is in the document, and the host
+    // shifts a pinned head's own by the scroll. Nothing draws in between.
+    de.classList.add('ptm');
     // The root's own rect, never the document's scroll height: that is
     // max(content, viewport), and would echo an oversized view back forever.
     var base = r.getBoundingClientRect();
@@ -786,10 +885,61 @@ button.act:active, .act.cur { background: var(--pt-press); }
         Math.round(b.left - base.left), Math.round(b.top - base.top),
         Math.round(b.width), Math.round(b.height));
     }
-    sent = Math.ceil(base.height);
-    if (window.PTBridge && window.PTBridge.onLayout) {
-      window.PTBridge.onLayout(gen, sent, JSON.stringify(out));
+    // Every head that pins: its row, its top and its height.
+    var heads = [];
+    var hs = r.querySelectorAll('.cell:not(.stub) > .head');
+    for (var j = 0; j < hs.length; j++) {
+      var hb = hs[j].getBoundingClientRect();
+      if (hb.height <= 0) continue;
+      heads.push(hs[j].parentNode.id, Math.round(hb.top - base.top), Math.round(hb.height));
     }
+    // Every word row's label, where the host rings the row's own target: its
+    // row, the box around its word and the reading beside it (everything in
+    // the title: an accent's overline is a border inside the word, outside
+    // the word's own line box), then the box around its line of readings
+    // under the head, zeros for a row with none.
+    var labels = [];
+    var ts = r.querySelectorAll('.cell > .head > .title, .sw > .swt > .swl');
+    for (var k = 0; k < ts.length; k++) {
+      var lrow = ts[k].closest('[data-row]');
+      if (!lrow) continue;
+      var tb = unionBox(ts[k].querySelectorAll('*'), base);
+      if (!tb) continue;
+      var rds = null;
+      for (var c = 0; c < lrow.children.length; c++) {
+        if (lrow.children[c].classList.contains('rds')) rds = lrow.children[c];
+      }
+      var rb = rds ? unionBox(rds.querySelectorAll('.rd'), base) : null;
+      labels.push(lrow.id, tb[0], tb[1], tb[2], tb[3]);
+      if (rb) labels.push(rb[0], rb[1], rb[2], rb[3]);
+      else labels.push(0, 0, 0, 0);
+    }
+    de.classList.remove('ptm');
+    // The rows may have moved under the mark: it is measured again where
+    // its text is now and the host told, also one that is only measured so
+    // far, whose lens is still to be placed on the box.
+    if (mark) placeMark(true);
+    sent = Math.ceil(base.height);
+    var rows = redrawn;
+    redrawn = [];
+    if (window.PTBridge && window.PTBridge.onLayout) {
+      window.PTBridge.onLayout(gen, sent, JSON.stringify(out), JSON.stringify(heads), JSON.stringify(rows),
+        JSON.stringify(labels));
+    }
+  }
+
+  // The box around everything in [els] that has a size, relative to [base]
+  // and rounded as a target's is: [left, top, width, height], or null.
+  function unionBox(els, base) {
+    var l = Infinity, t = Infinity, rt = -Infinity, b = -Infinity;
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i].getBoundingClientRect();
+      if (e.width <= 0 || e.height <= 0) continue;
+      l = Math.min(l, e.left); t = Math.min(t, e.top);
+      rt = Math.max(rt, e.right); b = Math.max(b, e.bottom);
+    }
+    if (l === Infinity) return null;
+    return [Math.round(l - base.left), Math.round(t - base.top), Math.round(rt - l), Math.round(b - t)];
   }
 
   // Now (getBoundingClientRect forces layout, and this works while the view
@@ -824,7 +974,10 @@ button.act:active, .act.cur { background: var(--pt-press); }
 
   window.ptSet = function (html, g) {
     gen = g;
+    redrawn = [];
     rootEl().innerHTML = html;
+    run = null;
+    dropMark(true);
     applyCursor();
     settle();
   };
@@ -840,6 +993,11 @@ button.act:active, .act.cur { background: var(--pt-press); }
     var el = document.getElementById(id);
     if (!el) return;
     el.outerHTML = html;
+    redrawn.push(id);
+    if (run && !document.contains(run.nodes[0])) {
+      run = null;
+      dropMark(true);
+    }
     applyCursor();
     settle();
   };
@@ -865,9 +1023,15 @@ button.act:active, .act.cur { background: var(--pt-press); }
   }, { passive: true });
 
   // A press held on an element that asks for it (data-hold) reports that
-  // element's action as held, and is not also a tap. The timer dies with
-  // the touch: a finger that moves away, lifts, or loses the gesture to the
-  // host's scroll.
+  // element's action as held, and is not also a tap. An element with a hold
+  // and no tap of its own (a row's word, a reading) names the hold's action
+  // itself, as the attribute's value. The timer dies with the touch: a
+  // finger that moves away, lifts, or loses the gesture to the host's
+  // scroll. And with the element: one that is redrawn under the finger
+  // takes the rest of its touch with it, the lift included, so nothing here
+  // would hear the finger go and a tap would end as a hold. Once a hold has
+  // fired its row no longer looks pressed, whoever's the press was: the tap
+  // it would have been is off.
   var holdTimer = null, held = false, holdX = 0, holdY = 0;
   function endHold() {
     if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
@@ -883,9 +1047,12 @@ button.act:active, .act.cur { background: var(--pt-press); }
     holdY = e.touches[0].clientY;
     holdTimer = setTimeout(function () {
       holdTimer = null;
+      if (!el.isConnected) return;
       held = true;
+      unpressed = row;
+      row.classList.add('np');
       if (window.PTBridge && window.PTBridge.onAction) {
-        window.PTBridge.onAction(row.id, el.getAttribute('data-act') + ':hold');
+        window.PTBridge.onAction(row.id, el.getAttribute('data-hold') || (el.getAttribute('data-act') + ':hold'));
       }
     }, 500);
   }, { passive: true });
@@ -913,15 +1080,238 @@ button.act:active, .act.cur { background: var(--pt-press); }
     }
     if (!row) return;
     var el = t.closest('[data-act]');
-    if (!el) return;
+    if (!el) {
+      if (row.hasAttribute('data-words')) wordTap(e, row);
+      return;
+    }
     if (window.PTBridge && window.PTBridge.onAction) {
       window.PTBridge.onAction(row.id, el.getAttribute('data-act'));
     }
   });
 
+  // ── A word tapped in a row's text ────────────────────────────────────
+  // A row that asks for it (data-words) reports a tap on its text that was
+  // no action's and no link's: the run of text the tap fell in and where in
+  // it (PTBridge.onText), with the language that text is marked as and the
+  // dictionary it is from, where the markup says. A run is one line of
+  // meaning: the text of the nearest block around the tap, between its line
+  // breaks and the blocks inside it, without the readings set over its
+  // words (rt, rp). What a word is, and whether this is text to look words
+  // up in, is the host's to say. It answers with the part of the run it
+  // took (ptMark), which the page measures and, when asked, paints, in a
+  // layer over the rows: no row's content is touched. One run and one mark
+  // at a time; a new tap takes the place of the last.
+
+  // Whether an element's text runs on in the line around it.
+  function flows(el) {
+    var d = getComputedStyle(el).display;
+    return d === 'inline' || d === 'contents' || d.indexOf('ruby') === 0;
+  }
+
+  function collectRuns(el, runs) {
+    for (var n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3) { runs[runs.length - 1].push(n); continue; }
+      if (n.nodeType !== 1) continue;
+      var tag = n.nodeName;
+      if (tag === 'RT' || tag === 'RP') continue;
+      if (tag === 'BR') { runs.push([]); continue; }
+      if (flows(n)) { collectRuns(n, runs); continue; }
+      // A block inside the block: its text is a run of its own, and the
+      // text after it starts another.
+      runs.push([]);
+    }
+  }
+
+  // The first text of a ruby that is the word and not its reading.
+  function baseText(ruby) {
+    var w = document.createTreeWalker(ruby, 4);
+    for (var n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.data.length && !n.parentNode.closest('rt,rp')) return n;
+    }
+    return null;
+  }
+
+  // The character of the text node under the point. The caret falls on the
+  // nearer side of a character, so the one before it and the one after are
+  // both tried against their own boxes, as drawn and then a little wider.
+  // -1 when the point is on neither.
+  function charUnder(tn, caret, x, y) {
+    var slops = [0, 4];
+    for (var s = 0; s < slops.length; s++) {
+      for (var i = caret - 1; i <= caret; i++) {
+        if (i < 0 || i >= tn.data.length) continue;
+        var r = document.createRange();
+        r.setStart(tn, i);
+        r.setEnd(tn, i + 1);
+        var bs = r.getClientRects();
+        for (var k = 0; k < bs.length; k++) {
+          if (x >= bs[k].left - slops[s] && x <= bs[k].right + slops[s] &&
+              y >= bs[k].top - slops[s] && y <= bs[k].bottom + slops[s]) return i;
+        }
+      }
+    }
+    return -1;
+  }
+
+  function wordTap(e, row) {
+    var t = e.target;
+    // The row's own labels are no text to look a word up in, and a summary
+    // opens and shuts what is under it.
+    if (t.closest('summary,button,.pos-h,.sp,.sn,.sm,.dict-t')) return;
+    if (!document.caretRangeFromPoint) return;
+    var c = document.caretRangeFromPoint(e.clientX, e.clientY);
+    var tn = c ? c.startContainer : null;
+    if (!tn || tn.nodeType !== 3 || !row.contains(tn)) return;
+    var at;
+    var over = tn.parentNode.closest('rt,rp');
+    if (over) {
+      // A tap on the reading over a word is a tap on the word.
+      var ruby = over.closest('ruby');
+      tn = ruby ? baseText(ruby) : null;
+      if (!tn) return;
+      at = 0;
+    } else {
+      at = charUnder(tn, c.startOffset, e.clientX, e.clientY);
+      if (at < 0) return;
+    }
+    var block = tn.parentNode;
+    while (block !== row && flows(block)) block = block.parentNode;
+    var runs = [[]];
+    collectRuns(block, runs);
+    var nodes = null;
+    for (var i = 0; i < runs.length && !nodes; i++) {
+      if (runs[i].indexOf(tn) >= 0) nodes = runs[i];
+    }
+    if (!nodes) return;
+    var starts = [];
+    var text = '';
+    for (var j = 0; j < nodes.length; j++) {
+      starts.push(text.length);
+      text += nodes[j].data;
+    }
+    var le = tn.parentNode.closest('[lang],[data-lang]');
+    var lang = le && row.contains(le) ? (le.getAttribute('data-lang') || le.getAttribute('lang') || '') : '';
+    var de = tn.parentNode.closest('[data-dictionary],[data-dict]');
+    var dict = de && row.contains(de)
+      ? (de.getAttribute('data-dictionary') || de.getAttribute('data-dict') || '') : '';
+    dropMark(false);
+    run = { id: ++taps, nodes: nodes, starts: starts };
+    if (window.PTBridge && window.PTBridge.onText) {
+      window.PTBridge.onText(gen, row.id, run.id, lang, dict, text, starts[nodes.indexOf(tn)] + at);
+    }
+  }
+
+  function clearMarks() {
+    var m = document.getElementById('pt-marks');
+    if (m) m.textContent = '';
+  }
+
+  // The mark is over. With tell the host hears of it: a mark it did not end
+  // itself, whose text is no longer in the page.
+  function dropMark(tell) {
+    var was = mark;
+    mark = null;
+    clearMarks();
+    if (tell && was && window.PTBridge && window.PTBridge.onMark) {
+      window.PTBridge.onMark(was.id, 0, 0, 0, 0);
+    }
+  }
+
+  // The boxes of the run's characters from s up to e, a text node at a
+  // time, so a reading set over a word among them is no part of the mark.
+  // Null when the run's text has left the page, or holds no such part.
+  function markBoxes(s, e) {
+    if (!run) return null;
+    var out = [];
+    for (var i = 0; i < run.nodes.length; i++) {
+      var n = run.nodes[i];
+      if (!document.contains(n)) return null;
+      var from = Math.max(s - run.starts[i], 0);
+      var to = Math.min(e - run.starts[i], n.data.length);
+      if (to <= from) continue;
+      var r = document.createRange();
+      r.setStart(n, from);
+      r.setEnd(n, to);
+      var bs = r.getClientRects();
+      for (var k = 0; k < bs.length; k++) {
+        if (bs[k].width > 0 && bs[k].height > 0) out.push(bs[k]);
+      }
+    }
+    return out.length ? out : null;
+  }
+
+  // Paints the mark where its text is now. With tell, reports the box of
+  // its first line from the root's corner, as a target's is reported: the
+  // boxes whose middle is within the first box's height.
+  function placeMark(tell) {
+    if (!mark) return;
+    var bs = markBoxes(mark.s, mark.e);
+    if (!bs) {
+      dropMark(true);
+      return;
+    }
+    clearMarks();
+    if (mark.draw) {
+      var m = document.getElementById('pt-marks');
+      if (!m) {
+        m = document.createElement('div');
+        m.id = 'pt-marks';
+        document.body.appendChild(m);
+      }
+      for (var i = 0; i < bs.length; i++) {
+        var d = document.createElement('div');
+        d.style.left = (bs[i].left + window.pageXOffset) + 'px';
+        d.style.top = (bs[i].top + window.pageYOffset) + 'px';
+        d.style.width = bs[i].width + 'px';
+        d.style.height = bs[i].height + 'px';
+        m.appendChild(d);
+      }
+    }
+    if (!tell) return;
+    var f = bs[0];
+    var l = f.left, t = f.top, r = f.right, b = f.bottom;
+    for (var j = 1; j < bs.length; j++) {
+      var mid = (bs[j].top + bs[j].bottom) / 2;
+      if (mid < f.top || mid > f.bottom) continue;
+      l = Math.min(l, bs[j].left);
+      t = Math.min(t, bs[j].top);
+      r = Math.max(r, bs[j].right);
+      b = Math.max(b, bs[j].bottom);
+    }
+    var base = rootEl().getBoundingClientRect();
+    if (window.PTBridge && window.PTBridge.onMark) {
+      window.PTBridge.onMark(mark.id, Math.round(l - base.left), Math.round(t - base.top),
+        Math.max(1, Math.round(r - l)), Math.max(1, Math.round(b - t)));
+    }
+  }
+
+  // The host's answer to a tap: the part of run id's text it took, from s
+  // up to e. Its first line's box is reported (PTBridge.onMark), or a box
+  // of no width when that run is no longer the page's; with draw it is
+  // painted until ptUnmark, a new tap, or its text leaving the page.
+  window.ptMark = function (id, s, e, draw) {
+    if (!run || run.id !== id) {
+      if (window.PTBridge && window.PTBridge.onMark) window.PTBridge.onMark(id, 0, 0, 0, 0);
+      return;
+    }
+    mark = { id: id, s: s, e: e, draw: !!draw };
+    placeMark(true);
+  };
+
+  window.ptUnmark = function () { dropMark(false); };
+
   // Direct, not via a frame: this is what fires when a hidden view first
-  // gets its real width.
-  window.addEventListener('resize', report);
+  // gets its real width. Only a new width reports: the host sizes the
+  // page's height to its own viewport, on every frame a sheet animates, and
+  // a height alone moves no row (a row that does depend on it changes the
+  // root's height, which the observer below reports).
+  var width = -1;
+  window.addEventListener('resize', function () {
+    var w = document.documentElement.clientWidth;
+    if (w === width) return;
+    width = w;
+    report();
+  });
 
   // The rows can grow with no row set behind it: an image that declared no
   // size takes its own when it loads, a <details> is opened. The host gave
@@ -985,6 +1375,12 @@ button.act:active, .act.cur { background: var(--pt-press); }
         /** The ✕'s accessible name
          *  (`R.string.anki_word_remove_content_description`). */
         val removeLabel: String,
+        /** The flat index of the first sense of the groups this call draws:
+         *  0 for a word's whole list, and the number of senses in the groups
+         *  left out before them for a block that is only part of it (the
+         *  Anki word sheet's block below the built-in dictionary's senses,
+         *  [DefRow.Curation.base]). */
+        val base: Int = 0,
     )
 
     /**
@@ -997,6 +1393,12 @@ button.act:active, .act.cur { background: var(--pt-press); }
      * page reports its tap. Under it each run of definitions is headed by
      * its part of speech alone, when it has one. A dictionary in [shut]
      * ([dictionaryKey]) draws its title and nothing else.
+     *
+     * Where the row draws an imported dictionary, the built-in dictionary's
+     * own senses are one more dictionary under a title of their own,
+     * [ownTitle] ([DefAction.OWN_DICTIONARY], [OWN_DICTIONARY_KEY] in
+     * [shut]); alone in the row they have none, and are drawn whatever the
+     * row was told is shut.
      */
     class ImportedCollapse(
         val shut: Set<String>,
@@ -1004,14 +1406,20 @@ button.act:active, .act.cur { background: var(--pt-press); }
          *  points toward the line's end (the page turns it down for an open
          *  block). Built by the row renderer, which can read the drawable. */
         val arrow: String,
+        /** The built-in dictionary's title
+         *  (`R.string.dictionary_title_builtin`). */
+        val ownTitle: String,
     )
 
     /**
      * A word's definitions as markup, the body of a row of the page
-     * ([DefRowHtml]): imported groups first (in
-     * their given order — [TermMerge] already ordered them), each in its
-     * own `<section class="dict-group">`, then the pack's own senses with
-     * the classic numbered layout. A structured sense's glossary is wrapped
+     * ([DefRowHtml]): imported groups (in their given order — [TermMerge]
+     * already ordered them), each in its own `<section class="dict-group">`,
+     * and the pack's own senses with the classic numbered layout, which
+     * stand where the user's dictionary order puts the built-in dictionary:
+     * before the first group marked
+     * [com.playtranslate.model.ImportedSenseGroup.belowBuiltIn], after every
+     * group when none is. A structured sense's glossary is wrapped
      * in `<div class="gloss-scope" data-dictionary>`, the one element its
      * dictionary's scoped CSS is keyed to, so the stylesheet reaches its own
      * structured content and nothing of ours (the headers, the flat rows,
@@ -1035,7 +1443,18 @@ button.act:active, .act.cur { background: var(--pt-press); }
      * its tap. Null emits no wrapper at all.
      *
      * [collapse] (a word row only) gives each dictionary its title line and
-     * leaves a shut one's definitions out (see [ImportedCollapse]).
+     * leaves a shut one's definitions out (see [ImportedCollapse]), the
+     * built-in dictionary's among them where the row also holds an imported
+     * one.
+     *
+     * [references] is whether a dictionary's links to its other words are
+     * followed where this markup is drawn ([DefAction.reference]): each is
+     * then a link numbered over the whole call, which is why a row's
+     * imported definitions are built in one. False leaves each as its text.
+     *
+     * [wordTaps] (a word page's imported block) names the dictionary of a
+     * definition drawn as flat text too (`data-dict`), as the scope of a
+     * structured one already does: whose text a tap on it fell in.
      */
     fun contentHtml(
         data: WordDefinitionData,
@@ -1047,8 +1466,11 @@ button.act:active, .act.cur { background: var(--pt-press); }
         label: String? = null,
         importedCuration: ImportedCuration? = null,
         collapse: ImportedCollapse? = null,
+        references: Boolean = false,
+        wordTaps: Boolean = false,
     ): String {
         val sb = StringBuilder()
+        val refs = if (references) YomitanContentHtml.References() else null
         label?.takeIf { it.isNotBlank() }?.let {
             sb.append("<div class=\"label-warn\">").append(htmlEscape(it)).append("</div>")
         }
@@ -1070,10 +1492,45 @@ button.act:active, .act.cur { background: var(--pt-press); }
             }
             sb.append("</div>")
         }
+        // The built-in dictionary's own senses, drawn once: before the first
+        // group the user's order puts below its row, or after every group.
+        val packSenses = data.senses.filter { !it.imported }
+        var builtInDrawn = false
+        fun appendBuiltIn() {
+            if (builtInDrawn) return
+            builtInDrawn = true
+            // More than one dictionary in the row: the pack's own is titled
+            // too, and only a titled block can be shut.
+            val ownTitled = collapse != null && data.importedGroups.isNotEmpty() && packSenses.isNotEmpty()
+            val ownShut = ownTitled && OWN_DICTIONARY_KEY in collapse!!.shut
+            if (ownTitled) {
+                appendDictionaryTitle(sb, DefAction.OWN_DICTIONARY, ownShut, collapse!!.ownTitle, collapse.arrow)
+            }
+            if (ownShut) return
+            var previousPos: List<String>? = null
+            packSenses.forEachIndexed { i, sense ->
+                if (sense.pos.isNotEmpty() && sense.pos != previousPos) {
+                    sb.append("<div class=\"pos-h\">")
+                        .append(htmlEscape(localizePos(sense.pos))).append("</div>")
+                    previousPos = sense.pos
+                }
+                sb.append("<div class=\"def-row\">")
+                    .append("<div class=\"def-num\">").append(i + 1).append(".</div>")
+                    .append("<div class=\"def-text\">")
+                    .append(htmlEscape(sense.definition).replace("\n", "<br>"))
+                if (showMisc) {
+                    renderMisc(sense.misc)?.let {
+                        sb.append("<div class=\"def-misc\">").append(htmlEscape(it)).append("</div>")
+                    }
+                }
+                sb.append("</div></div>")
+            }
+        }
         // The flat index of each group's first sense, counted over removed
         // senses too: the curation's identity names a row across every group.
-        var groupBase = 0
+        var groupBase = importedCuration?.base ?: 0
         for ((groupIndex, group) in data.importedGroups.withIndex()) {
+            if (group.belowBuiltIn) appendBuiltIn()
             val base = groupBase
             groupBase += group.senses.size
             val kept = group.senses.withIndex()
@@ -1087,6 +1544,13 @@ button.act:active, .act.cur { background: var(--pt-press); }
             // curation's wrapper and ✕ (see the file header).
             val scopeOpen = "<div class=\"gloss-scope\" data-dictionary=\"" + htmlEscape(group.dictId) + "\">"
             val headerColor = group.accentColor?.let { " style=\"color:${cssHex(it)}\"" }.orEmpty()
+            // Not `data-dictionary`: that is the scope the dictionary's own
+            // stylesheet applies in, which a flat row is outside of.
+            val flatOpen = if (wordTaps && group.dictId.isNotEmpty()) {
+                "<div class=\"def-row\" data-dict=\"" + htmlEscape(group.dictId) + "\"><div class=\"def-text\">"
+            } else {
+                "<div class=\"def-row\"><div class=\"def-text\">"
+            }
             val shut = collapse != null && group.dictionaryKey() in collapse.shut
             if (collapse != null) {
                 appendDictionaryTitle(
@@ -1112,10 +1576,9 @@ button.act:active, .act.cur { background: var(--pt-press); }
                     previousHeader = header
                 }
                 val body = sense.scRowid?.let { structured[it] }
-                    ?.let { YomitanContentHtml.glossaryHtml(it, group.dictId) }
+                    ?.let { YomitanContentHtml.glossaryHtml(it, group.dictId, references = refs) }
                     ?.let { scopeOpen + it + "</div>" }
-                    ?: ("<div class=\"def-row\"><div class=\"def-text\">" +
-                        htmlEscape(sense.definition).replace("\n", "<br>") + "</div></div>")
+                    ?: (flatOpen + htmlEscape(sense.definition).replace("\n", "<br>") + "</div></div>")
                 if (importedCuration == null) {
                     sb.append(body)
                 } else {
@@ -1124,25 +1587,7 @@ button.act:active, .act.cur { background: var(--pt-press); }
             }
             sb.append("</section>")
         }
-        val packSenses = data.senses.filter { !it.imported }
-        var previousPos: List<String>? = null
-        packSenses.forEachIndexed { i, sense ->
-            if (sense.pos.isNotEmpty() && sense.pos != previousPos) {
-                sb.append("<div class=\"pos-h\">")
-                    .append(htmlEscape(localizePos(sense.pos))).append("</div>")
-                previousPos = sense.pos
-            }
-            sb.append("<div class=\"def-row\">")
-                .append("<div class=\"def-num\">").append(i + 1).append(".</div>")
-                .append("<div class=\"def-text\">")
-                .append(htmlEscape(sense.definition).replace("\n", "<br>"))
-            if (showMisc) {
-                renderMisc(sense.misc)?.let {
-                    sb.append("<div class=\"def-misc\">").append(htmlEscape(it)).append("</div>")
-                }
-            }
-            sb.append("</div></div>")
-        }
+        appendBuiltIn()
         return sb.toString()
     }
 

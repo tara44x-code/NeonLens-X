@@ -83,6 +83,38 @@ class WorkspaceLookupPage internal constructor(
 
     override fun title(ctx: Context): CharSequence = args.word
 
+    /** The results screen on this page's sentence and word
+     *  ([TranslationResultActivity] with its own Sentence/word switcher,
+     *  this page's counterpart), on the app's own stack of screens
+     *  ([InAppStack]). It opens on the saved side
+     *  ([Prefs.lookupPreferredView]), which seeds this page and which
+     *  every tap here writes: the tab on show. The sentence's translation
+     *  and words go with it where the sentence cache still holds them,
+     *  read as the lens's own open in the app reads them
+     *  ([cachedSentence]), and so does the answer the opener held about
+     *  the word. The finished answer of the Sentence tab's Ask section
+     *  goes too, whichever tab is on show, read from the model both tabs
+     *  share ([TranslationResultViewModel.sentenceContext]). */
+    override fun appScreen(ctx: Context, displayId: Int): (() -> Unit)? = {
+        val launch =
+            SentenceDetailLaunch(
+                sentence = args.sentence,
+                sentenceScreenText = args.sentenceContext.screenText,
+                screenshotPath = args.screenshotPath,
+                word = args.word,
+                reading = args.reading,
+                surface = args.surface,
+                lookupForm = args.lookupForm,
+                lookupReading = args.lookupReading,
+                explanation = args.sentenceContext.explanations[
+                    pageCardTarget(args.surface, args.lookupForm, args.lookupReading),
+                ],
+                cached = cachedSentence(args.sentence, args.sentenceContext.screenText),
+                askAnswer = vm?.sentenceContext(args.sentenceContext)?.asked,
+            )
+        InAppStack.open(ctx, sentenceDetailIntent(ctx.applicationContext, displayId, launch))
+    }
+
     override fun onCreateView(ctx: Context, parent: ViewGroup, host: WorkspaceHost): View {
         hostRef = host
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -92,6 +124,7 @@ class WorkspaceLookupPage internal constructor(
         childHost = object : WorkspaceHost by host {
             override fun setTitle(title: CharSequence) {}
             override fun setHeaderView(view: View?) {}
+            override fun setHeaderEndView(view: View?) {}
         }
         val c = FrameLayout(ctx)
         container = c

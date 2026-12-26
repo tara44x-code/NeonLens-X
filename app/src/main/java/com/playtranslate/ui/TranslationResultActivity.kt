@@ -26,17 +26,15 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.playtranslate.CaptureService
 import com.playtranslate.applyEdgeToEdge
-import com.playtranslate.CaptureSession
-import com.playtranslate.CaptureState
-import com.playtranslate.fillsBoxesOf
+import com.playtranslate.ask.AskSentence
+import com.playtranslate.ask.CarriedAnswer
+import com.playtranslate.ask.Explanation
 import com.playtranslate.capture.CaptureBackendResolver
+import com.playtranslate.OverlayMode
 import com.playtranslate.Prefs
 import com.playtranslate.RegionEntry
 import com.playtranslate.R
-import com.playtranslate.model.OcrProvenance
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Standalone activity that hosts [TranslationResultFragment] for showing
@@ -77,16 +75,32 @@ class TranslationResultActivity :
      *  cancel it — this is a one-shot screen. */
     private var editTranslationJob: kotlinx.coroutines.Job? = null
 
-    /** The active one-shot capture session + its state collector. Held so an edit
-     *  can supersede a still-running capture (it's translating the pre-edit
-     *  source): cancelling the collector stops a late Done from overwriting the
-     *  edit and its Cancelled from finish()-ing us. */
-    private var captureSession: CaptureSession? = null
-    private var sessionCollectJob: kotlinx.coroutines.Job? = null
-
-    /** In-flight OCR-tool switch (re-OCR of the cached screenshot). Cancelled
-     *  before launching a fresh one so a double-tap can't race two re-scans. */
-    private var reOcrJob: kotlinx.coroutines.Job? = null
+    /** This page's capture: its session followed into [vm], the deferred
+     *  translation and the OCR-tool switch ([CapturePageDriver]). The
+     *  collector repeats over STARTED, so the session outlives STOP→START and
+     *  the observer reattaches to whatever terminal state has been reached
+     *  (no replay of any other capture's output). An edit abandons a
+     *  still-running capture (it's translating the pre-edit source), so a
+     *  late Done can't overwrite the edit and its Cancelled can't finish()
+     *  us. A capture cancelled from outside (the user started live mode,
+     *  replaced the capture, or the service is tearing down) leaves no
+     *  useful terminal UI, so the page closes rather than staying stuck on
+     *  "Translating…". */
+    private val captureDriver by lazy {
+        CapturePageDriver(
+            vm, applicationContext, lifecycleScope,
+            service = { captureService },
+            collectWhileShown = { collect ->
+                lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { collect() } }
+            },
+            pinnedScreenshotPath = { intent.getStringExtra(EXTRA_SCREENSHOT_PATH) },
+            onSentencePending = { sentenceFlow.completeDeferred() },
+            modeOverride = intent.getStringExtra(EXTRA_OVERLAY_MODE_OVERRIDE)
+                ?.let { name -> OverlayMode.entries.firstOrNull { it.name == name } },
+            onOriginalToRead = { resultFragment?.autoPlayOriginal(it) },
+            onCancelled = { finish() },
+        )
+    }
 
     /** Tracks keyboard visibility so dismissing the IME commits the edit,
      *  matching MainActivity's commit-on-keyboard-hide behavior. */
@@ -116,6 +130,34 @@ class TranslationResultActivity :
     private var intentSeededTranslation: String? = null
     private var intentSeededWordResults: Map<String, Triple<String, String, Int>>? = null
 
+    /** The side of the Sentence/Word switcher that is showing; null outside
+     *  the word tabs. Kept in the screen's saved state
+     *  ([STATE_LOOKUP_VIEW]), so a screen built again comes back on it. */
+    private var shownLookupView: LookupView? = null
+
+    /** Whether the Ask answer the launch handed this screen
+     *  ([EXTRA_ASK_ANSWER]) has been given to the model, which happens as
+     *  its sentence is first put on show ([handleSentenceMode]). It is
+     *  given once: that path runs again when the service connects again
+     *  and on every screen built again, by when the answer is the user's
+     *  to have put away or asked over, and the launch's must not come
+     *  back in its place. Kept in the screen's saved state
+     *  ([STATE_ASK_ANSWER_TAKEN]) and not read off "this is a first
+     *  build": a screen built again before its service ever connected has
+     *  shown no sentence yet, and still owes its model the answer. */
+    private var askAnswerTaken = false
+
+    /** The finished Ask answer the model held as this screen was built,
+     *  with the sentence it is about; null with none (a first build, an
+     *  answer put away, a question still out). A screen built again shows
+     *  a status until its service connects, and a status ends whatever the
+     *  Ask section holds, so the answer is held here over the status and
+     *  goes back on show with the sentence ([handleSentenceMode]), which
+     *  drops it here. Only beside the sentence it was asked about: the
+     *  screen comes back on its launch's sentence, and an answer about an
+     *  edit of it made here is no answer about that one. */
+    private var heldAnswer: Pair<AskSentence, CarriedAnswer>? = null
+
     /** The sentence mode's translation: the shared deliberate-sentence flow
      *  over [vm]. A History row tap pins the attach to EXACTLY that row
      *  (pair-matched); a lookup attaches by key. The service binding is read
@@ -142,12 +184,6 @@ class TranslationResultActivity :
 
     private val resultFragment: TranslationResultFragment?
         get() = supportFragmentManager.findFragmentById(R.id.resultFragmentContainer) as? TranslationResultFragment
-
-    private val requestAnkiPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) Toast.makeText(this, getString(R.string.anki_permission_denied), Toast.LENGTH_SHORT).show()
-    }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -178,57 +214,10 @@ class TranslationResultActivity :
 
     override fun getCaptureService(): CaptureService? = captureService
 
-    /** In-flight completion state: [deferredCompletionPending] is the pending
-     *  the running job was launched for. A repeat trigger for the SAME
-     *  pending is dropped (one backend batch per pending); a trigger for a
-     *  DIFFERENT pending means a newer deferred result superseded the one in
-     *  flight — the stale job is cancelled and the new one launches, so the
-     *  new result's completion is never silently dropped. */
-    private var deferredCompletionJob: kotlinx.coroutines.Job? = null
-    private var deferredCompletionPending: com.playtranslate.model.PendingTranslation? = null
-
-    override fun completeDeferredTranslation() {
-        // Pre-bind window (this activity fully recreates on rotation): no
-        // service yet — keep the pending; the Ready re-render after
-        // onServiceReady retries.
-        val svc = captureService ?: return
-        val ready = vm.result.value as? ResultState.Ready ?: return
-        val pending = ready.result.pendingTranslation ?: return
-        // Deliberate sentence shape: single text + the exact-row History rules
-        // (EXTRA_HISTORY_ENTRY_ID), owned by the shared flow with its own
-        // in-flight dedup. Only the one-shot capture shape stays here: its
-        // batch translate + session-scoped History attach are the service's.
-        if (!pending.isCapture) {
-            sentenceFlow.completeDeferred()
-            return
-        }
-        if (deferredCompletionJob?.isActive == true) {
-            if (deferredCompletionPending == pending) return
-            deferredCompletionJob?.cancel()
-        }
-        deferredCompletionPending = pending
-        deferredCompletionJob = lifecycleScope.launch {
-            try {
-                val perGroup = svc.completeDeferredTranslation(pending)
-                val joined = perGroup.joinToString("\n\n") { it.text }
-                vm.applyDeferredTranslation(
-                    pending,
-                    if (joined.isBlank()) "—" else joined,
-                    perGroup.mapNotNull { it.note }.firstOrNull(),
-                    perGroup.mapNotNull { it.backendDisplayName }.firstOrNull(),
-                )
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // Superseded (or the activity is going away) — the newer job
-                // owns the state now; never land "—" for a cancelled run.
-                throw e
-            } catch (_: Exception) {
-                // Ran and failed: land terminal — a visible blank + pending
-                // renders a stuck "Translating…". Mirror of the edit path's
-                // "—". Identity-guarded, so this can't damage a newer result.
-                vm.applyDeferredTranslation(pending, "—", null, null)
-            }
-        }
-    }
+    /** Pre-bind window (this activity fully recreates on rotation): with no
+     *  service yet the pending is kept, and the Ready re-render after
+     *  onServiceReady retries. */
+    override fun completeDeferredTranslation() = captureDriver.completeDeferred()
 
     override fun onWordTapped(
         word: String,
@@ -240,7 +229,7 @@ class TranslationResultActivity :
         wordResults: Map<String, Triple<String, String, Int>>,
         lookupForm: String,
         lookupReading: String?,
-        explanation: String?,
+        explanation: Explanation?,
     ) {
         WordDetailBottomSheet.newInstance(
             word,
@@ -248,6 +237,11 @@ class TranslationResultActivity :
             surface = surface,
             screenshotPath = screenshotPath,
             sentenceOriginal = sentenceOriginal,
+            // The result on show's, when the sentence passed is its own
+            // (this activity's live context answers first all the same:
+            // [currentSentenceContext]).
+            sentenceScreenText = (vm.result.value as? ResultState.Ready)
+                ?.result?.takeIf { it.originalText == sentenceOriginal }?.screenText,
             sentenceTranslation = sentenceTranslation,
             sentenceWordResults = wordResults,
             lookupForm = lookupForm,
@@ -260,35 +254,14 @@ class TranslationResultActivity :
         // No-op — no live mode here
     }
 
-    override fun getAnkiPermissionLauncher() = requestAnkiPermission
-
     override fun onEditOriginalRequested() {
         showEditOverlay()
     }
 
-    override fun onReOcrRequested(deviceOnly: Boolean) {
-        val svc = captureService ?: return
-        val (prov, path) = reOcrTarget() ?: return
-        reOcrJob?.cancel()
-        reOcrJob = lifecycleScope.launch {
-            val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) } ?: return@launch
-            // Re-run the capture pipeline on the pinned screenshot so the screen walks
-            // the normal loading stages; observeSession supersedes the prior session
-            // (its terminal state can't reappear on a rotation re-collect).
-            observeSession(svc.processScreenshot(
-                com.playtranslate.capture.CapturedFrame(
-                    bmp, includesSystemUi = prov.frameIncludesSystemUi ?: true,
-                    includesOwnOverlays = prov.frameIncludesOwnOverlays ?: false,
-                    geometry = prov.frameGeometry,
-                ),
-                prov.displayId, prov.region, prov.sourceLangId,
-                deviceOnly = deviceOnly,
-            ))
-        }
-    }
+    override fun onReOcrRequested(deviceOnly: Boolean) = captureDriver.reOcr(deviceOnly)
 
     /** No live mode here — the pinned frame is the only thing a switch can act on. */
-    override fun canReOcr(): Boolean = reOcrTarget() != null
+    override fun canReOcr(): Boolean = captureDriver.reOcrTarget() != null
 
     override fun onChangeLanguageRequested(isSource: Boolean) {
         // Changing a language ends this standalone result (we deliberately don't re-run
@@ -302,23 +275,6 @@ class TranslationResultActivity :
         )
         finish()
     }
-
-    /** Re-OCR target = engine/region/screenshot of whatever's on screen — a Ready
-     *  result or a "no text detected" status. Both prefer the stable pre-capture
-     *  screenshot this screen was launched with over the overwriteable per-display
-     *  cache file. Null when neither offers re-OCR, or its frame can't be re-read
-     *  ([OcrProvenance.canReRead]: one that carries our own overlays, so the gear
-     *  isn't offered for it). */
-    private fun reOcrTarget(): Pair<OcrProvenance, String>? =
-        when (val s = vm.result.value) {
-            is ResultState.Ready ->
-                (s.result.ocrProvenance?.takeIf { it.canReRead } ?: return null) to
-                    (intent.getStringExtra(EXTRA_SCREENSHOT_PATH) ?: s.result.screenshotPath ?: return null)
-            is ResultState.Status ->
-                (s.ocrProvenance?.takeIf { it.canReRead } ?: return null) to
-                    (intent.getStringExtra(EXTRA_SCREENSHOT_PATH) ?: s.screenshotPath ?: return null)
-            else -> null
-        }
 
     override fun onUserScrolled() {
         // No-op — no live mode in this activity.
@@ -337,12 +293,7 @@ class TranslationResultActivity :
     override fun showResultBoxesOnScreen(boxes: OnScreenBoxes) {}
     override fun updateResultBoxesOnScreen(boxes: OnScreenBoxes) {}
     override fun hideResultBoxesOnScreen() {}
-    // One screen: this page is the panel and nothing paints over the game,
-    // so a pick on the row (never shown here) could only move the pref.
     override fun captureModeOnScreen(): com.playtranslate.OverlayMode? = null
-    override fun setCaptureModeOnScreen(mode: com.playtranslate.OverlayMode) {
-        Prefs(this).captureOverlayMode = mode
-    }
     override fun liveShowOnScreenState(): Boolean? = null
     override fun isLiveModeRunning() = false
     override fun setLiveShowOnScreen(on: Boolean) {}
@@ -377,8 +328,10 @@ class TranslationResultActivity :
         }
 
         // Register before any other onCreate work so [finishCurrentIfAny]
-        // can reach this instance.
-        tracker.bind(this)
+        // can reach this instance. Not a screen on the app's own stack:
+        // the user comes back to that one, so a later launch does not
+        // finish it ([InAppStack.holds]).
+        if (!InAppStack.holds(intent)) tracker.bind(this)
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
             signalCaptureOverlayReturnIfNeeded()
@@ -409,6 +362,9 @@ class TranslationResultActivity :
         setupEditOverlay()
 
         if (isDragWordMode) setupDragWordTabs(savedInstanceState)
+        askAnswerTaken = savedInstanceState?.getBoolean(STATE_ASK_ANSWER_TAKEN) == true
+        // Before the status below, which ends it.
+        heldAnswer = vm.ask.sentence?.let { about -> vm.ask.carried()?.let { about to it } }
 
         val hasSentence = intent.hasExtra(EXTRA_SENTENCE_TEXT)
         vm.showStatus(getString(
@@ -419,6 +375,12 @@ class TranslationResultActivity :
         val svcIntent = Intent(this, CaptureService::class.java)
         ContextCompat.startForegroundService(this, svcIntent)
         serviceBindRequested = bindService(svcIntent, serviceConnection, Context.BIND_AUTO_CREATE)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shownLookupView?.let { outState.putString(STATE_LOOKUP_VIEW, it.name) }
+        outState.putBoolean(STATE_ASK_ANSWER_TAKEN, askAnswerTaken)
     }
 
     /** Signals the capture overlay's controller to re-show on a user-initiated
@@ -497,11 +459,16 @@ class TranslationResultActivity :
         // tap back; the floating workspace's lookup page shares the pref.
         val prefs = Prefs(this)
         fun show(view: LookupView) {
+            shownLookupView = view
             val showSentence = view == LookupView.SENTENCE
             sentenceContainer.visibility = if (showSentence) View.VISIBLE else View.GONE
             wordContainer.visibility = if (showSentence) View.GONE else View.VISIBLE
         }
-        val initial = prefs.lookupPreferredView
+        val initial = initialLookupView(
+            requested = intent.getStringExtra(EXTRA_DRAG_INITIAL_VIEW),
+            shown = savedInstanceState?.getString(STATE_LOOKUP_VIEW),
+            saved = prefs.lookupPreferredView,
+        )
         show(initial)
         buildAnkiModeToggle(
             container = findViewById(R.id.segmentedTabContainer),
@@ -618,47 +585,7 @@ class TranslationResultActivity :
             svc.captureOnce(targetDisplayId, allowDeferTranslation = true)
         }
 
-        observeSession(session)
-    }
-
-    /** Drive the VM from a [CaptureSession]'s state flow on lifecycleScope.
-     *  The session outlives STOP→START so the observer reattaches to
-     *  whatever terminal state has been reached (no replay of any other
-     *  capture's output). */
-    private fun observeSession(session: CaptureSession) {
-        sessionCollectJob?.cancel()
-        captureSession = session
-        sessionCollectJob = lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                session.stateWithPrevious.collect { (previous, state) ->
-                    when (state) {
-                        is CaptureState.InProgress -> vm.showStatus(state.message)
-                        // OCR done: reveal the source + "Translating…" placeholder;
-                        // Done replaces it with the finished translation. A box
-                        // fill changes nothing this page shows (it paints no
-                        // boxes), and re-showing the placeholder would restart
-                        // the word lookups.
-                        is CaptureState.Translating -> if (!state.fillsBoxesOf(previous)) {
-                            vm.showTranslatingPlaceholder(state.originalText, state.segments, applicationContext, state.ocrProvenance)
-                        }
-                        is CaptureState.Done -> vm.displayResult(state.result, applicationContext)
-                        is CaptureState.NoText -> vm.showStatus(
-                            state.message,
-                            ocrProvenance = state.ocrProvenance,
-                            screenshotPath = state.screenshotPath,
-                        )
-                        is CaptureState.Failed -> vm.showError(state.message)
-                        // External cancellation supersedes this view —
-                        // the user started live mode, replaced the
-                        // capture, or the service is tearing down. There
-                        // is no useful terminal UI to show, so close
-                        // rather than leaving the panel stuck on
-                        // "Translating…" indefinitely.
-                        CaptureState.Cancelled -> finish()
-                    }
-                }
-            }
-        }
+        captureDriver.follow(session)
     }
 
     private fun handleSentenceMode(sentenceText: String) {
@@ -673,7 +600,19 @@ class TranslationResultActivity :
                     intent.getStringExtra(EXTRA_DRAG_SENTENCE_TRANSLATION_SOURCE)?.takeIf { it.isNotEmpty() },
                 )
             }
-        sentenceFlow.show(sentenceText, screenshotPath, cached)
+        // The Ask answer that goes on show with the sentence: the opener's
+        // the first time, and on a screen built again the one its model
+        // held, where that is about this sentence.
+        val asked = if (!askAnswerTaken) {
+            intent.extras?.getAskAnswer(EXTRA_ASK_ANSWER)
+        } else {
+            heldAnswer?.takeIf { it.first == askSentence(sentenceText, Prefs(this).langContext()) }?.second
+        }
+        askAnswerTaken = true
+        heldAnswer = null
+        sentenceFlow.show(
+            sentenceText, screenshotPath, intent.getStringExtra(EXTRA_SENTENCE_SCREEN_TEXT), cached, asked,
+        )
     }
 
     private fun applyTheme() {
@@ -711,9 +650,7 @@ class TranslationResultActivity :
         // The edit supersedes the in-flight capture (it's translating the OLD
         // source) — stop collecting + cancel it so a late Done can't overwrite the
         // edit and its Cancelled doesn't finish() us.
-        sessionCollectJob?.cancel()
-        captureSession?.cancel()
-        captureSession = null
+        captureDriver.abandon()
 
         editTranslationJob?.cancel()
         editTranslationJob = lifecycleScope.launch {
@@ -773,11 +710,25 @@ class TranslationResultActivity :
              *  legacy/full-display, the safe default for shared-in images. */
             const val EXTRA_SCREENSHOT_INCLUDES_SYSTEM_UI = "screenshot_includes_system_ui"
         const val EXTRA_SENTENCE_TEXT = "extra_sentence_text"
+        /** The screen text [EXTRA_SENTENCE_TEXT] was cut from
+         *  ([com.playtranslate.translation.SentenceScreenText]): what the
+         *  sentence is translated within, here and on a card made from
+         *  here. Written by the lens's open ([SentenceDetailOpener]);
+         *  absent for a History row and for a sentence that was all its
+         *  screen held. */
+        const val EXTRA_SENTENCE_SCREEN_TEXT = "extra_sentence_screen_text"
         /** Display the drag originated on. Routes the override + screenshot
          *  processing back to the same display the icon (and pre-captured
          *  bitmap) live on, instead of the multi-display "primary" which
          *  could be a different screen. */
         const val EXTRA_TARGET_DISPLAY_ID = "extra_target_display_id"
+        /** The mode the capture this page is opened for asked for itself
+         *  (an [OverlayMode] name: tap-to-lookup's Definitions), sent when
+         *  that capture was meant for the sheet over the game and no sheet
+         *  could go up (OverlayUiController's launchResultActivity). The
+         *  page shows it as any capture; its original is neither read
+         *  aloud nor copied by itself ([CapturePageDriver]). */
+        const val EXTRA_OVERLAY_MODE_OVERRIDE = "extra_overlay_mode_override"
         /** Set by the capture overlay's open-detail launch so this screen can
          *  signal a return (back / toolbar-back) to re-show the overlay. */
         const val EXTRA_FROM_CAPTURE_OVERLAY = "extra_from_capture_overlay"
@@ -791,14 +742,17 @@ class TranslationResultActivity :
          *  page's conjugation line; absent when the lens had only a lemma. */
         const val EXTRA_DRAG_SURFACE = "extra_drag_surface"
         /** What the lens's explain question about its word brought, for the
-         *  embedded word page's Anki card; absent with no answer. Read
-         *  into the launch sentence's context ([launchSentenceContext]),
-         *  never handed to the page by itself. */
+         *  embedded word page, which shows it under the word's definitions
+         *  and starts its Anki card's note with its text; absent with no
+         *  answer. Written with who gave it and whether it was cut
+         *  ([putExplanation]). Read into the launch sentence's context
+         *  ([launchSentenceContext]), never handed to the page by itself. */
         const val EXTRA_DRAG_EXPLANATION = "extra_drag_explanation"
 
         /**
          * The sentence a launch [intent] opens this screen with, as a
-         * context: its text ([EXTRA_SENTENCE_TEXT]), the [translation] and
+         * context: its text ([EXTRA_SENTENCE_TEXT]), the screen text it was
+         * cut from ([EXTRA_SENTENCE_SCREEN_TEXT]), the [translation] and
          * [wordResults] the launch seeded, and the answer the opener's row
          * held about the launch word ([EXTRA_DRAG_EXPLANATION]), under
          * that word as the embedded page names its own ([pageCardTarget],
@@ -816,6 +770,7 @@ class TranslationResultActivity :
                 original = intent.getStringExtra(EXTRA_SENTENCE_TEXT),
                 translation = translation,
                 wordResults = wordResults,
+                screenText = intent.getStringExtra(EXTRA_SENTENCE_SCREEN_TEXT),
             )
             val lookupForm = intent.getStringExtra(EXTRA_DRAG_LOOKUP_FORM) ?: return launch
             return launch.explaining(
@@ -823,7 +778,7 @@ class TranslationResultActivity :
                     intent.getStringExtra(EXTRA_DRAG_SURFACE), lookupForm,
                     intent.getStringExtra(EXTRA_DRAG_LOOKUP_READING),
                 ),
-                intent.getStringExtra(EXTRA_DRAG_EXPLANATION),
+                intent.extras?.getExplanation(EXTRA_DRAG_EXPLANATION),
             )
         }
         /** The key the embedded word page resolves its entry with
@@ -833,6 +788,49 @@ class TranslationResultActivity :
         /** The reading that narrowed [EXTRA_DRAG_LOOKUP_FORM]'s lookup
          *  ([WordDetailBinder.Args.lookupReading]); absent when none. */
         const val EXTRA_DRAG_LOOKUP_READING = "extra_drag_lookup_reading"
+        /** The side of the Sentence/Word switcher this launch opens on, a
+         *  [LookupView] name: written where the opener was showing one side
+         *  alone (a word's page of the floating workspace, opened in the
+         *  app, asks for the word). Absent, the screen opens on the saved
+         *  side ([initialLookupView]). */
+        const val EXTRA_DRAG_INITIAL_VIEW = "extra_drag_initial_view"
+
+        /** Saved state: the [LookupView] name of the side that was showing
+         *  ([shownLookupView]). */
+        private const val STATE_LOOKUP_VIEW = "state_lookup_view"
+
+        /**
+         * The side of the Sentence/Word switcher to show first.
+         * [shown] is the side the screen was showing when it was put away
+         * ([STATE_LOOKUP_VIEW]): a screen built again (a rotation, or the
+         * system bringing it back) comes back on that side, whether the
+         * launch or a tap put it there. The saved preference does not
+         * decide this: a screen opened on the word's side while the
+         * preference says Sentence would turn to Sentence on a rotation.
+         * With none, a fresh launch, [requested]
+         * ([EXTRA_DRAG_INITIAL_VIEW]) decides, and with neither [saved],
+         * the preference every tap on the switcher writes. A name that is
+         * no [LookupView] is as none.
+         */
+        internal fun initialLookupView(requested: String?, shown: String?, saved: LookupView): LookupView {
+            fun named(name: String?) = LookupView.entries.firstOrNull { it.name == name }
+            return named(shown) ?: named(requested) ?: saved
+        }
+
+        /** The finished answer the opener's Ask section held about the
+         *  launch's sentence ([putAskAnswer]), which this screen's own Ask
+         *  section shows in its place: written by a page opened in the app,
+         *  which closes as it opens this screen
+         *  ([SentenceDetailLaunch.askAnswer]). Given to the model once
+         *  ([askAnswerTaken]); a screen built again brings back the answer
+         *  its model held, not this one ([heldAnswer]). */
+        const val EXTRA_ASK_ANSWER = "extra_ask_answer"
+
+        /** Saved state: whether the launch's Ask answer was given to the
+         *  model ([askAnswerTaken]). A screen brought back after the app
+         *  was ended has a new model and this still true, so it comes back
+         *  with no answer, as one asked on this screen is gone then too. */
+        private const val STATE_ASK_ANSWER_TAKEN = "state_ask_answer_taken"
         const val EXTRA_DRAG_SENTENCE_TRANSLATION = "extra_drag_sentence_translation"
         /** Display name of the backend that produced [EXTRA_DRAG_SENTENCE_TRANSLATION]
          *  in the lens. Surfaces as "Translated by …" below the cached translation

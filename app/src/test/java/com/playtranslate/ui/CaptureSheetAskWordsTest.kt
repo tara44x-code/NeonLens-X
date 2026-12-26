@@ -6,10 +6,14 @@ import android.graphics.Insets
 import android.hardware.input.InputManager
 import android.os.Looper
 import android.os.SystemClock
+import android.view.ActionMode
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuItem
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -23,11 +27,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.playtranslate.CaptureSession
 import com.playtranslate.CaptureState
 import com.playtranslate.Prefs
+import com.playtranslate.OverlayMode
 import com.playtranslate.R
+import com.playtranslate.audio.FakeSpeech
+import com.playtranslate.audio.AudioRequest
 import com.playtranslate.ask.AskQuestion
 import com.playtranslate.ask.AskSession
 import com.playtranslate.ask.AskSentence
 import com.playtranslate.ask.AskState
+import com.playtranslate.ask.CarriedAnswer
+import com.playtranslate.ask.Explanation
 import com.playtranslate.language.SourceLangId
 import com.playtranslate.language.SourceLanguageEngines
 import com.playtranslate.model.TextSegment
@@ -55,6 +64,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowInputDevice
 import org.robolectric.util.ReflectionHelpers
@@ -82,7 +92,12 @@ import java.time.Duration
  * change; the window takes key focus and the keyboard for the field and
  * gives them back; with no LLM a chip raises the sheet's alert, whose button
  * opens Translation services and closes an over-game sheet (an in-app host's
- * stays).
+ * stays). The question field and the source editor get the app's Cut / Copy
+ * / Paste bar ([OverlayWindowRoot]), which Android draws in no overlay window;
+ * and with the keyboard full screen, when Android selects nothing in a field,
+ * a long press and a double tap on a word of the question select it with that
+ * bar ([OverlayTextSelection]), through the sheet root's own touch routing;
+ * and a clean capture of the sheet's display takes the bar down first.
  *
  * Words on the sheet: a shown card's row opens the word's page by the
  * sheet's route; the sentence cache holds the sentence's translation whether
@@ -125,8 +140,12 @@ class CaptureSheetAskWordsTest {
 
     private fun sp() = ctx.getSharedPreferences("playtranslate_prefs", Context.MODE_PRIVATE)
 
+    /** The voice: what the sheet spoke ([FakeSpeech]). */
+    private val speech = FakeSpeech()
+
     @Before fun setUp() {
         sp().edit().clear().commit()
+        speech.install()
         runBlocking { HiddenWordsStore.resetForTest(ctx) }
         LastSentenceCache.clear()
         // A tokenizer with no pack: the lookup runs here (class doc).
@@ -138,6 +157,7 @@ class CaptureSheetAskWordsTest {
         sheet?.dismiss()
         host.removeAll()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        FakeSpeech.uninstall()
         TranslationBackendRegistry.removeOnlineBackend(llm.id)
         SourceLanguageEngines.release(SourceLangId.EN)
         runBlocking { HiddenWordsStore.resetForTest(ctx) }
@@ -186,6 +206,7 @@ class CaptureSheetAskWordsTest {
     private val CaptureResultOverlay.navHost: CaptureSheetNavHost get() = field("navHost")
     private val CaptureResultOverlay.nav: CaptureSheetControllerNav? get() = field("nav")
     private val CaptureResultOverlay.editContainer: View get() = field("editContainer")
+    private val CaptureResultOverlay.ankiPill: View get() = field("ankiPill")
 
     /** The settled panel height. */
     private val CaptureResultOverlay.panelHeight: Int get() = field("panelHeightPx")
@@ -283,7 +304,7 @@ class CaptureSheetAskWordsTest {
         translation: String,
         askHidden: Boolean? = false,
         wordsHidden: Boolean = true,
-        askAnswer: AskState.Answered? = null,
+        askAnswer: CarriedAnswer? = null,
         configure: (CaptureResultOverlay) -> Unit = {},
     ): CaptureResultOverlay =
         open(screen, result(original, translation), askHidden, wordsHidden, askAnswer, configure)
@@ -299,7 +320,7 @@ class CaptureSheetAskWordsTest {
         shown: TranslationResult,
         askHidden: Boolean? = false,
         wordsHidden: Boolean = true,
-        askAnswer: AskState.Answered? = null,
+        askAnswer: CarriedAnswer? = null,
         configure: (CaptureResultOverlay) -> Unit = {},
     ): CaptureResultOverlay {
         RuntimeEnvironment.setQualifiers("w${screen.w}dp-h${screen.h}dp-mdpi")
@@ -655,7 +676,7 @@ class CaptureSheetAskWordsTest {
     }
 
     @Test fun `a page opened from the sheet receives the result and the finished answer, and no answer while the question is in flight`() {
-        val navigations = mutableListOf<Pair<TranslationResult, AskState.Answered?>>()
+        val navigations = mutableListOf<Pair<TranslationResult, CarriedAnswer?>>()
         val shown = result(text(2), text(2))
         val o = open(screen, shown, askHidden = false, wordsHidden = false) {
             it.onNavigateToDetail = { r, a -> navigations += r to a }
@@ -671,7 +692,7 @@ class CaptureSheetAskWordsTest {
         settle()
         assertEquals(1, navigations.size)
         assertEquals("the result on show", shown, navigations[0].first)
-        assertEquals("and the answer on show", answered, navigations[0].second)
+        assertEquals("and the answer on show", CarriedAnswer(answered, shelved = false), navigations[0].second)
 
         tap(o.v(R.id.btnAskClose))
         tap(chips(o)[0])
@@ -683,10 +704,75 @@ class CaptureSheetAskWordsTest {
         assertNull("no answer while the question is in flight", navigations[1].second)
     }
 
+    @Test fun `the Ask eye over an answer keeps it, out of sight, and the same eye brings it back at the height it had`() {
+        val o = open(screen, text(4), text(3), askHidden = false)
+        giveLlm()
+        tap(chips(o)[0])
+        answer("It is about a fox.")
+        val answered = o.askSession.state.value
+        assertTrue("precondition: an answer on show", answered is AskState.Answered)
+        val need = o.need
+        val dropped = o.v(R.id.askHeaderRow).height + o.v(R.id.cardAsk).height
+        assertTrue("precondition: the hidden need is above the floor", need - dropped > floor(screen))
+
+        tap(o.v(R.id.btnToggleAsk))
+        assertTrue(prefs.hideAskSection)
+        assertEquals("the answer stands", answered, o.askSession.state.value)
+        assertEquals(View.GONE, o.v(R.id.cardAsk).visibility)
+        assertEquals("the need dropped by the header and the card", need - dropped, o.need)
+
+        tap(o.v(R.id.btnToggleAsk))
+        assertFalse(prefs.hideAskSection)
+        assertEquals(answered, o.askSession.state.value)
+        assertEquals(View.VISIBLE, o.v(R.id.cardAsk).visibility)
+        assertEquals(View.VISIBLE, o.v(R.id.askAnswer).visibility)
+        assertEquals("It is about a fox.", (o.v(R.id.tvAskBody) as TextView).text.toString())
+        assertEquals("the need came back exactly", need, o.need)
+    }
+
+    @Test fun `a page opened from the sheet receives an answer its eye hid as shelved, and the sheet shown again keeps it out of sight until the eye shows it`() {
+        val navigations = mutableListOf<CarriedAnswer?>()
+        val shown = result(text(2), text(2))
+        val o = open(screen, shown, askHidden = false, wordsHidden = false) {
+            it.onNavigateToDetail = { _, a -> navigations += a }
+        }
+        giveLlm()
+        showRows(o, words)
+        tap(chips(o)[0])
+        answer("It is about a fox.")
+        val answered = o.askSession.state.value as AskState.Answered
+        tap(o.v(R.id.btnToggleAsk))
+        assertEquals("precondition: hidden", View.GONE, o.v(R.id.cardAsk).visibility)
+
+        o.wordRows.tapForTest(0, DefAction.OPEN)
+        settle()
+        assertEquals(listOf<CarriedAnswer?>(CarriedAnswer(answered, shelved = true)), navigations)
+        close(o)
+
+        // Back from the page: a new sheet, shown with what the first handed on.
+        val again = open(screen, shown, askHidden = null, askAnswer = navigations.single())
+        assertTrue("the hide stands", prefs.hideAskSection)
+        assertEquals("out of sight", View.GONE, again.v(R.id.cardAsk).visibility)
+        assertEquals("and kept", answered, again.askSession.state.value)
+
+        tap(again.v(R.id.btnToggleAsk))
+        assertEquals(View.VISIBLE, again.v(R.id.askAnswer).visibility)
+        assertEquals("It is about a fox.", (again.v(R.id.tvAskBody) as TextView).text.toString())
+    }
+
+    @Test fun `a sheet shown again with an answer asked from the collapsed header shows it over the hiding pref`() {
+        val answered = AskState.Answered(AskQuestion.Custom("Why the fox?"), "Because it is quick.", "Test LLM")
+        val o = open(screen, result(text(2), text(2)), askHidden = true, askAnswer = CarriedAnswer(answered))
+        assertTrue("the pref still hides the section", prefs.hideAskSection)
+        assertEquals(View.VISIBLE, o.v(R.id.cardAsk).visibility)
+        assertEquals(View.VISIBLE, o.v(R.id.askAnswer).visibility)
+        assertEquals("Because it is quick.", (o.v(R.id.tvAskBody) as TextView).text.toString())
+    }
+
     @Test fun `a sheet shown again with an answer shows it, about the result it was shown with`() {
         val answered = AskState.Answered(AskQuestion.Custom("Why the fox?"), "Because it is quick.", "Test LLM")
         val shown = result(text(2), text(2))
-        val o = open(screen, shown, askHidden = false, askAnswer = answered)
+        val o = open(screen, shown, askHidden = false, askAnswer = CarriedAnswer(answered))
         assertEquals(View.VISIBLE, o.v(R.id.askAnswer).visibility)
         assertEquals(View.GONE, o.v(R.id.askIdle).visibility)
         assertEquals("Because it is quick.", (o.v(R.id.tvAskBody) as TextView).text.toString())
@@ -877,6 +963,101 @@ class CaptureSheetAskWordsTest {
         }
     }
 
+    @Test fun `the question field and the source editor get the app's Cut, Copy and Paste bar over the game`() {
+        val o = open(screen, text(2), text(2), askHidden = false)
+        giveLlm()
+        touch(o, o.askField)
+        o.askField.setText("なぜ？")
+        val editor: EditText = o.field("editText")
+        val noItems = object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu) = true
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem) = false
+            override fun onDestroyActionMode(mode: ActionMode) {}
+        }
+        for ((name, field) in listOf("the question field" to o.askField, "the source editor" to editor)) {
+            val mode = field.startActionMode(noItems, ActionMode.TYPE_FLOATING)
+            assertTrue("$name: the app's bar: $mode", mode is OverlayTextToolbar)
+            mode!!.finish()
+        }
+        close(o)
+    }
+
+    @Test fun `a clean capture of the sheet's display takes the question field's bar down before the screenshot`() {
+        val o = open(screen, text(2), text(2), askHidden = false)
+        giveLlm()
+        touch(o, o.askField)
+        o.askField.setText("なぜ？")
+        val bar = o.askField.startActionMode(object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu) = true
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem) = false
+            override fun onDestroyActionMode(mode: ActionMode) {}
+        }, ActionMode.TYPE_FLOATING) as OverlayTextToolbar
+        settle()
+        assertTrue(bar.isShowing)
+
+        val state = host.prepareForCleanCapture(o.root.display.displayId)
+
+        assertFalse(bar.isShowing)
+        host.restoreAfterCapture(state)
+        close(o)
+    }
+
+    @Config(shadows = [FullScreenKeyboard::class])
+    @Test fun `with the keyboard full screen, a long press and a double tap on a word of the question select it and show the app's bar, through the sheet's own touch routing`() {
+        val o = open(screen, text(2), text(2), askHidden = false)
+        giveLlm()
+        touch(o, o.askField)
+        o.askField.setText("why is this here")
+        settle()
+        FullScreenKeyboard.on = true
+        try {
+            val field = o.askField
+            val root = o.root as OverlayWindowRoot
+            val at = IntArray(2)
+            field.getLocationInWindow(at)
+            val layout = field.layout
+            val y = at[1] + field.totalPaddingTop + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f
+            fun xOf(offset: Int) = at[0] + field.totalPaddingLeft + layout.getPrimaryHorizontal(offset) + 1f
+            fun send(action: Int, x: Float, down: Long) {
+                val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+                e.source = InputDevice.SOURCE_TOUCHSCREEN
+                root.dispatchTouchEvent(e)
+                e.recycle()
+            }
+            fun selected() = field.text.substring(field.selectionStart, field.selectionEnd)
+            fun bar() = root.selectionForTest?.barForTest as? OverlayTextToolbar
+
+            val press = SystemClock.uptimeMillis()
+            send(MotionEvent.ACTION_DOWN, xOf(1), press)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getLongPressTimeout() + 100L))
+            send(MotionEvent.ACTION_UP, xOf(1), press)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            assertEquals("a long press", "why", selected())
+            assertTrue("the app's bar, at a long press", bar()?.isShowing == true)
+
+            field.setSelection(field.text.length)
+            repeat(2) {
+                val down = SystemClock.uptimeMillis()
+                send(MotionEvent.ACTION_DOWN, xOf(13), down)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(30))
+                send(MotionEvent.ACTION_UP, xOf(13), down)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            }
+            assertEquals("a double tap", "here", selected())
+            assertTrue("the app's bar, at a double tap", bar()?.isShowing == true)
+            // The bar is a window of its own: the sheet stepping aside for
+            // a page takes it down, or it would stay up over the page.
+            val up = bar()!!
+            o.stepAside()
+            assertFalse("the bar went with the sheet", up.isShowing)
+        } finally {
+            FullScreenKeyboard.on = false
+        }
+        close(o)
+    }
+
     @Test fun `with no LLM a chip raises the sheet's alert and asks nothing, and the alert's button opens Translation services and closes an over-game sheet`() {
         assertFalse("precondition: nothing here could answer", TranslationBackendRegistry.hasCompleter())
         val o = open(screen, text(2), text(2), askHidden = false)
@@ -898,6 +1079,71 @@ class CaptureSheetAskWordsTest {
         assertEquals(TranslationServicesActivity::class.java.name, started?.component?.className)
         assertEquals("the over-game sheet goes for the page", listOf(CaptureResultOverlay.DismissReason.PAGE), dismissals)
         assertTrue(o.dismissed)
+    }
+
+    @Test fun `the answer's credit opens the picker of who answers in the sheet's own alert, and a pick asks the same question of that service`() {
+        val o = open(screen, text(2), text(2), askHidden = false)
+        giveLlm()
+        var second = CompletableDeferred<String>()
+        val other = FakeCompleterBackend(
+            id = "ask-sheet-test-off", priority = 1, displayName = "Switched off", canComplete = false, setUp = true,
+            answer = { _, _ -> second.await() },
+        )
+        TranslationBackendRegistry.addOnlineBackend(other)
+        tap(chips(o)[0])
+        answer("The first answer.")
+        val asked = (o.askSession.state.value as AskState.Answered).question
+        val credit = o.v(R.id.tvAskFooter) as TextView
+        assertEquals(ctx.getString(R.string.ask_answered_by, "Test LLM"), credit.text.toString())
+        assertTrue("precondition: no alert yet", otherWindows(o).isEmpty())
+
+        tap(o.v(R.id.askCreditRow))
+
+        val alert = otherWindows(o).single()
+        val texts = textViewsIn(alert)
+        assertTrue("the picker's title", texts.any { it.text.toString() == ctx.getString(R.string.ask_picker_title) })
+        assertEquals(
+            "the two that could answer, the switched-off one among them",
+            listOf("Test LLM", "Switched off"),
+            texts.filterIsInstance<Button>().map { it.text.toString() }.take(2),
+        )
+        assertFalse("the picker changes nothing by itself", o.dismissed)
+
+        texts.filterIsInstance<Button>().single { it.text.toString() == "Switched off" }.performClick()
+        settle()
+
+        assertEquals(AskState.Asking(asked, "Switched off"), o.askSession.state.value)
+        assertEquals(
+            ctx.getString(R.string.ask_status_asking, "Switched off"),
+            (o.v(R.id.tvAskBody) as TextView).text.toString(),
+        )
+        assertEquals("the first answer's credit is gone with it", View.GONE, o.v(R.id.askCreditRow).visibility)
+        assertEquals("the service on was not asked again", 1, llm.completeCalls.get())
+
+        second.complete("The second answer.")
+        settle()
+
+        assertEquals(AskState.Answered(asked, "The second answer.", "Switched off"), o.askSession.state.value)
+        assertEquals(ctx.getString(R.string.ask_answered_by, "Switched off"), credit.text.toString())
+        assertEquals("the sheet still fits its content", o.need.coerceAtMost(CaptureResultGeometry.autoMaxHeight(screen.h)), o.panelHeight)
+        assertFalse(o.dismissed)
+    }
+
+    @Test fun `the picker's Translation services button opens the page and an over-game sheet makes way for it`() {
+        val o = open(screen, text(2), text(2), askHidden = false)
+        giveLlm()
+        tap(chips(o)[0])
+        answer("An answer.")
+
+        tap(o.v(R.id.askCreditRow))
+        textViewsIn(otherWindows(o).single()).filterIsInstance<Button>()
+            .single { it.text.toString() == ctx.getString(R.string.settings_cell_translation_services) }
+            .performClick()
+        settle()
+
+        val started = shadowOf(ctx as Application).nextStartedActivity
+        assertEquals(TranslationServicesActivity::class.java.name, started?.component?.className)
+        assertEquals(listOf(CaptureResultOverlay.DismissReason.PAGE), dismissals)
     }
 
     /** The sentence the sheet's own lookup settled with: what its rows'
@@ -988,6 +1234,77 @@ class CaptureSheetAskWordsTest {
         assertTrue("the sheet's alert, the one its Ask chips raise: $raised", ctx.getString(R.string.ask_no_llm_title) in raised)
     }
 
+    @Test fun `R1 on the sheet's own word lens closes the lens and steps the mode pill`() {
+        RuntimeEnvironment.setQualifiers("w${screen.w}dp-h${screen.h}dp-mdpi")
+        prefs.hideOriginalSection = false
+        prefs.hideTranslationSection = false
+        prefs.hideAskSection = true
+        prefs.hideWordsSection = true
+        prefs.capturePanelPosture = CaptureResultGeometry.NO_POSTURE
+        prefs.captureOverlayMode = OverlayMode.TRANSLATION
+        dismissals.clear()
+        val o = CaptureResultOverlay(ctx, wm, Display.DEFAULT_DISPLAY, host)
+        sheet = o
+        o.onDismiss = { dismissals += it }
+        o.show(screen.w, screen.h)
+        // A capture, so the pill is up: its boxes are what it offers modes for.
+        val original = text(2)
+        val box = android.graphics.Rect(100, 100, 300, 140)
+        val data = com.playtranslate.OneShotOverlayData(
+            boxes = listOf(TextBox("hi", box)),
+            cropLeft = 0, cropTop = 0, screenshotW = screen.w, screenshotH = screen.h,
+            cropWidth = screen.w, cropHeight = screen.h,
+            text = listOf(box),
+            groups = listOf(
+                com.playtranslate.OcrManager.OcrGroup(
+                    original, box, lines = listOf(com.playtranslate.OcrManager.LineBox(original, box, groupIndex = 0)),
+                ),
+            ),
+        )
+        val flow = MutableStateFlow<CaptureState>(CaptureState.InProgress("Capturing"))
+        o.observe(CaptureSession(flow, Job()))
+        flow.value = CaptureState.Translating(original, listOf(TextSegment(original)), null, data)
+        settle()
+        awaitLookupAtRest(o)
+        // The tap spans of the first two words, as an analysis gives them.
+        val the = com.playtranslate.language.TokenSpan("The", "the")
+        val quick = com.playtranslate.language.TokenSpan("quick", "quick")
+        o.lookupsRenderer.render(
+            WordLookupsState.Analyzed(
+                tokenSpans = listOf(the, quick),
+                annotation = com.playtranslate.language.SentenceAnnotation(
+                    original, SourceLangId.EN, 0,
+                    listOf(
+                        com.playtranslate.language.AnnotatedSpan(0, 3, "The", lookupForm = "the", lookupHint = ""),
+                        com.playtranslate.language.AnnotatedSpan(4, 9, "quick", lookupForm = "quick", lookupHint = ""),
+                    ),
+                ),
+                phrases = emptyList(),
+            ),
+        )
+        settle()
+        val sourceLens: SourceTextLens = o.field("sourceLens")
+        sourceLens.onTapAtOffset(5)
+        val deadline = System.currentTimeMillis() + 3000
+        while (!sourceLens.isShowing && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue("precondition: the lens came up over the word", sourceLens.isShowing)
+        val lens: MagnifierLens = sourceLens.field("lens")
+
+        // R1 where the keys go while the lens holds the controller: its window.
+        val window = requireNotNull(lens.rootViewForTest())
+        assertTrue(window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_R1)))
+        assertTrue(window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_R1)))
+        settle()
+
+        assertFalse("the lens is gone", sourceLens.isShowing)
+        assertEquals("English offers Translation, Definitions, None: R1 from Translation", OverlayMode.DEFINITIONS, o.overlayMode)
+        assertEquals(OverlayMode.DEFINITIONS, prefs.captureOverlayMode)
+        assertTrue(dismissals.isEmpty())
+    }
+
     @Test fun `a Words row's explain question is answered in its row, and the Ask section is left as it was`() {
         giveLlm()
         val o = open(screen, text(2), text(2), askHidden = false, wordsHidden = false)
@@ -1021,6 +1338,103 @@ class CaptureSheetAskWordsTest {
         assertEquals(TranslationServicesActivity::class.java.name, started?.component?.className)
         assertTrue("the sheet stays ($dismissals)", dismissals.isEmpty())
         assertFalse(o.dismissed)
+    }
+
+    // ── The Ask answer, for the screen a word's page opens in the app ───
+
+    /** A route that hands the sheet's pages to [pushed], standing in for
+     *  the floating workspace, which a test of the sheet alone has none of
+     *  ([CaptureResultOverlay.pageRouteForTest]). */
+    private fun pagesInto(pushed: MutableList<WorkspacePage>): WorkspaceRoute = WorkspaceRoute.PushInto(
+        java.lang.reflect.Proxy.newProxyInstance(
+            WorkspaceHost::class.java.classLoader, arrayOf(WorkspaceHost::class.java),
+        ) { _, method, args ->
+            if (method.name == "push") pushed += args[0] as WorkspacePage
+            null
+        } as WorkspaceHost,
+    )
+
+    private fun askedOn(page: WorkspacePage): CarriedAnswer? =
+        (page as WorkspaceWordDetailPage).sentenceContext()!!.asked
+
+    // The sheet is gone by the time the page is opened in the app, so the
+    // page holds the answer from its open. Mutations: a Words row's opener
+    // is handed no answer of the sheet's; one the eye hid goes on as on
+    // show; a question still out is handed on as an answer.
+    @Test fun `a word's page opened from a Words row holds the sheet's Ask answer, shelved as the eye left it, and none while the question is out`() {
+        val pushed = mutableListOf<WorkspacePage>()
+        val o = open(screen, result(text(2), text(2)), askHidden = false, wordsHidden = false) {
+            it.pageRouteForTest = pagesInto(pushed)
+            // The sheet stays, aside, as under a real page.
+            it.onStepAsideForPage = {}
+        }
+        giveLlm()
+        showRows(o, words)
+        tap(chips(o)[0])
+        answer("It is about a fox.")
+        val answered = o.askSession.state.value as AskState.Answered
+
+        o.wordRows.tapForTest(0, DefAction.OPEN)
+        settle()
+        assertEquals(1, pushed.size)
+        assertEquals(CarriedAnswer(answered, shelved = false), askedOn(pushed[0]))
+
+        tap(o.v(R.id.btnToggleAsk))
+        assertEquals("precondition: hidden", View.GONE, o.v(R.id.cardAsk).visibility)
+        o.wordRows.tapForTest(1, DefAction.OPEN)
+        settle()
+        assertEquals(2, pushed.size)
+        assertEquals(CarriedAnswer(answered, shelved = true), askedOn(pushed[1]))
+
+        tap(o.v(R.id.btnToggleAsk))
+        tap(o.v(R.id.btnAskClose))
+        tap(chips(o)[0])
+        assertTrue("precondition: a question in flight", o.askSession.state.value is AskState.Asking)
+        o.wordRows.tapForTest(0, DefAction.OPEN)
+        settle()
+        assertEquals(3, pushed.size)
+        assertNull(askedOn(pushed[2]))
+    }
+
+    // The other way to a word's page: a tap on the text, then the lens's
+    // open. Mutation: the lens's opener is handed no answer of the sheet's.
+    @Test fun `a word's page opened from the sheet's lens holds the sheet's Ask answer`() {
+        val pushed = mutableListOf<WorkspacePage>()
+        val o = open(screen, result(text(2), text(2)), askHidden = false, wordsHidden = false) {
+            it.pageRouteForTest = pagesInto(pushed)
+            it.onStepAsideForPage = {}
+        }
+        giveLlm()
+        tap(chips(o)[0])
+        answer("It is about a fox.")
+        val answered = o.askSession.state.value as AskState.Answered
+        o.lookupsRenderer.render(
+            WordLookupsState.Analyzed(
+                tokenSpans = listOf(com.playtranslate.language.TokenSpan("quick", "quick")),
+                annotation = com.playtranslate.language.SentenceAnnotation(
+                    text(2), com.playtranslate.language.SourceLangId.EN, 0,
+                    listOf(com.playtranslate.language.AnnotatedSpan(4, 9, "quick", lookupForm = "quick", lookupHint = "")),
+                ),
+                phrases = emptyList(),
+            ),
+        )
+        settle()
+        val sourceLens: SourceTextLens = o.field("sourceLens")
+        sourceLens.onTapAtOffset(5)
+        val deadline = System.currentTimeMillis() + 3000
+        while (!sourceLens.isShowing && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue("precondition: the lens came up over the word", sourceLens.isShowing)
+        val lens: MagnifierLens = sourceLens.field("lens")
+        val row = lens.shownRowsForTest().filterIsInstance<DefRow.Word>().first()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(400))
+
+        lens.tapRowForTest(row.id, DefAction.OPEN)
+        settle()
+
+        assertEquals(CarriedAnswer(answered, shelved = false), askedOn(pushed.single()))
     }
 
     // ── Words on the sheet ──────────────────────────────────────────────
@@ -1073,6 +1487,11 @@ class CaptureSheetAskWordsTest {
         val explained = shadowOf(ctx as Application).nextStartedActivity
         assertEquals("fox", explained?.getStringExtra(TranslationResultActivity.EXTRA_DRAG_WORD))
         assertEquals("It names the animal.", explained?.getStringExtra(TranslationResultActivity.EXTRA_DRAG_EXPLANATION))
+        // The whole answer, who gave it included, for the page to draw.
+        assertEquals(
+            Explanation("It names the animal.", "Test LLM"),
+            explained?.extras?.getExplanation(TranslationResultActivity.EXTRA_DRAG_EXPLANATION),
+        )
 
         o.wordRows.tapForTest(1, DefAction.OPEN)
         settle()
@@ -1085,9 +1504,7 @@ class CaptureSheetAskWordsTest {
     // two stand; order them by when they were asked.
     @Test fun `the sheet's sentence card starts its note with its explained words' answers, each under its word`() {
         giveLlm()
-        shadowOf(ctx.packageManager).installPackage(
-            android.content.pm.PackageInfo().apply { packageName = "com.ichi2.anki" },
-        )
+        makeAnkiReadyForTest(ctx as Application)
         val o = open(screen, result(text(2), text(2)), askHidden = true, wordsHidden = false)
         showRows(o, words, lookupSentence(o))
         o.wordRows.tapForTest(1, DefAction.EXPLAIN)
@@ -1097,12 +1514,12 @@ class CaptureSheetAskWordsTest {
         settle()
         answer("It names the animal.")
 
-        tap(o.v(R.id.btnAnkiOriginal))
+        tap(o.ankiPill)
 
-        // The AnkiDroid permission is not held here, so the card goes
-        // through the trampoline, whose extras rebuild the editor's args.
+        // No floating workspace here, so the card is the review activity,
+        // whose extras rebuild the editor's args.
         val launched = shadowOf(ctx as Application).nextStartedActivity
-        assertEquals(AnkiPermissionActivity::class.java.name, launched?.component?.className)
+        assertEquals(SentenceAnkiReviewActivity::class.java.name, launched?.component?.className)
         assertEquals(text(2), launched?.getStringExtra(SentenceAnkiReviewActivity.EXTRA_SENTENCE))
         assertEquals(
             "fox\nIt names the animal.\n\ndog\nIt is the one jumped over.",
@@ -1110,22 +1527,299 @@ class CaptureSheetAskWordsTest {
         )
     }
 
+    // Mutations: the pill opens a card's review, or shows an alert, while
+    // the chosen Anki app is not ready.
+    @Test fun `with the Anki app not ready the pill opens the Anki page, tapped or held, and no card`() {
+        for (held in listOf(false, true)) {
+            val o = open(screen, result(text(2), text(2)), askHidden = true, wordsHidden = false)
+
+            if (held) o.ankiPill.performLongClick() else o.ankiPill.performClick()
+            settle()
+
+            // No floating workspace here, so the page is its Activity.
+            val launched = shadowOf(ctx as Application).nextStartedActivity
+            assertEquals("held: $held", AnkiSettingsActivity::class.java.name, launched?.component?.className)
+            assertNull("held: $held: nothing else", shadowOf(ctx as Application).nextStartedActivity)
+            close(o)
+        }
+    }
+
+    // A page of the workspace took the screen (a word's page, a card's
+    // editor, the Anki page where a card was asked for): the sheet has its
+    // host step it aside, and hands its result to no stash. Mutations: the
+    // sheet treats a page as a card's Activity and goes for good; it takes
+    // the detail Activity's stash, which expires.
+    @Test fun `told a page of the workspace took the screen, the sheet asks to step aside and stashes nothing`() {
+        val shown = result(text(2), text(2))
+        val o = open(screen, shown, askHidden = true, wordsHidden = false) { sheet ->
+            sheet.onNavigateToDetail = { _, _ -> fail("the detail Activity's stash") }
+        }
+        var asked = 0
+        o.onStepAsideForPage = { asked++ }
+        val launched = CaptureResultOverlay::class.java
+            .getDeclaredMethod("onWordPageLaunched", SourceLensActions.LaunchKind::class.java)
+            .apply { isAccessible = true }
+
+        launched.invoke(o, SourceLensActions.LaunchKind.Page)
+
+        assertEquals(1, asked)
+
+        // A card's Activity is no page: the sheet is done with.
+        launched.invoke(o, SourceLensActions.LaunchKind.Anki)
+        assertEquals("the Activity asks nothing", 1, asked)
+    }
+
+    // ── The sheet aside for a page of the workspace ──────────────────────
+
+    // Aside, the window is off the screen and takes no touch and no key,
+    // and stays so whatever the sheet asks of its focus meanwhile; back, it
+    // has what was asked last. Mutations: the window keeps its alpha; a
+    // focus policy applied while aside makes the hidden window take the
+    // keys; back, the window stays hidden, or comes back with no key focus.
+    @Test fun `aside, the sheet's window is off the screen and takes no key whatever is asked of it, and back it takes them again`() {
+        attachPad()
+        val o = open(screen, text(2), text(2)) { it.controllerNavEnabled = true }
+        assertTrue("a controller's keys are the sheet's", takesKeyFocus(windowParams(o)))
+
+        assertTrue(o.stepAside())
+
+        assertTrue(o.steppedAside)
+        val aside = windowParams(o)
+        assertEquals(0f, aside.alpha)
+        assertFalse(takesKeyFocus(aside))
+        assertTrue(aside.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        // The sheet's one writer of its focus, run while it is aside.
+        CaptureResultOverlay::class.java.getDeclaredMethod("applyWindowFocusPolicy")
+            .apply { isAccessible = true }.invoke(o)
+        assertFalse("still no key of its own", takesKeyFocus(windowParams(o)))
+        assertEquals(0f, windowParams(o).alpha)
+
+        o.comeBack()
+
+        assertFalse(o.steppedAside)
+        val back = windowParams(o)
+        assertEquals(1f, back.alpha)
+        assertTrue("the controller's keys again", takesKeyFocus(back))
+        assertEquals(0, back.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        assertTrue("and outside touches", back.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH != 0)
+        assertTrue("nothing closed it", dismissals.isEmpty())
+        close(o)
+    }
+
+    // What the sheet has up outside itself would stay over the page, and
+    // what it has open inside would be there, stale, when it comes back.
+    // Mutations: the word lens stays up over the page; the popover is
+    // still open on the sheet that comes back; the source editor is.
+    @Test fun `stepping aside puts away the word lens, an open popover and the source editor`() {
+        giveLlm()
+        val o = open(screen, text(2), text(2), askHidden = false, wordsHidden = false)
+        val the = com.playtranslate.language.TokenSpan("The", "the")
+        val quick = com.playtranslate.language.TokenSpan("quick", "quick")
+        o.lookupsRenderer.render(
+            WordLookupsState.Analyzed(
+                tokenSpans = listOf(the, quick),
+                annotation = com.playtranslate.language.SentenceAnnotation(
+                    text(2), com.playtranslate.language.SourceLangId.EN, 0,
+                    listOf(
+                        com.playtranslate.language.AnnotatedSpan(0, 3, "The", lookupForm = "the", lookupHint = ""),
+                        com.playtranslate.language.AnnotatedSpan(4, 9, "quick", lookupForm = "quick", lookupHint = ""),
+                    ),
+                ),
+                phrases = emptyList(),
+            ),
+        )
+        settle()
+        val sourceLens: SourceTextLens = o.field("sourceLens")
+        sourceLens.onTapAtOffset(5)
+        val deadline = System.currentTimeMillis() + 3000
+        while (!sourceLens.isShowing && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue("precondition: the lens came up over the word", sourceLens.isShowing)
+
+        o.stepAside()
+        settle()
+
+        assertFalse("the lens went", sourceLens.isShowing)
+        o.comeBack()
+
+        // A popover, then the source editor, each open as the sheet steps
+        // aside again.
+        tap(chips(o)[0])
+        answer("It is about a fox.")
+        tap(o.v(R.id.btnFontSizeAsk))
+        assertTrue("precondition: the Text size picker is open", o.popovers.isShowing)
+
+        o.stepAside()
+
+        assertFalse("the popover closed", o.popovers.isShowing)
+        o.comeBack()
+
+        CaptureResultOverlay::class.java.getDeclaredMethod("startInPlaceEdit")
+            .apply { isAccessible = true }.invoke(o)
+        settle()
+        assertEquals("precondition: the source editor is up", "SOURCE_EDIT", o.typingIn)
+
+        o.stepAside()
+
+        assertEquals("the editor closed", "NOTHING", o.typingIn)
+        close(o)
+    }
+
+    // Mutation: the Ask field keeps its focus under the page, and the
+    // sheet comes back typing, its pill hidden and its keyboard owed.
+    @Test fun `stepping aside ends typing in the Ask field`() {
+        giveLlm()
+        val o = open(screen, text(2), text(2))
+        o.askField.requestFocus()
+        settle()
+        assertEquals("ASK_QUESTION", o.typingIn)
+
+        o.stepAside()
+        settle()
+
+        assertEquals("NOTHING", o.typingIn)
+        o.comeBack()
+        assertEquals("NOTHING", o.typingIn)
+        close(o)
+    }
+
+    // A service the user picked is still translating: its failure would
+    // raise an alert over the page. Mutations: the run goes on under the
+    // page; it ends and leaves the translation drawn as still being made.
+    @Test fun `stepping aside ends a picked service's run and leaves the translation as it was`() {
+        giveLlm()
+        val shown = result(text(2), text(2))
+        val o = open(screen, shown)
+        o.chosenTranslation = { _, _, _ -> CompletableDeferred<ChosenServiceTranslation.Outcome>().await() }
+        CaptureResultOverlay::class.java
+            .getDeclaredMethod(
+                "retranslateWith",
+                com.playtranslate.translation.TranslationBackend::class.java, TranslationResult::class.java,
+            )
+            .apply { isAccessible = true }.invoke(o, llm, shown)
+        settle()
+        val translation = o.v(R.id.tvTranslation)
+        assertNotNull("a run is in flight", o.field<Any?>("pickRun"))
+        assertTrue("dimmed while it is translated again", translation.alpha < 1f)
+
+        o.stepAside()
+
+        assertNull(o.field<Any?>("pickRun"))
+        assertEquals("drawn as a translation that stands", 1f, translation.alpha)
+        assertTrue("no alert went up", otherWindows(o).isEmpty())
+        close(o)
+    }
+
+    // The user was closing it: the page takes the screen, the sheet goes,
+    // and it goes as a page's sheet does, which is what cancels the restart
+    // its own close would have made. Mutations: the sheet steps aside
+    // mid-exit and comes back after the page; it finishes as the user's
+    // close, and auto-translate restarts under the page.
+    @Test fun `a sheet on its way out goes for the page instead of stepping aside`() {
+        val o = open(screen, text(2), text(2))
+        o.animateOutAndDismiss()
+
+        assertFalse(o.stepAside())
+
+        assertFalse(o.steppedAside)
+        assertTrue(o.dismissed)
+        assertEquals(listOf(CaptureResultOverlay.DismissReason.PAGE), dismissals)
+    }
+
+    // Mutation: a sheet already gone is marked aside, and what holds it
+    // takes it for a sheet that can come back.
+    @Test fun `a dismissed sheet does not step aside, and coming back does nothing to it`() {
+        val o = open(screen, text(2), text(2))
+        close(o)
+
+        assertFalse(o.stepAside())
+        assertFalse(o.steppedAside)
+        o.comeBack()
+        assertFalse(o.steppedAside)
+    }
+
+    // The window is shown again before the return's first frame is drawn,
+    // so what it holds from its time aside must be empty, and the return
+    // starts from there: nothing drawn, the panel under the bottom edge.
+    // Mutations: the sheet stays drawn while aside (it stands in place for
+    // a frame before it slides in); the return starts in place (it shows at
+    // once); the return never draws the sheet again.
+    @Test fun `aside the sheet draws nothing, and it comes back from under the bottom edge to where it was, fully drawn`() {
+        val o = open(screen, text(2), text(2))
+        val rest = panelTop(o)
+        assertEquals(1f, o.root.alpha)
+
+        o.stepAside()
+
+        assertEquals("nothing of it is drawn aside", 0f, o.root.alpha)
+        settle()
+        assertEquals("nor after a while there", 0f, o.root.alpha)
+
+        o.comeBack()
+
+        assertEquals("the return starts from nothing drawn", 0f, o.root.alpha)
+        assertEquals("and from under the edge", o.panelHeight.toFloat(), o.panel.translationY)
+        settle()
+        assertEquals("fully drawn", 1f, o.root.alpha)
+        assertEquals("where it was", rest, panelTop(o))
+        assertEquals(0f, o.panel.translationY)
+        close(o)
+    }
+
+    // A page opened again before the return has ended. Mutation: the fade
+    // goes on under the page, and the sheet stands drawn in full in the
+    // frame its window is next shown with.
+    @Test fun `a sheet that steps aside again while it is coming back draws nothing again`() {
+        val o = open(screen, text(2), text(2))
+        o.stepAside()
+        settle()
+        // The return has begun and none of its frames has run: whatever
+        // length an animation has here, this one is still on its way.
+        o.comeBack()
+
+        assertTrue(o.stepAside())
+
+        assertEquals(0f, o.root.alpha)
+        settle()
+        assertEquals("the fade it cut short did not go on", 0f, o.root.alpha)
+        o.comeBack()
+        settle()
+        assertEquals(1f, o.root.alpha)
+        assertEquals(0f, o.panel.translationY)
+        close(o)
+    }
+
+    // The exit's slide ends in the dismissal, and a slide started over it
+    // would drop that. Mutation: the return takes the panel from the exit,
+    // and the sheet stays up, closing for ever, with every close refused.
+    @Test fun `coming back to a sheet on its way out leaves the exit to finish`() {
+        val o = open(screen, text(2), text(2))
+        o.stepAside()
+        o.animateOutAndDismiss()
+
+        o.comeBack()
+        settle()
+
+        assertTrue("the exit ran to its end", o.dismissed)
+        assertEquals(listOf(CaptureResultOverlay.DismissReason.USER), dismissals)
+    }
+
     // Mutations: the sheet's sentence card leaves the Ask section's answer
     // out; heads a lone answer with its question; puts it after the words.
     @Test fun `the sheet's sentence card starts its note with the Ask answer, as it is alone and ahead of its explained words under its question`() {
         giveLlm()
-        shadowOf(ctx.packageManager).installPackage(
-            android.content.pm.PackageInfo().apply { packageName = "com.ichi2.anki" },
-        )
+        makeAnkiReadyForTest(ctx as Application)
         val alone = open(screen, result(text(2), text(2)), askHidden = false, wordsHidden = false)
         tap(chips(alone)[0])
         answer("It is about a fox.")
         val question = (alone.askSession.state.value as AskState.Answered).question.title
 
-        tap(alone.v(R.id.btnAnkiOriginal))
+        tap(alone.ankiPill)
 
         val first = shadowOf(ctx as Application).nextStartedActivity
-        assertEquals(AnkiPermissionActivity::class.java.name, first?.component?.className)
+        assertEquals(SentenceAnkiReviewActivity::class.java.name, first?.component?.className)
         assertEquals("It is about a fox.", first!!.extras!!.getAnkiNotes())
         close(alone)
 
@@ -1137,7 +1831,7 @@ class CaptureSheetAskWordsTest {
         tap(chips(both)[0])
         answer("It is about a fox.")
 
-        tap(both.v(R.id.btnAnkiOriginal))
+        tap(both.ankiPill)
 
         val second = shadowOf(ctx as Application).nextStartedActivity
         assertEquals(
@@ -1150,9 +1844,7 @@ class CaptureSheetAskWordsTest {
     // falls somewhere other than the limit.
     @Test fun `answers too long for a launch are cut at the limit on their way into it, to the card and to a word's page`() {
         giveLlm()
-        shadowOf(ctx.packageManager).installPackage(
-            android.content.pm.PackageInfo().apply { packageName = "com.ichi2.anki" },
-        )
+        makeAnkiReadyForTest(ctx as Application)
         val long = "a".repeat(ANKI_NOTE_MAX_CHARS + 2_000)
         val o = open(screen, result(text(2), text(2)), askHidden = true, wordsHidden = false) {
             it.onNavigateToDetail = { _, _ -> }
@@ -1175,9 +1867,9 @@ class CaptureSheetAskWordsTest {
         )
 
         // To the sentence card: both answers under their words, the whole cut.
-        tap(o.v(R.id.btnAnkiOriginal))
+        tap(o.ankiPill)
         val card = shadowOf(ctx as Application).nextStartedActivity
-        assertEquals(AnkiPermissionActivity::class.java.name, card?.component?.className)
+        assertEquals(SentenceAnkiReviewActivity::class.java.name, card?.component?.className)
         val notes = card!!.extras!!.getAnkiNotes()
         assertEquals(ANKI_NOTE_MAX_CHARS + 1, notes.length)
         assertTrue(notes.startsWith("fox\naaa"))
@@ -1219,7 +1911,10 @@ class CaptureSheetAskWordsTest {
         lens.tapRowForTest(row.id, DefAction.EXPLAIN)
         settle()
         answer("It describes the fox.")
-        assertEquals("precondition: the answer stands in the lens's row", "It describes the fox.", lens.explanationOf(null))
+        assertEquals(
+            "precondition: the answer stands in the lens's row",
+            Explanation("It describes the fox.", "Test LLM"), lens.explanationOf(null),
+        )
 
         lens.tapRowForTest(row.id, DefAction.OPEN)
         settle()
@@ -1227,6 +1922,56 @@ class CaptureSheetAskWordsTest {
         val page = shadowOf(ctx as Application).nextStartedActivity
         assertEquals(TranslationResultActivity::class.java.name, page?.component?.className)
         assertEquals("It describes the fox.", page?.getStringExtra(TranslationResultActivity.EXTRA_DRAG_EXPLANATION))
+        assertEquals(
+            Explanation("It describes the fox.", "Test LLM"),
+            page?.extras?.getExplanation(TranslationResultActivity.EXTRA_DRAG_EXPLANATION),
+        )
+    }
+
+    // Mutations: the sheet's lens offers Anki only on a row with an entry
+    // (its old gate); the button's tap does nothing for a row with none; the
+    // review's extras leave the word's target out.
+    @Test fun `a word in the sheet's lens with no definition offers Anki, and its review names the word for its sentence card`() {
+        makeAnkiReadyForTest(ctx as Application)
+        val o = open(screen, result(text(2), text(2)), askHidden = true, wordsHidden = false)
+        val the = com.playtranslate.language.TokenSpan("The", "the")
+        val quick = com.playtranslate.language.TokenSpan("quick", "quick")
+        o.lookupsRenderer.render(
+            WordLookupsState.Analyzed(
+                tokenSpans = listOf(the, quick),
+                annotation = com.playtranslate.language.SentenceAnnotation(
+                    text(2), com.playtranslate.language.SourceLangId.EN, 0,
+                    listOf(
+                        com.playtranslate.language.AnnotatedSpan(0, 3, "The", lookupForm = "the", lookupHint = ""),
+                        com.playtranslate.language.AnnotatedSpan(4, 9, "quick", lookupForm = "quick", lookupHint = ""),
+                    ),
+                ),
+                phrases = emptyList(),
+            ),
+        )
+        settle()
+        val sourceLens: SourceTextLens = o.field("sourceLens")
+        sourceLens.onTapAtOffset(5)
+        val deadline = System.currentTimeMillis() + 3000
+        while (!sourceLens.isShowing && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue("precondition: the lens came up over the word", sourceLens.isShowing)
+        val lens: MagnifierLens = sourceLens.field("lens")
+        val row = lens.shownRowsForTest().filterIsInstance<DefRow.Word>().first()
+        assertEquals("precondition: no dictionary here, so the word has no definition", emptyList<SenseDisplay>(), row.data.senses)
+        assertEquals("the row offers Anki", DefRow.Trailing.ANKI, row.trailing)
+
+        lens.tapRowForTest(row.id, DefAction.TRAILING)
+        settle()
+
+        // No floating workspace here, so the review is the activity.
+        val review = shadowOf(ctx as Application).nextStartedActivity
+        assertEquals(WordAnkiReviewActivity::class.java.name, review?.component?.className)
+        assertEquals("quick", review?.getStringExtra(WordAnkiReviewActivity.EXTRA_WORD))
+        assertEquals("", review?.getStringExtra(WordAnkiReviewActivity.EXTRA_DEFINITION))
+        assertEquals(CardTarget("quick", "quick", null, unlisted = true), review!!.extras!!.getCardTarget())
     }
 
     @Test fun `the sheet caches its sentence's translation whether Words is shown or hidden, and a blank translation caches nothing`() {
@@ -1234,14 +1979,17 @@ class CaptureSheetAskWordsTest {
             LastSentenceCache.clear()
             val o = open(screen, text(2), "Le renard saute.", askHidden = true, wordsHidden = wordsHidden)
             assertEquals("the sentence (Words hidden: $wordsHidden)", text(2), LastSentenceCache.original)
-            assertEquals("its translation (Words hidden: $wordsHidden)", "Le renard saute.", LastSentenceCache.translation)
+            assertEquals(
+                "its translation (Words hidden: $wordsHidden)", "Le renard saute.",
+                LastSentenceCache.translationFor(text(2), null)?.text,
+            )
             close(o)
         }
         for (wordsHidden in listOf(false, true)) {
             LastSentenceCache.clear()
             val o = open(screen, text(3), "", askHidden = true, wordsHidden = wordsHidden)
             assertNull("no sentence (Words hidden: $wordsHidden)", LastSentenceCache.original)
-            assertNull("no translation (Words hidden: $wordsHidden)", LastSentenceCache.translation)
+            assertNull("no translation (Words hidden: $wordsHidden)", LastSentenceCache.translationFor(text(3), null))
             close(o)
         }
     }
@@ -1335,7 +2083,7 @@ class CaptureSheetAskWordsTest {
 
     // ── The controller on the sheet ─────────────────────────────────────
 
-    @Test fun `the controller reaches the texts' header actions, then Ask's, then the Words eye and its rows, in that order, in each state`() {
+    @Test fun `the controller reaches the texts' header actions, then Ask's, then the Words eye and its rows, then the Anki pill, in that order, in each state`() {
         val o = open(screen, text(2), text(2), askHidden = false, wordsHidden = false)
         giveLlm()
         showRows(o, words)
@@ -1349,13 +2097,16 @@ class CaptureSheetAskWordsTest {
 
         fun texts() = o.binder.navigableActions().map { it.view }
         fun views() = o.navHost.navActions().map { it.view }
+        val pill = o.ankiPill
 
-        // Nothing asked, the field empty: the eye, the chips and the field.
+        // Nothing asked, the field empty: the eye, the chips and the field;
+        // the Anki pill last, at the bottom, a hold.
         assertEquals(
-            texts() + askEye + chips(o) + o.askField + wordsEye + targets.map { doc },
+            texts() + askEye + chips(o) + o.askField + wordsEye + targets.map { doc } + pill,
             views(),
         )
-        val actions = o.navHost.navActions()
+        assertTrue("A on the pill is a hold", o.navHost.navActions().last().holdActivates)
+        val actions = o.navHost.navActions().dropLast(1)
         assertTrue("every action but the rows' is a view of its own",
             actions.dropLast(targets.size).all { it.target == null })
         assertEquals("the rows' targets, in the page's order",
@@ -1365,7 +2116,7 @@ class CaptureSheetAskWordsTest {
         // Something to send: send follows the field.
         o.askField.setText("Why the fox?")
         assertEquals(
-            texts() + askEye + chips(o) + o.askField + o.v(R.id.btnAskSend) + wordsEye + targets.map { doc },
+            texts() + askEye + chips(o) + o.askField + o.v(R.id.btnAskSend) + wordsEye + targets.map { doc } + pill,
             views(),
         )
 
@@ -1375,7 +2126,7 @@ class CaptureSheetAskWordsTest {
         answer("It is about a fox.")
         assertTrue("precondition: answered", o.askSession.state.value is AskState.Answered)
         assertEquals(
-            texts() + o.v(R.id.btnFontSizeAsk) + askEye + o.v(R.id.btnAskClose) + wordsEye + targets.map { doc },
+            texts() + o.v(R.id.btnFontSizeAsk) + askEye + o.v(R.id.btnAskClose) + wordsEye + targets.map { doc } + pill,
             views(),
         )
 
@@ -1387,7 +2138,7 @@ class CaptureSheetAskWordsTest {
         assertEquals("precondition: Words hidden", View.GONE, o.v(R.id.cardWords).visibility)
         val shownPills = pills(o).filter { it.isShown }
         assertTrue("precondition: a pill shows in the collapsed header", shownPills.isNotEmpty())
-        assertEquals(texts() + shownPills + askEye + wordsEye, views())
+        assertEquals(texts() + shownPills + askEye + wordsEye + pill, views())
     }
 
     @Test fun `A on the question field focuses it and drops the cursor, and while typing the dpad is the field's`() {
@@ -1415,6 +2166,104 @@ class CaptureSheetAskWordsTest {
             nav.handleKey(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
     }
 
+    // ── The floating Anki pill ──────────────────────────────────────────
+
+    /** [v]'s rect on screen. */
+    private fun screenRect(v: View): android.graphics.Rect {
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return android.graphics.Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+    }
+
+    /** Put the sheet on a status, as a capture with nothing to show does. */
+    private fun showStatus(o: CaptureResultOverlay, message: String) {
+        CaptureResultOverlay::class.java.getDeclaredMethod(
+            "setStatus", String::class.java, com.playtranslate.model.OcrProvenance::class.java,
+            String::class.java, Boolean::class.javaPrimitiveType,
+        ).apply { isAccessible = true }.invoke(o, message, null, null, false)
+        settle()
+    }
+
+    // Mutations: show the pill on a status; leave it up over the source
+    // editor; leave it up over the question being typed.
+    @Test fun `the Anki pill shows with the results and makes way for a status, the source edit and the question`() {
+        val o = open(screen, text(2), text(2), askHidden = false)
+        giveLlm()
+        assertEquals("shown with a result", View.VISIBLE, o.ankiPill.visibility)
+        assertTrue("on the body, at its bottom end",
+            screenRect(o.ankiPill).bottom < screenRect(o.body).bottom &&
+                screenRect(o.ankiPill).right < screenRect(o.body).right)
+
+        // The source editor covers the sections: the pill would draw over it.
+        tap(o.v(R.id.btnEditOriginal))
+        assertEquals("precondition: the editor is up", "SOURCE_EDIT", o.typingIn)
+        assertEquals("gone while the editor is up", View.GONE, o.ankiPill.visibility)
+        val done = (0 until (o.editContainer as ViewGroup).childCount)
+            .map { (o.editContainer as ViewGroup).getChildAt(it) }
+            .filterIsInstance<Button>().single()
+        tap(done)
+        assertEquals("precondition: the editor is gone", "NOTHING", o.typingIn)
+        assertEquals("back once it closes", View.VISIBLE, o.ankiPill.visibility)
+
+        // The question: the field can sit under the pill while it is typed in.
+        touch(o, o.askField)
+        assertEquals("precondition: typing the question", "ASK_QUESTION", o.typingIn)
+        assertEquals("gone while the question is typed in", View.GONE, o.ankiPill.visibility)
+        o.root.dispatchApplyWindowInsets(keyboardInsets(o, 400))
+        o.root.dispatchApplyWindowInsets(keyboardInsets(o, null))
+        assertEquals("precondition: the keyboard closing ended the typing", "NOTHING", o.typingIn)
+        assertEquals("back once the typing is over", View.VISIBLE, o.ankiPill.visibility)
+
+        // A status takes the results away, and the pill with them.
+        showStatus(o, "Nothing here")
+        assertEquals("precondition: the status is up", View.GONE, o.scroll.visibility)
+        assertEquals("gone on a status", View.GONE, o.ankiPill.visibility)
+    }
+
+    // Mutations: leave the pill's alpha alone through the park; offer it
+    // to the controller while parked; drop its hold.
+    @Test fun `the pill fades with the sections into the park, and the controller reaches it only on the expanded sheet`() {
+        val o = open(screen, text(2), text(2), askHidden = false)
+        val rest = o.ankiPill.alpha
+        assertTrue("precondition: the pill rests translucent ($rest)", rest in 0.5f..0.99f)
+        fun pillTarget() = o.navHost.navActions().singleOrNull { it.view === o.ankiPill }
+        assertTrue("a hold target on the expanded sheet", pillTarget()?.holdActivates == true)
+
+        o.navHost.collapseToSliver()
+        settle()
+        assertTrue("precondition: parked", o.navHost.inSliver)
+        assertEquals("faded out with the sections", 0f, o.ankiPill.alpha)
+        assertNull("no target while parked", pillTarget())
+
+        o.navHost.expandFromSliver()
+        settle()
+        assertFalse("precondition: expanded", o.navHost.inSliver)
+        assertEquals("back at its resting alpha", rest, o.ankiPill.alpha)
+        assertTrue("a hold target again", pillTarget()?.holdActivates == true)
+    }
+
+    // Mutations: count the pill's room in the sheet's height; leave it out
+    // of the sections' padding.
+    @Test fun `scrolled to the end, the content clears the pill, and the pill's room costs the sheet no height`() {
+        val o = open(screen, text(2), text(2), askHidden = false, wordsHidden = true)
+        val clearance = ctx.resources.getDimensionPixelSize(R.dimen.pt_anki_pill_clearance)
+        assertEquals("the sections leave the pill's room at their end", clearance, o.sections.paddingBottom)
+        // The panel rests at what the content needs, and that need counts
+        // the buffer under the cards, not the pill's room: the room is
+        // scroll past the fold.
+        assertEquals("precondition: the panel rests at the need", o.need, o.panelHeight)
+        val range = o.sections.height - o.scroll.height
+        assertTrue("the room is scroll at the end ($range, $clearance)", range >= clearance - dp(5))
+
+        o.scroll.scrollTo(0, range)
+        settle()
+        val last = o.v(R.id.wordsHeaderRow)
+        assertTrue("precondition: the last row is the hidden Words section's header", last.isShown)
+        val pill = screenRect(o.ankiPill)
+        assertTrue("the last row ends above the pill (${screenRect(last).bottom} vs ${pill.top})",
+            screenRect(last).bottom <= pill.top)
+    }
+
     private fun <T : Any> assertNotNullAnd(value: T?, message: String): T {
         assertNotNull("precondition: $message", value)
         return value!!
@@ -1423,5 +2272,124 @@ class CaptureSheetAskWordsTest {
     private companion object {
         /** A Words row's height in the page's stand-in layout, in CSS px. */
         const val ROW_CSS_PX = 60
+    }
+
+    // ── Play automatically: the original text ────────────────────────────
+
+    /** A capture the sheet follows, at [first]; the test moves it on by
+     *  writing the flow and letting the sheet handle each state. */
+    private fun follow(o: CaptureResultOverlay, first: CaptureState): MutableStateFlow<CaptureState> {
+        val states = MutableStateFlow(first)
+        o.observe(CaptureSession(states, Job()))
+        settle()
+        return states
+    }
+
+    private fun translating(text: String) = CaptureState.Translating(text, listOf(TextSegment(text)))
+
+    private fun sentence(text: String) = AudioRequest.sentence(text, SourceLangId.EN)
+
+    @Test fun `a capture's original is read aloud once as its text arrives, and its result adds nothing`() {
+        prefs.autoPlayOriginal = true
+        val o = open(screen, text(1), text(1))
+        assertTrue("a sheet shown with a result it was handed reads nothing", speech.played.isEmpty())
+
+        val states = follow(o, CaptureState.InProgress("Reading"))
+        assertTrue("nothing to read yet", speech.played.isEmpty())
+        states.value = translating("The cat sleeps in the sun.")
+        settle()
+        assertEquals("read as it arrives, before the translation", listOf(sentence("The cat sleeps in the sun.")), speech.played)
+
+        states.value = CaptureState.Done(result("The cat sleeps in the sun.", "Le chat dort au soleil."))
+        settle()
+        assertEquals("the result that follows its text is not read again", 1, speech.played.size)
+    }
+
+    @Test fun `a capture the sheet sees only the result of is read from that result`() {
+        prefs.autoPlayOriginal = true
+        val o = open(screen, text(1), text(1))
+        follow(o, CaptureState.Done(result("The cat sleeps in the sun.", "Le chat dort au soleil.")))
+        assertEquals(listOf(sentence("The cat sleeps in the sun.")), speech.played)
+    }
+
+    @Test fun `a sheet in tap-to-lookup's mode reads nothing, and reads again once it has left that mode`() {
+        prefs.autoPlayOriginal = true
+        val o = open(screen, text(1), text(1))
+        o.overlayModeOverride = OverlayMode.DEFINITIONS
+        follow(o, translating("The cat sleeps in the sun."))
+        assertTrue("up to look words up: ${speech.played}", speech.played.isEmpty())
+
+        o.overlayModeOverride = null
+        follow(o, translating("The dog runs in the rain."))
+        assertEquals(listOf(sentence("The dog runs in the rain.")), speech.played)
+    }
+
+    @Test fun `with the setting off a capture's original is not read`() {
+        val o = open(screen, text(1), text(1))
+        follow(o, translating("The cat sleeps in the sun."))
+        assertTrue(speech.played.isEmpty())
+    }
+
+    // ── Auto Copy to Clipboard: the original text ────────────────────────
+
+    /** Every text that reaches the clipboard from here on, in order. */
+    private fun clipboardWrites(): List<String?> {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        val writes = mutableListOf<String?>()
+        cm.addPrimaryClipChangedListener { writes += cm.primaryClip?.getItemAt(0)?.text?.toString() }
+        return writes
+    }
+
+    @Test fun `a capture's original is copied once as its text arrives, and its result adds nothing`() {
+        prefs.autoCopyOriginal = true
+        val copied = clipboardWrites()
+        val o = open(screen, text(1), text(1))
+        assertTrue("a sheet shown with a result it was handed copies nothing", copied.isEmpty())
+
+        val states = follow(o, CaptureState.InProgress("Reading"))
+        assertTrue("nothing to copy yet", copied.isEmpty())
+        states.value = translating("The cat sleeps in the sun.")
+        settle()
+        assertEquals("copied as it arrives, before the translation", listOf<String?>("The cat sleeps in the sun."), copied)
+
+        states.value = CaptureState.Done(result("The cat sleeps in the sun.", "Le chat dort au soleil."))
+        settle()
+        assertEquals("the result that follows its text is not copied again", 1, copied.size)
+    }
+
+    @Test fun `a re-read of the capture copies its new text`() {
+        prefs.autoCopyOriginal = true
+        val copied = clipboardWrites()
+        val o = open(screen, text(1), text(1))
+        follow(o, translating("The cat sleeps in the sun."))
+        follow(o, translating("The cat sleeps in the sum."))
+        assertEquals(listOf<String?>("The cat sleeps in the sun.", "The cat sleeps in the sum."), copied)
+    }
+
+    @Test fun `a sheet in tap-to-lookup's mode copies nothing`() {
+        prefs.autoCopyOriginal = true
+        val copied = clipboardWrites()
+        val o = open(screen, text(1), text(1))
+        o.overlayModeOverride = OverlayMode.DEFINITIONS
+        follow(o, translating("The cat sleeps in the sun."))
+        assertTrue("up to look words up: $copied", copied.isEmpty())
+    }
+
+    @Test fun `a host whose text is not a capture's copies nothing, and still reads it aloud`() {
+        prefs.autoCopyOriginal = true
+        prefs.autoPlayOriginal = true
+        val copied = clipboardWrites()
+        val o = open(screen, text(1), text(1))
+        o.copiesCaptureOriginal = false
+        follow(o, translating("The cat sleeps in the sun."))
+        assertTrue("an imported page, a selection: $copied", copied.isEmpty())
+        assertEquals(listOf(sentence("The cat sleeps in the sun.")), speech.played)
+    }
+
+    @Test fun `with Auto Copy off a capture's original is not copied`() {
+        val copied = clipboardWrites()
+        val o = open(screen, text(1), text(1))
+        follow(o, translating("The cat sleeps in the sun."))
+        assertTrue("$copied", copied.isEmpty())
     }
 }

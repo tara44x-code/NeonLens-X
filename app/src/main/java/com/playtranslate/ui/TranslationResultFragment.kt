@@ -22,12 +22,13 @@ import com.playtranslate.OverlayMode
 import com.playtranslate.OverlaySurface
 import com.playtranslate.Prefs
 import com.playtranslate.R
+import com.playtranslate.ask.AskPresetEdit
+import com.playtranslate.ask.Explanation
 import com.playtranslate.model.OcrProvenance
 import com.playtranslate.model.TranslationResult
 import com.playtranslate.model.headwordDisplay
 import com.playtranslate.model.selectHeadword
 import com.playtranslate.language.SourceLangId
-import com.playtranslate.language.SourceLanguageProfiles
 import com.playtranslate.ocr.registry.selectionToken
 import com.playtranslate.themeColor
 import com.playtranslate.overlay.OwnWindows
@@ -67,9 +68,10 @@ class TranslationResultFragment : Fragment() {
          *  [lookupForm] and [lookupReading] are the key the detail page
          *  resolves with ([WordDetailBinder.Args.lookupForm]); a caller with
          *  no key of its own leaves them at [word] and [reading].
-         *  [explanation] is the answer that stood in the tapped row, for the
-         *  detail's Anki card ([WordDetailBinder.Args.explanation]); null
-         *  with none. */
+         *  [explanation] is the answer that stood in the tapped row, which
+         *  the detail shows under the word's definitions and starts its Anki
+         *  card's note with ([WordDetailBinder.Args.explanation]); null with
+         *  none. */
         fun onWordTapped(
             word: String,
             reading: String?,
@@ -80,10 +82,9 @@ class TranslationResultFragment : Fragment() {
             wordResults: Map<String, Triple<String, String, Int>>,
             lookupForm: String = word,
             lookupReading: String? = reading,
-            explanation: String? = null,
+            explanation: Explanation? = null,
         )
         fun onInteraction()
-        fun getAnkiPermissionLauncher(): androidx.activity.result.ActivityResultLauncher<String>?
 
         /** User tapped Edit on the original-text card. The host opens
          *  its edit overlay UI. No-op for hosts without one. */
@@ -125,11 +126,14 @@ class TranslationResultFragment : Fragment() {
         fun showsClearAction(): Boolean
 
         // ── "Show on screen" (dual-screen) ────────────────────────────────
-        // The target header's toggle, mirroring the single-screen capture
-        // panel's. Two mutually-exclusive semantics, split by
-        // [liveShowOnScreenState]:
-        //  - one-shot: paint/hide the current result's boxes over the game
-        //    (the three methods below);
+        // The target header's toggle. Two mutually-exclusive semantics,
+        // split by [liveShowOnScreenState]:
+        //  - a capture: the toggle IS the two-screen Show on screen setting
+        //    ([Prefs.dualScreenShowOnScreen]), whether a capture's overlay
+        //    (its boxes in the capture's mode and the mode pill, the
+        //    one-screen sheet's game half) goes up on the game display as
+        //    it lands; a flip applies to the capture on the page at once,
+        //    putting its overlay up or taking it down (the methods below);
         //  - live mode: the toggle IS the hide-overlays-during-auto setting
         //    (inverted), switching the running live mode's flavor in place.
 
@@ -141,41 +145,40 @@ class TranslationResultFragment : Fragment() {
          *  removed for exactly that). */
         fun supportsShowOnScreen(): Boolean
 
-        /** Whether the one-shot boxes are painted over the game RIGHT NOW.
-         *  The single source of truth the toggle's selected state renders
-         *  from — the fragment holds no mirror flag, so no teardown path can
-         *  desync the pill from the window (it derives, the host's
-         *  [onScreenBoxesChanged] pokes are freshness only). */
+        /** Whether the capture's overlay is up on the game display RIGHT NOW,
+         *  read live at each use and never mirrored: what the render funnel
+         *  fills, and what a flip of the toggle acts on (the toggle's look is
+         *  the setting, not the window; the host's [onScreenBoxesChanged]
+         *  pokes are freshness only). */
         fun isResultBoxesShownOnScreen(): Boolean
 
-        /** Paint [boxes] over the game display. The paint can be refused (no
-         *  overlay UI, live mode owns the surface) — success or refusal is
-         *  read back through [isResultBoxesShownOnScreen], never assumed. */
+        /** Put [boxes] up over the game display, in their own mode
+         *  ([OnScreenBoxes.modeOverride]) or the remembered one. The paint
+         *  can be refused (no overlay UI, None, a stale layout or language,
+         *  a game screen taken since the capture started) — success or
+         *  refusal is read back through [isResultBoxesShownOnScreen], never
+         *  assumed. */
         fun showResultBoxesOnScreen(boxes: OnScreenBoxes)
 
         /** Swap the painted boxes in place (skeleton → translated promotion).
          *  No-op when nothing is painted. */
         fun updateResultBoxesOnScreen(boxes: OnScreenBoxes)
 
-        /** Tear the painted boxes down. Idempotent. The host pokes
-         *  [onScreenBoxesChanged] on every window teardown so the pill
+        /** Take the overlay down. Idempotent. The host pokes
+         *  [onScreenBoxesChanged] on every window teardown so the toggle
          *  refreshes promptly, but correctness never rides on the poke. */
         fun hideResultBoxesOnScreen()
 
         /** The overlay mode the painted boxes are in right now; null while
-         *  nothing is painted. The row shows it selected over the pref. */
+         *  nothing is painted. In Translations they need the deferred
+         *  translation ([TranslationResultContent.requestDeferredCompletion]). */
         fun captureModeOnScreen(): OverlayMode?
-
-        /** The row picked [mode]: the pref is written and painted boxes
-         *  re-flavor in place (None takes them down). With nothing painted
-         *  only the pref moves; the fragment presents next. */
-        fun setCaptureModeOnScreen(mode: OverlayMode)
 
         /** Live-mode semantics for the toggle: non-null exactly when a live
          *  session is running AND the hide-overlays-during-auto setting is
          *  consequential (dual-screen, a single capture display) — the value
          *  is the setting's inverse ("show on screen" = overlays on the
-         *  game). Null routes the toggle to the one-shot semantics. */
+         *  game). Null routes the toggle to the capture's semantics. */
         fun liveShowOnScreenState(): Boolean?
 
         /** Flip the hide-overlays-during-auto setting to `!on` and swap the
@@ -235,9 +238,10 @@ class TranslationResultFragment : Fragment() {
      *  view model ([TranslationResultViewModel.renderedOnScreenBoxes]), which
      *  outlives a recreated page, so the replay into a new page is not a
      *  capture arriving. Deliberately the ONLY show-on-screen state this page
-     *  reads besides the host: whether the boxes are painted is derived from
-     *  [TranslationResultHost.isResultBoxesShownOnScreen] at each render,
-     *  never mirrored. */
+     *  keeps: whether the boxes are painted is read from
+     *  [TranslationResultHost.isResultBoxesShownOnScreen] at each use, and
+     *  the toggle's setting from [Prefs.dualScreenShowOnScreen], never
+     *  mirrored. */
     private var currentOnScreenBoxes: OnScreenBoxes?
         get() = vm.renderedOnScreenBoxes
         set(value) { vm.renderedOnScreenBoxes = value }
@@ -255,6 +259,9 @@ class TranslationResultFragment : Fragment() {
         // The Words card's live flag is per view: a view created during live
         // mode starts auto-hidden, whatever an earlier view's eye did.
         c.wordRows.setLiveMode(host?.isLiveModeRunning() == true)
+        // Nor is a service picked for a result while auto-translate feeds
+        // the page ([offerTranslationPicker]).
+        offerTranslationPicker(liveRunning = host?.isLiveModeRunning() == true)
         // Back closes an open popover (the size picker, a header's ⋯ menu)
         // before it can leave the page. Enabled exactly while one is up (the
         // open/close event is synchronous with the state); added with the
@@ -288,14 +295,10 @@ class TranslationResultFragment : Fragment() {
                 launch {
                     prefs.observe(Prefs.KEY_HIDE_GAME_OVERLAYS).collect { refreshShowOnScreen() }
                 }
-                // The capture-mode row follows the capture's mode, the
-                // auto-translate mode it inherits until set, and the source
-                // language (which decides the modes offered), whichever
-                // surface writes them.
+                // And the capture's Show on screen with its setting, which
+                // the game display's pill turns off with None.
                 launch {
-                    prefs.observe(
-                        Prefs.KEY_CAPTURE_OVERLAY_MODE, Prefs.KEY_OVERLAY_MODE, Prefs.KEY_SOURCE_LANG,
-                    ).collect { refreshCaptureModeRow() }
+                    prefs.observe(Prefs.KEY_DUAL_SCREEN_SHOW_ON_SCREEN).collect { refreshShowOnScreen() }
                 }
             }
         }
@@ -342,7 +345,9 @@ class TranslationResultFragment : Fragment() {
      *  the host owns the truth); more of the same capture
      *  ([OnScreenBoxes.captureId]) fills its window in place; another
      *  capture's boxes replace the window, its arrival putting it up on the
-     *  game display by itself in its overlay mode (None puts nothing up). */
+     *  game display by itself while Show on screen is on, or when it asked
+     *  for a mode of its own (tap-to-lookup's Definitions), and leaving the
+     *  game display bare otherwise. */
     private fun syncOnScreenBoxes(boxes: OnScreenBoxes?) {
         val previous = currentOnScreenBoxes
         currentOnScreenBoxes = boxes
@@ -350,7 +355,7 @@ class TranslationResultFragment : Fragment() {
             previous, boxes,
             shownNow = host?.isResultBoxesShownOnScreen() == true,
             showsOnScreen = host?.supportsShowOnScreen() == true,
-            rememberedMode = prefs.overlayModeFor(OverlaySurface.CAPTURE),
+            showOnScreen = prefs.dualScreenShowOnScreen,
         )
         when (step) {
             OnScreenStep.NONE -> Unit
@@ -365,7 +370,6 @@ class TranslationResultFragment : Fragment() {
             }
         }
         refreshShowOnScreen()
-        refreshCaptureModeRow()
     }
 
     /** Put [boxes] up on the game display. Translation chips on a deferred
@@ -377,55 +381,26 @@ class TranslationResultFragment : Fragment() {
         content.requestDeferredCompletion()
     }
 
-    /** The capture-mode row over the result area (two screens): every mode
-     *  a capture offers that the game-display layer paints, the painted
-     *  boxes' mode selected while they are up, else the remembered one.
-     *  Shown only with a capture's result on the page ([showsCaptureModeRow]). */
-    private fun refreshCaptureModeRow() {
-        if (view == null) return
-        val visible = showsCaptureModeRow(host?.supportsShowOnScreen() == true, currentOnScreenBoxes)
-        if (!visible) {
-            content.setCaptureModeRow(emptyList(), OverlayMode.TRANSLATION, visible = false)
-            return
-        }
-        val hint = SourceLanguageProfiles[prefs.sourceLangId].hintTextKind
-        val options = OverlayMode.offered(OverlaySurface.CAPTURE, hint)
-            .filter { it in CaptureOverlayLayer.HOSTED_MODES }
-            .map { getString(it.labelRes(hint)) to it }
-        val selected = host?.captureModeOnScreen() ?: prefs.overlayModeFor(OverlaySurface.CAPTURE)
-        content.setCaptureModeRow(options, selected, visible = true)
-    }
-
-    /** A pick on the capture-mode row. Painted boxes re-flavor in place
-     *  through the host; with nothing painted the current result goes up in
-     *  the new mode, or stays down for None. */
-    private fun onCaptureModePicked(mode: OverlayMode) {
-        host?.setCaptureModeOnScreen(mode)
-        val boxes = currentOnScreenBoxes
-        if (mode != OverlayMode.NONE && boxes != null && host?.isResultBoxesShownOnScreen() != true) {
-            // In the mode just picked, over one the capture asked for itself
-            // (tap-to-lookup's Definitions). The user asked: not as the
-            // capture landing, whose game screen may since have been taken.
-            presentCurrentBoxes(boxes.copy(modeOverride = mode, captureId = null))
-        } else {
-            // Boxes re-flavored in place: chips just switched to
-            // Translations need the skipped translation.
-            content.requestDeferredCompletion()
-        }
-        refreshShowOnScreen()
-        refreshCaptureModeRow()
-    }
-
-    /** The host's poke that the boxes window state changed underneath us
-     *  (tap on the boxes, live start, display change, onStop, a switch of
-     *  its mode this page did not make, as tap-to-lookup's). Freshness
-     *  only: the refresh re-reads the host's ownership truth and the
-     *  window's mode, so a late, duplicate, or self-initiated poke can't
-     *  render a wrong state. */
+    /** The host's poke that the window on the game display changed
+     *  underneath us: it went (a tap on the game, None on its pill, live
+     *  start, a display change, onStop) or switched its mode in place (a
+     *  pick on its pill, tap-to-lookup's switch). Freshness only: the
+     *  refresh re-reads the setting and the host's truth, so a late,
+     *  duplicate, or self-initiated poke can't render a wrong state; and the
+     *  deferred translation runs if the window's mode now needs it (chips
+     *  just switched to Translations), the funnel deciding. */
     fun onScreenBoxesChanged() {
         if (view == null) return
         refreshShowOnScreen()
-        refreshCaptureModeRow()
+        content.requestDeferredCompletion()
+    }
+
+    /** A capture the host follows has brought its original [text]
+     *  ([captureOriginalToRead]): the page reads it aloud when the user
+     *  asked for that ([TranslationResultContent.autoPlayOriginal]). */
+    fun autoPlayOriginal(text: String) {
+        if (view == null) return
+        content.autoPlayOriginal(text)
     }
 
     /** The host's live-mode start/stop edge: the Words card auto-hides for
@@ -435,6 +410,17 @@ class TranslationResultFragment : Fragment() {
     fun onLiveModeChanged(running: Boolean) {
         if (view == null) return
         content.wordRows.setLiveMode(running)
+        offerTranslationPicker(liveRunning = running)
+    }
+
+    /** The translation's gear is offered except while auto-translate runs:
+     *  a pick is a translation of the result on show, and auto-translate's
+     *  next read would put its own in its place. When it stops, the result
+     *  it left on the page can be picked for like any other. Set at both
+     *  edges ([onLiveModeChanged]) and for a view created during a session
+     *  ([onViewCreated]). */
+    private fun offerTranslationPicker(liveRunning: Boolean) {
+        content.binder.translationPickerOffered = !liveRunning
     }
 
     /** Recompute the toggle's visibility + accent from the current mode.
@@ -450,17 +436,43 @@ class TranslationResultFragment : Fragment() {
             content.binder.setShowOnScreenAvailable(true)
             content.binder.setShowOnScreenToggled(liveState)
         } else {
-            // A capture's presentation is the mode row's and the game-display
-            // pill's; the header pill serves live mode alone.
-            content.binder.setShowOnScreenAvailable(false)
-            content.binder.setShowOnScreenToggled(false)
+            // A capture's: offered with its result on the page, on with the
+            // setting the next captures follow.
+            content.binder.setShowOnScreenAvailable(
+                offersShowOnScreen(
+                    host?.supportsShowOnScreen() == true,
+                    currentOnScreenBoxes,
+                    liveRunning = host?.isLiveModeRunning() == true,
+                ),
+            )
+            content.binder.setShowOnScreenToggled(prefs.dualScreenShowOnScreen)
         }
     }
 
+    /** The header's toggle. Live mode: the hide-overlays setting. A
+     *  capture: the Show on screen setting flips, and the capture on the
+     *  page follows at once. Off takes its overlay down; on puts it up,
+     *  unless one is up already (tap-to-lookup's), as the user's ask (no
+     *  capture id, so nothing checks whether the game screen was taken
+     *  since the capture started), in the capture's own mode or the
+     *  remembered one ([twoScreenMode]). The controller can still refuse it
+     *  (a stale layout or language, a mode with nothing to draw), which
+     *  leaves the setting on for the captures after it. */
     private fun onShowOnScreenTapped() {
-        val liveState = host?.liveShowOnScreenState() ?: return
-        host?.setLiveShowOnScreen(!liveState)
-        // The pref observer refreshes too; this keeps the pill snappy.
+        val liveState = host?.liveShowOnScreenState()
+        if (liveState != null) {
+            host?.setLiveShowOnScreen(!liveState)
+            // The pref observer refreshes too; this keeps the pill snappy.
+            refreshShowOnScreen()
+            return
+        }
+        val on = !prefs.dualScreenShowOnScreen
+        prefs.dualScreenShowOnScreen = on
+        if (!on) {
+            host?.hideResultBoxesOnScreen()
+        } else if (host?.isResultBoxesShownOnScreen() != true) {
+            currentOnScreenBoxes?.let { presentCurrentBoxes(it.copy(captureId = null)) }
+        }
         refreshShowOnScreen()
     }
 
@@ -475,18 +487,15 @@ class TranslationResultFragment : Fragment() {
             ?.takeIf { it > 0 }
             ?: result?.createdAtMs?.takeIf { it > 0 }
 
-    /** First sense's POS (blank-filtered, " · "-joined) + the flattened card
-     *  definition — the shared (POS, definition) extraction the word-Anki paths use. */
-    private fun com.playtranslate.model.DictionaryEntry.ankiPosAndDefinition(): Pair<String, String> {
-        val pos = senses.firstOrNull()?.partsOfSpeech
-            ?.filter { it.isNotBlank() }?.joinToString(" · ") ?: ""
-        return pos to flatCardDefinition(this)
-    }
+    /** First sense's part-of-speech line ([firstSensePosLabel]) + the flattened
+     *  card definition — the shared (POS, definition) extraction the word-Anki paths use. */
+    private fun com.playtranslate.model.DictionaryEntry.ankiPosAndDefinition(context: android.content.Context): Pair<String, String> =
+        context.firstSensePosLabel(this) to flatCardDefinition(this)
 
     /** Build + launch the per-word Anki review Activity: the word's own fields plus
      *  the current Ready result's sentence context (source + translation +
      *  screenshot). Callers pre-compute the cleaned [reading] (blank when it equals
-     *  the word) and own their AnkiDroid-installed gate. Used by [launchWordAnki]
+     *  the word) and own the chosen Anki app being ready. Used by [launchWordAnki]
      *  (lens/popup, resolves an entry); the result cells no longer carry an
      *  Anki button (their trailing slot is the hidden-words eye), so a word
      *  card from the list goes through Word Detail. */
@@ -498,12 +507,19 @@ class TranslationResultFragment : Fragment() {
         definition: String,
         freqScore: Int,
         notes: String,
+        /** The card's word as its row names it ([lensRowCardTarget]). */
+        target: CardTarget?,
     ) {
         val ready = currentReady()
-        val intent = Intent(activity, AnkiPermissionActivity::class.java).apply {
-            // The note the card starts with; AnkiPermissionActivity
-            // forwards every extra.
-            putExtras(Bundle().apply { putAnkiNotes(notes) })
+        val intent = Intent(activity, WordAnkiReviewActivity::class.java).apply {
+            // The note the card starts with, and the word a row with no
+            // entry names.
+            putExtras(
+                Bundle().apply {
+                    putAnkiNotes(notes)
+                    target?.let { putCardTarget(it) }
+                },
+            )
             putExtra(WordAnkiReviewActivity.EXTRA_WORD, word)
             putExtra(WordAnkiReviewActivity.EXTRA_READING, reading)
             putExtra(WordAnkiReviewActivity.EXTRA_POS, pos)
@@ -511,6 +527,8 @@ class TranslationResultFragment : Fragment() {
             putExtra(WordAnkiReviewActivity.EXTRA_FREQ_SCORE, freqScore)
             ready?.screenshotPath?.let { putExtra(WordAnkiReviewActivity.EXTRA_SCREENSHOT_PATH, it) }
             ready?.originalText?.let { putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_ORIGINAL, it) }
+            // Same result as the sentence extra above: its screen text.
+            ready?.screenText?.let { putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_SCREEN_TEXT, it) }
             ready?.translatedText?.let { putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_TRANSLATION, it) }
             audioAnchorMsFor(ready)?.let { putExtra(WordAnkiReviewActivity.EXTRA_AUDIO_ANCHOR_MS, it) }
             // Same result as the sentence extras above, so the pending rides
@@ -524,38 +542,41 @@ class TranslationResultFragment : Fragment() {
     }
 
     /** A lens row's Anki button — adds that row's word (not the sentence)
-     *  to Anki. Mirrors [DragLookupController.openAnkiReviewForLens]:
-     *  installation gate here, permission gate handled by the launched
-     *  [AnkiPermissionActivity]. Sentence context comes from the current
+     *  to Anki. Mirrors [SourceLensActions.openAnkiReviewForLens]: the
+     *  lens steps aside, then the card's review, or the Anki page while
+     *  the chosen Anki app is not ready. Sentence context comes from the current
      *  VM result so the card carries the source sentence + translation +
      *  screenshot. [notes] is the answer that stood in the row at the tap
      *  ([MagnifierLens.explanationOf]), which the card's note starts with;
-     *  "" with none. */
+     *  "" with none. A row with no [entry] gives an empty part of speech and
+     *  definition, and its [target] marks the word on the sentence card. */
     private fun launchWordAnki(
         activity: Activity,
         word: String,
         reading: String?,
         entry: com.playtranslate.model.DictionaryEntry?,
         notes: String,
+        target: CardTarget?,
     ) {
-        val ankiManager = AnkiManager(activity)
-        if (!ankiManager.isAnkiDroidInstalled()) {
-            showAnkiNotInstalledDialog(activity)
+        // Read before the popup goes, like the lens's own snapshot.
+        val (pos, definition) = entry?.ankiPosAndDefinition(activity) ?: ("" to "")
+        dismissWordPopup()
+        if (!AnkiManager(activity).isReady) {
+            showAnkiSetup(activity)
             return
         }
-        val (pos, definition) = entry?.ankiPosAndDefinition() ?: ("" to "")
-        dismissWordPopup()
         launchWordAnkiIntent(
             activity, word,
             reading = reading?.takeIf { it != word } ?: "",
             pos = pos, definition = definition, freqScore = entry?.freqScore ?: 0,
             notes = notes,
+            target = target,
         )
     }
 
     /**
-     * One-tap sentence-card send from the section-header Anki button's
-     * long-press. Falls back to the existing sheet flow ([onAnkiClicked])
+     * One-tap sentence-card send from a hold on the floating Anki pill.
+     * Falls back to the existing sheet flow ([onAnkiClicked])
      * on any gate failure (AnkiDroid missing, permission denied, no deck
      * picked) so the user can still resolve the prerequisite. Progress +
      * outcome are reported via Toasts; NeedsMapping still opens the
@@ -573,9 +594,8 @@ class TranslationResultFragment : Fragment() {
         // worst this flow costs one duplicate backend call.
         content.requestDeferredCompletion(force = true)
         val activity = activity ?: return
-        val ankiManager = AnkiManager(activity)
-        if (!ankiManager.isAnkiDroidInstalled() || !ankiManager.hasPermission()) {
-            onAnkiClicked()  // existing dialogs handle these gates
+        if (!AnkiManager(activity).isReady) {
+            onAnkiClicked()  // the Anki page
             return
         }
         if (prefs.ankiDeckId < 0L) {
@@ -607,6 +627,9 @@ class TranslationResultFragment : Fragment() {
             send = {
                 appCtx.oneTapSendSentence(
                     original = original,
+                    // The result's, while the text sent is still the
+                    // result's own.
+                    screenText = result.screenText.takeIf { original == result.originalText },
                     translation = translation,
                     wordsPayload = wordsPayload,
                     screenshotPath = screenshotPath,
@@ -657,7 +680,9 @@ class TranslationResultFragment : Fragment() {
      * word popup. Same data extraction (POS, joined definition) and
      * the same fallback to the existing Activity flow on gate failure.
      * Result Toast lands on the result screen so the user has feedback
-     * without the popup needing to stay open during the send.
+     * without the popup needing to stay open during the send. A row with
+     * no [entry] sends at once too, with an empty definition, its [target]
+     * marking the word on a sentence card.
      */
     private fun oneTapWordFromPopup(
         activity: Activity,
@@ -668,23 +693,18 @@ class TranslationResultFragment : Fragment() {
         /** For the review this falls back to ([launchWordAnki]); the
          *  headless send itself carries no note. */
         notes: String,
+        /** The card's word as its row names it ([lensRowCardTarget]). */
+        target: CardTarget?,
     ) {
-        val ankiManager = AnkiManager(activity)
-        if (!ankiManager.isAnkiDroidInstalled() || !ankiManager.hasPermission()) {
-            launchWordAnki(activity, word, reading, entry, notes)
+        if (!AnkiManager(activity).isReady) {
+            launchWordAnki(activity, word, reading, entry, notes, target)
             return
         }
         if (prefs.ankiDeckId < 0L) {
-            launchWordAnki(activity, word, reading, entry, notes)
+            launchWordAnki(activity, word, reading, entry, notes, target)
             return
         }
-        if (entry == null) {
-            // No resolved entry — fall back so the user sees the error
-            // path from inside the sheet rather than silently failing.
-            launchWordAnki(activity, word, reading, entry, notes)
-            return
-        }
-        val (pos, definition) = entry.ankiPosAndDefinition()
+        val (pos, definition) = entry?.ankiPosAndDefinition(activity) ?: ("" to "")
         val ready = currentReady()
         val screenshotPath = ready?.screenshotPath
         val readingClean = reading?.takeIf { it != word } ?: ""
@@ -713,7 +733,7 @@ class TranslationResultFragment : Fragment() {
         launchOneTapSend(
             appCtx = appCtx,
             send = {
-                val hw = entry.headwordDisplay(entry.selectHeadword(word, word, readingClean), word)
+                val hw = entry?.headwordDisplay(entry.selectHeadword(word, word, readingClean), word)
                 // Shared word-vs-sentence routing (single-word-sentence rule
                 // included) lives in oneTapSend; the popup ignores the returned mode.
                 appCtx.oneTapSend(
@@ -723,10 +743,12 @@ class TranslationResultFragment : Fragment() {
                     entry = entry,
                     entries = entries,
                     fallbackDefinition = definition,
-                    freqScore = entry.freqScore,
-                    pitch = hw.pitch,
-                    frequencies = hw.frequencies,
+                    freqScore = entry?.freqScore ?: 0,
+                    pitch = hw?.pitch.orEmpty(),
+                    frequencies = hw?.frequencies.orEmpty(),
                     sentenceOriginal = ready_sentence,
+                    // Same result as ready_sentence.
+                    sentenceScreenText = ready?.screenText,
                     sentenceTranslation = ready_translation,
                     wordsPayload = wordsPayload,
                     screenshotPath = screenshotPath,
@@ -734,6 +756,7 @@ class TranslationResultFragment : Fragment() {
                     // Same result as ready_sentence — a deferred pending
                     // rides so the sentence branch completes, not bypasses.
                     pendingTranslation = ready?.pendingTranslation,
+                    target = target,
                 )
             },
             resultOf = { it.first },
@@ -758,7 +781,7 @@ class TranslationResultFragment : Fragment() {
                         // Re-launch the Activity so the user can configure
                         // the mapping inside the sheet (dialog needs
                         // Fragment infrastructure).
-                        launchWordAnki(activity, word, reading, entry, notes)
+                        launchWordAnki(activity, word, reading, entry, notes, target)
                     }
                     // Unreachable: one-tap passes no oversizePrompt.
                     is AnkiSendResult.Declined -> Unit
@@ -781,59 +804,61 @@ class TranslationResultFragment : Fragment() {
         // call.
         content.requestDeferredCompletion(force = true)
         val activity = activity ?: return
-        val ankiManager = AnkiManager(activity)
+        // The chosen Anki app is not ready: the Anki page, pushed over this
+        // screen. Back returns to the result.
+        if (!AnkiManager(activity).isReady) {
+            showAnkiSetup(activity)
+            return
+        }
         // Snapshot the settled rows ONCE so wordResults + surfaces + enrichment
         // all come from the same emission; the sheet renders from this atomic
         // snapshot, never the global cache (see AnkiReviewBottomSheet.newInstance).
         val settledRows = currentSettledRows()
         val wordResults = settledRows?.toLegacyMap() ?: emptyMap()
-        when {
-            !ankiManager.isAnkiDroidInstalled() ->
-                showAnkiNotInstalledDialog(activity)
-            !ankiManager.hasPermission() ->
-                showAnkiPermissionRationaleDialog(activity) {
-                    host?.getAnkiPermissionLauncher()?.launch(AnkiManager.PERMISSION)
-                }
-            else -> {
-                // A one-word result opens the word card directly (no
-                // sentence/word toggle) — a sentence card would just repeat
-                // the word. WordAnkiReviewSheet renders word-only with no
-                // toggle whenever it's launched without sentence args.
-                val audioAnchorMs = audioAnchorMsFor(result)
-                val singleRow = (vm.wordLookups.value as? WordLookupsState.Settled)
-                    ?.singleWordRow(getDisplayedOriginalText())
-                // What was answered about this sentence on the page, for
-                // the card's note: the Ask section's answer and the Words
-                // card's explained words.
-                val notes = content.sentenceCardNote()
-                if (singleRow != null) {
-                    WordAnkiReviewSheet.newInstance(
-                        word = singleRow.displayWord,
-                        reading = singleRow.reading,
-                        pos = singleRow.ankiPos,
-                        definition = singleRow.meaning,
-                        screenshotPath = result.screenshotPath,
-                        freqScore = singleRow.freqScore,
-                        isCommon = singleRow.isCommon,
-                        sourceLangId = prefs.sourceLangId,
-                        notes = notes,
-                    ).show(childFragmentManager, WordAnkiReviewSheet.TAG)
-                } else {
-                    AnkiReviewBottomSheet.newInstance(
-                        getDisplayedOriginalText(), result.translatedText, wordResults,
-                        settledRows?.toSurfaceMap() ?: emptyMap(),
-                        settledRows?.toEnrichmentMap() ?: emptyMap(),
-                        result.screenshotPath, prefs.sourceLangId,
-                        // Deferred result: the sheet's lazy fill runs the
-                        // deferred completion; overlapping with the host
-                        // funnel triggered above is fine — the attach is
-                        // idempotent and the second batch is cache-served.
-                        pendingTranslation = result.pendingTranslation,
-                        audioAnchorMs = audioAnchorMs,
-                        notes = notes,
-                    ).show(childFragmentManager, AnkiReviewBottomSheet.TAG)
-                }
-            }
+        // A one-word result opens the word card directly (no
+        // sentence/word toggle) — a sentence card would just repeat
+        // the word. WordAnkiReviewSheet renders word-only with no
+        // toggle whenever it's launched without sentence args.
+        val audioAnchorMs = audioAnchorMsFor(result)
+        val singleRow = (vm.wordLookups.value as? WordLookupsState.Settled)
+            ?.singleWordRow(getDisplayedOriginalText())
+        // What was answered about this sentence on the page, for
+        // the card's note: the Ask section's answer and the Words
+        // card's explained words.
+        val notes = content.sentenceCardNote()
+        if (singleRow != null) {
+            WordAnkiReviewSheet.newInstance(
+                word = singleRow.displayWord,
+                reading = singleRow.reading,
+                pos = singleRow.ankiPos,
+                definition = singleRow.meaning,
+                screenshotPath = result.screenshotPath,
+                freqScore = singleRow.freqScore,
+                isCommon = singleRow.isCommon,
+                sourceLangId = prefs.sourceLangId,
+                notes = notes,
+            ).show(childFragmentManager, WordAnkiReviewSheet.TAG)
+        } else {
+            val shownOriginal = getDisplayedOriginalText()
+            AnkiReviewBottomSheet.newInstance(
+                original = shownOriginal,
+                // The result's, while the text on show is still
+                // the result's own.
+                screenText = result.screenText.takeIf { shownOriginal == result.originalText },
+                translation = result.translatedText,
+                wordResults = wordResults,
+                surfaceForms = settledRows?.toSurfaceMap() ?: emptyMap(),
+                wordEnrichment = settledRows?.toEnrichmentMap() ?: emptyMap(),
+                screenshotPath = result.screenshotPath,
+                sourceLangId = prefs.sourceLangId,
+                // Deferred result: the sheet's lazy fill runs the
+                // deferred completion; overlapping with the host
+                // funnel triggered above is fine — the attach is
+                // idempotent and the second batch is cache-served.
+                pendingTranslation = result.pendingTranslation,
+                audioAnchorMs = audioAnchorMs,
+                notes = notes,
+            ).show(childFragmentManager, AnkiReviewBottomSheet.TAG)
         }
     }
 
@@ -850,20 +875,38 @@ class TranslationResultFragment : Fragment() {
         /** The unit of a row: the tapped one, or a secondary by index. */
         fun unitOf(secondary: Int?): SourceWordLookup.Resolved? =
             if (secondary == null) resolved else secondaries.getOrNull(secondary)
-        // The answer standing in a row is read at the tap, before the lens
-        // is dismissed and its rows' answers go with it.
-        fun openDetail(unit: SourceWordLookup.Resolved, explanation: String?) {
+        /** The detail of a word, in the sentence on show: the one open for
+         *  a row's own word and for a word its definitions link to. */
+        fun openWord(
+            word: String,
+            reading: String?,
+            surface: String?,
+            lookupForm: String,
+            lookupReading: String?,
+            explanation: Explanation?,
+        ) {
             dismissWordPopup()
             host?.onInteraction()
             val ready = currentReady()
             host?.onWordTapped(
-                unit.word, unit.reading, unit.surface,
+                word, reading, surface,
                 ready?.screenshotPath,
                 ready?.originalText,
                 ready?.translatedText,
                 currentSettledRows()?.toLegacyMap() ?: emptyMap(),
-                unit.lookupForm, unit.lookupReading, explanation,
+                lookupForm, lookupReading, explanation,
             )
+        }
+        // The answer standing in a row is read at the tap, before the lens
+        // is dismissed and its rows' answers go with it.
+        fun openDetail(unit: SourceWordLookup.Resolved, explanation: Explanation?) =
+            openWord(unit.word, unit.reading, unit.surface, unit.lookupForm, unit.lookupReading, explanation)
+        // A link in a row's definitions to another word: that word's
+        // detail, as the row opens its own. It was not found in the
+        // sentence, so it has no surface there, and the row's answer is not
+        // about it. Only a row that opens draws such links.
+        lens.onReferenceTap = { _, term, reading ->
+            openWord(term, reading, surface = null, lookupForm = term, lookupReading = reading, explanation = null)
         }
         if (displayEntry != null) {
             lens.onOpenTap = { openDetail(resolved, lens.explanationOf(null)) }
@@ -877,12 +920,17 @@ class TranslationResultFragment : Fragment() {
                 secondaries.getOrNull(i)?.let { sec -> openDetail(sec, lens.explanationOf(i)) }
             }
         }
+        /** The word a unit's card names: the unlisted word for a unit
+         *  with no entry ([lensRowCardTarget]). */
+        fun targetOf(unit: SourceWordLookup.Resolved): CardTarget? =
+            lensRowCardTarget(unit.entry, unit.surface, unit.lookupForm, unit.lookupReading)
         lens.onAnkiTap = { secondary ->
             unitOf(secondary)?.let { unit ->
                 host?.onInteraction()
                 launchWordAnki(
                     activity, unit.word, unit.reading, unit.entry,
-                    notes = lens.explanationOf(secondary).orEmpty(),
+                    notes = lens.explanationOf(secondary)?.text.orEmpty(),
+                    target = targetOf(unit),
                 )
             }
         }
@@ -891,7 +939,8 @@ class TranslationResultFragment : Fragment() {
                 host?.onInteraction()
                 oneTapWordFromPopup(
                     activity, unit.word, unit.reading, unit.entry, unit.entries,
-                    notes = lens.explanationOf(secondary).orEmpty(),
+                    notes = lens.explanationOf(secondary)?.text.orEmpty(),
+                    target = targetOf(unit),
                 )
             }
         }
@@ -938,8 +987,8 @@ class TranslationResultFragment : Fragment() {
         /** No entry, nothing to open into, no chevron. */
         override val opensWithoutEntry: Boolean get() = false
 
-        /** The capture's window on the game display, read live from the
-         *  host as the row reads it. */
+        /** The mode of the capture's window on the game display, read live
+         *  from the host. */
         override val captureModeOnScreen: OverlayMode? get() = host?.captureModeOnScreen()
 
         override fun wireLensActions(lens: MagnifierLens, resolved: SourceWordLookup.ResolvedAt) =
@@ -951,7 +1000,7 @@ class TranslationResultFragment : Fragment() {
             surface: String?,
             lookupForm: String,
             lookupReading: String?,
-            explanation: String?,
+            explanation: Explanation?,
         ) {
             val ready = currentReady()
             host?.onWordTapped(
@@ -1015,19 +1064,25 @@ class TranslationResultFragment : Fragment() {
         override fun onAddToAnki() = onAnkiClicked()
         override fun onAnkiOneTap() = oneTapSentenceFromResult()
         override fun onShowOnScreenTapped() = this@TranslationResultFragment.onShowOnScreenTapped()
-        override fun onCaptureModePicked(mode: OverlayMode) =
-            this@TranslationResultFragment.onCaptureModePicked(mode)
 
         override fun completeDeferredTranslation() {
             host?.completeDeferredTranslation()
         }
 
-        override fun onAskNeedsLlm() {
-            OverlayAlert.Builder(activity)
-                .askNeedsLlm(activity) {
-                    activity.startActivity(Intent(activity, TranslationServicesActivity::class.java))
-                }
-                .show()
+        override fun onAskNeedsLlm() = showAlert { it.askNeedsLlm(activity) { openTranslationServices() } }
+
+        /** Over the activity (or a dialog of it that is up). */
+        override fun showAlert(configure: (OverlayAlert.Builder) -> Unit) {
+            OverlayAlert.Builder(activity).also(configure).show()
+        }
+
+        override fun openTranslationServices() {
+            activity.startActivity(Intent(activity, TranslationServicesActivity::class.java))
+        }
+
+        /** The app's page, over this one, which is as it was at Back. */
+        override fun openAskPresetEditor(request: AskPresetEdit) {
+            activity.startActivity(AskPresetEditorActivity.intent(activity, request))
         }
     }
 }

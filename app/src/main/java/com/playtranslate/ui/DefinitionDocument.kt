@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.util.Log
 import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -42,6 +43,33 @@ internal data class DocTarget(
     val height: Int,
 )
 
+/**
+ * A word row's head that pins at the top of what is visible while the row's
+ * definitions scroll under it, as the page last reported it: where it is in
+ * its row, in CSS px from the document's top.
+ */
+internal data class DocHead(
+    val rowId: String,
+    val top: Int,
+    val height: Int,
+)
+
+/** A box of a laid-out document, in CSS px from its top-left corner. */
+internal data class DocBox(val left: Int, val top: Int, val width: Int, val height: Int)
+
+/**
+ * A word row's label, as the page last reported it: the box around its word
+ * and the reading beside it ([title]), and the box around its line of
+ * readings under the head ([readings], null for a row with none). A
+ * controller's ring on the row's own target outlines this, never the whole
+ * row ([DefinitionDocument.ringRectOnScreen]).
+ */
+internal data class DocLabel(
+    val rowId: String,
+    val title: DocBox,
+    val readings: DocBox?,
+)
+
 /** One tappable document target as a controller action ([NavAction.target]). */
 internal data class DocNavTarget(
     val document: DefinitionDocument,
@@ -49,6 +77,8 @@ internal data class DocNavTarget(
     val act: String,
 ) : NavTarget {
     override fun rectOnScreen(out: Rect): Boolean = document.rectOnScreen(rowId, act, out)
+    override fun ringRectOnScreen(out: Rect): Boolean = document.ringRectOnScreen(rowId, act, out)
+    override fun revealRectOnScreen(out: Rect): Boolean = document.revealRectOnScreen(rowId, act, out)
     override fun activate() = document.activate(rowId, act)
     override fun successor(): NavTarget? = DefAction.fallback(act)?.let { copy(act = it) }
 }
@@ -66,10 +96,18 @@ internal data class DocNavTarget(
  *  - **Rows are fed, not dumped.** The first [CHUNK] rows go at once; more
  *    follow while the document's end is within two screens of what is
  *    visible ([endIsNear]), checked after every layout and on every scroll.
- *    The page cannot tell what is on screen (its viewport is the whole
- *    document under a host scroll), so the host side decides. Each chunk's
- *    structured content is fetched and its markup built off the main
- *    thread, under the language the rows were looked up in.
+ *    The host side decides: it holds the scroll, which the page only
+ *    follows ([DefinitionDocumentView]). Each chunk's structured content is
+ *    fetched and its markup built off the main thread, under the language
+ *    the rows were looked up in.
+ *  - **A word's head pins** at the top of what is visible while its row's
+ *    definitions scroll under it (the page's CSS, lined up by the view).
+ *    The page reports every place unpinned ([targets], [heads]); where a
+ *    controller needs a head's buttons, this side shifts them to where the
+ *    head is pinned ([rectOnScreen]), reveals a target under a pinned head
+ *    below it ([revealRectOnScreen]), and a tap that changes a row whose
+ *    head is pinned brings the row's top to the top of what is visible once
+ *    the page has redrawn the row with that change ([PendingAnchor]).
  *  - **A rebind with the same rows patches.** [setRows] with the same ids
  *    in the same order replaces only the rows whose value changed (a deck
  *    badge, a hide, a spinner): no new row set, no jump. The exception is
@@ -106,7 +144,34 @@ internal class DefinitionDocument(
     private val onLayout: () -> Unit = {},
     /** Where a chunk's content is fetched and its markup built. */
     private val buildOn: CoroutineDispatcher = Dispatchers.Default,
+    /** A tap on the text of a row that reports them
+     *  ([DefRow.Imported.words], [DefRow.Sense.words]); null for a document
+     *  with no such row. */
+    private val onTextTap: ((row: DefRow, tap: TextTap) -> Unit)? = null,
 ) {
+    /**
+     * A tap on a row's text, as the page reports it: the run of [text] it
+     * fell in (one line of meaning, without the readings set over its
+     * words) and the tapped character's [offset] in it; the language the
+     * markup says the text is in ([lang]) and the dictionary it is from
+     * ([dictId]), each "" where the markup says nothing. [id] names the run
+     * to [mark], for as long as the page keeps it: until the next tap, or
+     * until its row is drawn again.
+     */
+    class TextTap(val id: Int, val text: String, val offset: Int, val lang: String, val dictId: String)
+
+    /** Where the page drew the first line of a marked part of a run, in
+     *  CSS px from the document's corner ([markRectOnScreen]). */
+    class MarkBox(val left: Int, val top: Int, val width: Int, val height: Int)
+
+    /**
+     * The page's answer to [mark] for a tap: the box of the marked part's
+     * first line, or null when that run's text is no longer in the page.
+     * Null is also how a painted mark is reported gone, when its row was
+     * drawn again or new rows were set.
+     */
+    var onMark: ((tapId: Int, box: MarkBox?) -> Unit)? = null
+
     private val app = ctx.applicationContext
     private val density = ctx.resources.displayMetrics.density
     private val rtl = ctx.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
@@ -150,6 +215,31 @@ internal class DefinitionDocument(
     /** Every row and tappable element of the last layout, in page order. */
     var targets: List<DocTarget> = emptyList()
         private set
+
+    /** Every word head of the last layout that pins, by row id. */
+    var heads: Map<String, DocHead> = emptyMap()
+        private set
+
+    /** Every word row's label in the last layout, by row id. */
+    var labels: Map<String, DocLabel> = emptyMap()
+        private set
+
+    /**
+     * A tap of [action] on row [rowId] whose head was pinned, the top of
+     * what was visible then being [visibleTop] px down the document: with
+     * the head pinned, the row's top is above the visible part, and so is
+     * where its answer opens, so the row comes to the top once the page has
+     * redrawn it with the change the tap asked for. [armed] once that change
+     * reaches the row ([setRows]): a tap that changed nothing (no model to
+     * ask, a hide that failed to save) never moves the list, nor does a
+     * later redraw of the row for anything else. Gone when it brings the
+     * row up, when the user scrolls, taps again, or the rows are set anew.
+     */
+    private class PendingAnchor(val rowId: String, val action: String, val visibleTop: Int) {
+        var armed = false
+    }
+
+    private var anchor: PendingAnchor? = null
 
     private var cursor: DocTarget? = null
 
@@ -199,6 +289,10 @@ internal class DefinitionDocument(
         if (patch) {
             val old = rows
             rows = newRows
+            anchor?.let { a ->
+                val i = newRows.indexOfFirst { it.id == a.rowId }
+                if (i >= 0 && changedBy(a.action, old[i], newRows[i])) a.armed = true
+            }
             syncFocusable()
             // A row not yet sent needs nothing: it is built from the list
             // when its chunk goes, and a chunk in flight checks on landing.
@@ -238,7 +332,11 @@ internal class DefinitionDocument(
 
     /** The view is a focus stop only while a row offers something to act
      *  on: a block of plain definitions (a word page's senses) is passed
-     *  over, as the native rows it replaced were. */
+     *  over, as the native rows it replaced were. What a row's own content
+     *  offers is known only once the page has laid it out: a block of
+     *  imported definitions that follows its dictionaries' links
+     *  ([DefRow.Imported.links]) is a stop when one of them holds a link,
+     *  which the page reports as a target like any other. */
     private fun syncFocusable() {
         view?.isFocusable = rows.any {
             when (it) {
@@ -247,7 +345,8 @@ internal class DefinitionDocument(
                 is DefRow.Word -> it.opens || it.speak != null || it.trailing != null ||
                     it.data.importedGroups.isNotEmpty()
                 is DefRow.More -> true
-                is DefRow.Imported -> it.curation?.removable == true
+                is DefRow.Imported -> it.curation?.removable == true ||
+                    (it.links && targets.any { t -> t.rowId == it.id && t.act.isNotEmpty() })
                 is DefRow.Sense -> it.removable || it.examples.any { e -> e.removeIndex != null }
                 is DefRow.SheetWord -> true
             }
@@ -265,6 +364,9 @@ internal class DefinitionDocument(
         fed = 0
         buildFailed = false
         targets = emptyList()
+        heads = emptyMap()
+        labels = emptyMap()
+        anchor = null
         cursor = null
         shell?.destroy()
         shell = null
@@ -295,6 +397,9 @@ internal class DefinitionDocument(
         patchSeq.clear()
         structured = emptyMap()
         targets = emptyList()
+        heads = emptyMap()
+        labels = emptyMap()
+        anchor = null
         if (!ensureShell()) return
         syncFocusable()
         if (rows.isEmpty()) {
@@ -461,10 +566,10 @@ internal class DefinitionDocument(
     }
 
     private val listener = object : DefinitionShell.Listener {
-        override fun onLayout(gen: Int, heightCssPx: Int, targetsJson: String) {
+        override fun onLayout(gen: Int, heightCssPx: Int, targetsJson: String, headsJson: String, redrawnJson: String, labelsJson: String) {
             if (gen != this@DefinitionDocument.gen) return
             applyHeight((heightCssPx * density).roundToInt())
-            laidOut(parseTargets(targetsJson))
+            laidOut(parseTargets(targetsJson), parseHeads(headsJson), parseRedrawn(redrawnJson), parseLabels(labelsJson))
             this@DefinitionDocument.onLayout()
             feedIfNear()
         }
@@ -472,7 +577,19 @@ internal class DefinitionDocument(
         override fun onAction(domId: String, act: String) {
             val rowId = rowIds[domId] ?: return
             val row = rows.firstOrNull { it.id == rowId } ?: return
-            this@DefinitionDocument.onAction(row, act)
+            if (DefAction.copies(act)) copyHeld(row, act) else perform(row, act)
+        }
+
+        override fun onText(gen: Int, domId: String, tapId: Int, lang: String, dictId: String, text: String, offset: Int) {
+            if (gen != this@DefinitionDocument.gen) return
+            val rowId = rowIds[domId] ?: return
+            val row = rows.firstOrNull { it.id == rowId } ?: return
+            if (offset !in text.indices) return
+            onTextTap?.invoke(row, TextTap(tapId, text, offset, lang, dictId))
+        }
+
+        override fun onMark(tapId: Int, left: Int, top: Int, width: Int, height: Int) {
+            onMark?.invoke(tapId, if (width <= 0) null else MarkBox(left, top, width, height))
         }
 
         override fun onRendererGone() {
@@ -506,6 +623,46 @@ internal class DefinitionDocument(
         emptyList()
     }
 
+    private fun parseHeads(json: String): Map<String, DocHead> = try {
+        val a = JSONArray(json)
+        val out = HashMap<String, DocHead>(a.length() / 3)
+        var i = 0
+        while (i + 2 < a.length()) {
+            rowIds[a.getString(i)]?.let { rowId -> out[rowId] = DocHead(rowId, a.getInt(i + 1), a.getInt(i + 2)) }
+            i += 3
+        }
+        out
+    } catch (e: Exception) {
+        Log.w(TAG, "heads unreadable: ${e.javaClass.simpleName}")
+        emptyMap()
+    }
+
+    private fun parseLabels(json: String): Map<String, DocLabel> = try {
+        val a = JSONArray(json)
+        val out = HashMap<String, DocLabel>(a.length() / 9)
+        var i = 0
+        while (i + 8 < a.length()) {
+            rowIds[a.getString(i)]?.let { rowId ->
+                val title = DocBox(a.getInt(i + 1), a.getInt(i + 2), a.getInt(i + 3), a.getInt(i + 4))
+                val readings = DocBox(a.getInt(i + 5), a.getInt(i + 6), a.getInt(i + 7), a.getInt(i + 8))
+                out[rowId] = DocLabel(rowId, title, readings.takeIf { it.width > 0 && it.height > 0 })
+            }
+            i += 9
+        }
+        out
+    } catch (e: Exception) {
+        Log.w(TAG, "labels unreadable: ${e.javaClass.simpleName}")
+        emptyMap()
+    }
+
+    private fun parseRedrawn(json: String): Set<String> = try {
+        val a = JSONArray(json)
+        (0 until a.length()).mapNotNullTo(HashSet()) { rowIds[a.getString(it)] }
+    } catch (e: Exception) {
+        Log.w(TAG, "redrawn rows unreadable: ${e.javaClass.simpleName}")
+        emptySet()
+    }
+
     // ── Feeding on scroll ────────────────────────────────────────────────
 
     private val onScroll = ViewTreeObserver.OnScrollChangedListener { feedIfNear() }
@@ -525,7 +682,9 @@ internal class DefinitionDocument(
     }
 
     /** Whether what the page holds ends within two screens of the visible
-     *  part of the view (a view not on screen at all counts from its top). */
+     *  part of the view (a view not on screen at all counts from its top).
+     *  The view's own coordinates are the document's: the scroll that lines
+     *  the page up is inside it ([DefinitionDocumentView]). */
     private fun endIsNear(): Boolean {
         val v = view ?: return false
         val visible = Rect()
@@ -546,6 +705,48 @@ internal class DefinitionDocument(
      *  not hold it. For a host that anchors its scroll on a row. */
     fun rowTopPx(rowId: String): Int? =
         targets.firstOrNull { it.rowId == rowId }?.let { (it.top * density).roundToInt() }
+
+    /** Asks the page where characters [start] up to [end] of tap [tapId]'s
+     *  run are; it answers through [onMark]. With [draw] it also paints
+     *  them as the tapped word, until [unmark], the next tap, or their row
+     *  being drawn again. Without, a mark painted before is cleared. */
+    fun mark(tapId: Int, start: Int, end: Int, draw: Boolean) {
+        shell?.exec("ptMark($tapId,$start,$end,$draw)")
+    }
+
+    /** Clears the painted mark, if there is one. */
+    fun unmark() {
+        shell?.exec("ptUnmark()")
+    }
+
+    /** [box] on screen now, as [rectOnScreen] places a target; false when
+     *  the view is not shown or none of the box is in what shows of it (the
+     *  page was scrolled since the tap). */
+    fun markRectOnScreen(box: MarkBox, out: Rect): Boolean {
+        val v = view ?: return false
+        if (!v.isShown) return false
+        out.set(
+            (box.left * density).roundToInt(),
+            (box.top * density).roundToInt(),
+            ((box.left + box.width) * density).roundToInt(),
+            ((box.top + box.height) * density).roundToInt(),
+        )
+        val visible = Rect()
+        if (!v.getLocalVisibleRect(visible) || !Rect.intersects(visible, out)) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        out.offset(loc[0], loc[1])
+        return true
+    }
+
+    /** What a ringed cursor on [t] needs to show of the view, top to bottom
+     *  in its own px ([ringedRevealRect]): for a host that scrolls the view
+     *  itself to a target inside a row (the lens). */
+    internal fun revealSpanPx(t: DocTarget): IntRange {
+        val r = Rect()
+        ringedRevealRect(t, r)
+        return r.top..r.bottom
+    }
 
     /** The id of the row at [y] (the view's own px), or of the first row
      *  below it; null for none. Rows that stand side by side share a top,
@@ -571,17 +772,35 @@ internal class DefinitionDocument(
      *  the new shell has drawn them. */
     val heightPx: Int get() = height
 
-    internal fun rectOnScreen(rowId: String, act: String, out: Rect): Boolean {
+    /** Where the target [act] of row [rowId] is drawn on screen now
+     *  ([drawnRect]); false when the page does not hold it or the view is
+     *  not shown. */
+    internal fun rectOnScreen(rowId: String, act: String, out: Rect): Boolean =
+        onScreen(rowId, act, out, ::drawnRect)
+
+    /** What of the screen a ringed cursor moving onto the target [act] of
+     *  row [rowId] needs to see ([ringedRevealRect]). */
+    internal fun revealRectOnScreen(rowId: String, act: String, out: Rect): Boolean =
+        onScreen(rowId, act, out, ::ringedRevealRect)
+
+    /** Where a controller's ring on the target [act] of row [rowId] goes on
+     *  screen now ([ringRect]); false when the page does not hold it or the
+     *  view is not shown. */
+    internal fun ringRectOnScreen(rowId: String, act: String, out: Rect): Boolean =
+        onScreen(rowId, act, out, ::ringRect)
+
+    private inline fun onScreen(rowId: String, act: String, out: Rect, rect: (DocTarget, Rect) -> Unit): Boolean {
         val v = view ?: return false
         val t = targets.firstOrNull { it.rowId == rowId && it.act == act } ?: return false
         if (!v.isShown) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
-        localRect(t, out)
+        rect(t, out)
         out.offset(loc[0], loc[1])
         return true
     }
 
+    /** [t] where the page reported it, in the view's px. */
     private fun localRect(t: DocTarget, out: Rect) {
         out.set(
             (t.left * density).roundToInt(),
@@ -591,9 +810,183 @@ internal class DefinitionDocument(
         )
     }
 
+    /** [t] where the page draws it now, in the view's px: its reported place
+     *  ([localRect]), moved down with its head when [t] is one of a pinned
+     *  head's buttons ([pinShiftPx]). */
+    private fun drawnRect(t: DocTarget, out: Rect) {
+        localRect(t, out)
+        out.offset(0, pinShiftPx(t))
+    }
+
+    /** What a cursor on [t] needs of the screen: where it is drawn
+     *  ([drawnRect]), reaching up by its row's head when [t] is below the
+     *  head, which pins over whatever is under it. A row's own target and a
+     *  head's buttons need only themselves. */
+    private fun revealRect(t: DocTarget, out: Rect) {
+        drawnRect(t, out)
+        val head = heads[t.rowId] ?: return
+        if (t.top >= head.top + head.height) out.top -= (head.height * density).roundToInt()
+    }
+
+    /**
+     * What a cursor drawn as a ring ([ringRect]) on [t] needs of the screen:
+     * on a word row's own target, nothing more while its ring shows (the
+     * word and reading, in its place or on a pinned head), so a move onto the
+     * word, from its own buttons above all, never scrolls the row under it;
+     * else, and for every other target, [revealRect]: the whole row for a
+     * row's own target. The page's own highlight, the whole row's tint on an
+     * Activity, keeps [revealRect] ([moveCursorTo]).
+     */
+    private fun ringedRevealRect(t: DocTarget, out: Rect) {
+        if (labelOf(t) != null) {
+            ringRect(t, out)
+            val visible = Rect()
+            if (view?.getLocalVisibleRect(visible) == true && visible.contains(out)) return
+        }
+        revealRect(t, out)
+    }
+
+    /** The label of [t]'s row when [t] is that row's own target (its first
+     *  reported one, with an action), else null. */
+    private fun labelOf(t: DocTarget): DocLabel? {
+        val label = labels[t.rowId] ?: return null
+        return label.takeIf { t.act.isNotEmpty() && targets.firstOrNull { it.rowId == t.rowId } == t }
+    }
+
+    /**
+     * Where a ring on [t] goes, in the view's px: on a word row's own target,
+     * around the row's label, never the whole row ([DocLabel]): the word and
+     * the reading beside it, moved with the head when it is pinned
+     * ([drawnRect]), and the line of readings under the head while the head
+     * is in its place (a pinned head stands over where they were). Every
+     * other target is ringed where it is drawn.
+     */
+    private fun ringRect(t: DocTarget, out: Rect) {
+        val label = labelOf(t) ?: run {
+            drawnRect(t, out)
+            return
+        }
+        val title = t.at(label.title)
+        drawnRect(title, out)
+        val readings = label.readings ?: return
+        if (pinShiftPx(title) != 0) return
+        val r = Rect()
+        drawnRect(t.at(readings), r)
+        out.union(r)
+    }
+
+    /** This target at [box]: its row and action, drawn at another place. */
+    private fun DocTarget.at(box: DocBox) =
+        copy(left = box.left, top = box.top, width = box.width, height = box.height)
+
+    /**
+     * How far below its reported place the page draws [t], in px: as far as
+     * its head is pinned when [t] is inside the head (one of its buttons),
+     * else 0. The page's rule, CSS sticky in the row: the head sits at the
+     * top of what is visible, never above its own place, and never past the
+     * row's end. What is visible is read off the view as it is now, as the
+     * line-up reads it ([DefinitionDocumentView]), so a ring drawn from this
+     * ahead of the draw follows a scroll the line-up is about to take.
+     */
+    private fun pinShiftPx(t: DocTarget): Int {
+        val head = heads[t.rowId] ?: return 0
+        if (t.top < head.top || t.top + t.height > head.top + head.height) return 0
+        val visibleTop = visibleTopCss() ?: return 0
+        val row = targets.firstOrNull { it.rowId == t.rowId } ?: return 0
+        val furthest = (row.top + row.height - head.height - head.top).coerceAtLeast(0).toFloat()
+        return ((visibleTop - head.top).coerceIn(0f, furthest) * density).roundToInt()
+    }
+
+    /** The top of what is visible of the view, in its px from the
+     *  document's top; null when none of it is. */
+    private fun visibleTopPx(): Int? {
+        val v = view ?: return null
+        val visible = Rect()
+        return if (v.isShown && v.getLocalVisibleRect(visible)) visible.top else null
+    }
+
+    /** [visibleTopPx] in CSS px. */
+    private fun visibleTopCss(): Float? = visibleTopPx()?.let { it / density }
+
     internal fun activate(rowId: String, act: String) {
         val row = rows.firstOrNull { it.id == rowId } ?: return
-        onAction(row, act)
+        perform(row, act)
+    }
+
+    /**
+     * A press held on [row]'s word or on one of its readings
+     * ([DefAction.COPY_WORD], [DefAction.copyReading]): the text goes onto
+     * the clipboard as a long press on a text view's does
+     * ([copyToClipboard]), with the long press's haptic, which a view's long
+     * click gives by itself and the page's hold does not. The document's
+     * own to do, the same on every surface: no host hears of it, and it is
+     * no press of the row ([perform]), so a row waiting to be brought into
+     * view goes on waiting. A hold on a reading the row no longer draws
+     * copies nothing.
+     */
+    private fun copyHeld(row: DefRow, action: String) {
+        val text = DefRowHtml.heldText(row, action) ?: return
+        view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        copyToClipboard(ctx, text)
+    }
+
+    /** A tap or a controller's press of [action] on [row], for the host. A
+     *  press that changes the row while its head is pinned leaves it to be
+     *  brought into view once the page has redrawn it ([PendingAnchor]);
+     *  any press ends the one before. */
+    private fun perform(row: DefRow, action: String) {
+        val top = visibleTopPx()
+        anchor = if (top != null && changesRow(row, action) && headPinned(row.id)) {
+            PendingAnchor(row.id, action, top)
+        } else {
+            null
+        }
+        onAction(row, action)
+    }
+
+    /** Whether [new], the row a patch puts in place of [old], carries the
+     *  change a press of [action] asks for ([changesRow]): another explain
+     *  state, or another trailing (a word hidden or shown). */
+    private fun changedBy(action: String, old: DefRow, new: DefRow): Boolean {
+        val o = old as? DefRow.Word ?: return false
+        val n = new as? DefRow.Word ?: return false
+        return if (action == DefAction.TRAILING) o.trailing != n.trailing else o.explain != n.explain
+    }
+
+    /** Whether [action] on [row] changes what the row draws above its
+     *  definitions: an explain question, its answer's X and Try again, a
+     *  word hidden or shown. Not speak, not Anki, not opening the word. */
+    private fun changesRow(row: DefRow, action: String): Boolean = when (action) {
+        DefAction.EXPLAIN, DefAction.EXPLAIN_CLOSE, DefAction.EXPLAIN_RETRY -> true
+        DefAction.TRAILING -> (row as? DefRow.Word)?.trailing.let {
+            it == DefRow.Trailing.HIDE || it == DefRow.Trailing.SHOW
+        }
+        else -> false
+    }
+
+    /** Whether row [rowId]'s head is pinned now: what is visible begins
+     *  below the head's own place. */
+    private fun headPinned(rowId: String): Boolean {
+        val head = heads[rowId] ?: return false
+        val visibleTop = visibleTopCss() ?: return false
+        return visibleTop > head.top
+    }
+
+    /** Brings row [rowId] to the top of what is visible, at once: its head
+     *  where it was pinned, now in its own place, and what the row has
+     *  under it after it. A row with no head that pins (a stub) by its
+     *  top. */
+    private fun bringToTop(rowId: String) {
+        val v = view ?: return
+        val r = Rect()
+        val head = heads[rowId]
+        if (head != null) {
+            r.set(0, (head.top * density).roundToInt(), v.width, ((head.top + head.height) * density).roundToInt())
+        } else {
+            val row = targets.firstOrNull { it.rowId == rowId } ?: return
+            localRect(row, r)
+        }
+        v.requestRectangleOnScreen(r, true)
     }
 
     /**
@@ -602,11 +995,21 @@ internal class DefinitionDocument(
      * [rowHeightCssPx] tall, stacked from the top, a tap target for its own
      * action when it has one, a word row's buttons after it as the page
      * reports them. Goes through what a real report does: the height, the
-     * targets, the host's callback, the next chunk.
+     * targets and the heads that pin (each word row's, unless a stub, at its
+     * top and as tall as its buttons), each word row's label (its word in
+     * the head, and a line of readings under the head for the rows in
+     * [readingsLines]), the rows the page redrew since its last report
+     * ([redrawn], by row id), the host's callback, the next chunk.
      */
     @VisibleForTesting
-    fun layoutForTest(rowHeightCssPx: Int) {
+    fun layoutForTest(
+        rowHeightCssPx: Int,
+        redrawn: Set<String> = emptySet(),
+        readingsLines: Set<String> = emptySet(),
+    ) {
         val out = ArrayList<DocTarget>()
+        val heads = HashMap<String, DocHead>()
+        val labels = HashMap<String, DocLabel>()
         var top = 0
         for (row in rows) {
             if (row.id !in domIds) break
@@ -617,8 +1020,14 @@ internal class DefinitionDocument(
                 is DefRow.SheetWord -> if (row.hidden) "" else DefAction.TARGET
             }
             out += DocTarget(row.id, act, 0, top, 300, rowHeightCssPx)
+            if (row is DefRow.Word || row is DefRow.SheetWord) {
+                val readings = if (row.id in readingsLines) DocBox(16, top + 42, 120, 20) else null
+                labels[row.id] = DocLabel(row.id, DocBox(16, top + 9, 96, 22), readings)
+            }
             if (row is DefRow.Word) {
                 val stub = row.trailing == DefRow.Trailing.SHOW
+                // A head that pins, as tall as its buttons, at the row's top.
+                if (!stub) heads[row.id] = DocHead(row.id, top, min(40, rowHeightCssPx))
                 // In page order: the head's buttons (explain first), then
                 // what an explain answer adds under the head.
                 if (row.explain != null && !stub) out += DocTarget(row.id, DefAction.EXPLAIN, 128, top, 36, 40)
@@ -632,24 +1041,53 @@ internal class DefinitionDocument(
             top += rowHeightCssPx
         }
         applyHeight((top * density).roundToInt())
-        laidOut(out)
+        laidOut(out, heads, redrawn, labels)
         onLayout()
         feedIfNear()
     }
 
-    /** The page laid its rows out as [laid]: they are the targets now, and
-     *  the cursor stands on its own target among them or on what took its
-     *  place ([DocNav.settle]). A move is told to the page, which draws the
-     *  highlight from its own copy of the cursor; a cursor that merely
-     *  lost its target is dropped here, as it always was. */
-    private fun laidOut(laid: List<DocTarget>) {
+    /** The page laid its rows out as [laid], with the heads that pin
+     *  [laidHeads] and the word rows' labels [laidLabels], having redrawn the
+     *  rows [redrawn] since its last report: they are the targets now, and
+     *  the cursor stands on its own target
+     *  among them or on what took its place ([DocNav.settle]). A move is
+     *  told to the page, which draws the highlight from its own copy of the
+     *  cursor; a cursor that merely lost its target is dropped here, as it
+     *  always was. The view lines the page up again (the page's room to
+     *  scroll may have changed). A row a tap changed while its head was
+     *  pinned comes to the top once this is its redraw with that change, or
+     *  stays where it is if the user has scrolled since ([PendingAnchor]). */
+    private fun laidOut(
+        laid: List<DocTarget>,
+        laidHeads: Map<String, DocHead>,
+        redrawn: Set<String>,
+        laidLabels: Map<String, DocLabel>,
+    ) {
         targets = laid
+        heads = laidHeads
+        labels = laidLabels
+        // What a row's content offers a cursor is known only now.
+        syncFocusable()
         val was = cursor
         val now = was?.let { DocNav.settle(laid, it.rowId, it.act) }
         if (was != null && now != null && now.act != was.act) setCursor(now) else cursor = now
+        view?.pageLaidOut()
+        anchor?.let { a ->
+            when {
+                visibleTopPx() != a.visibleTop -> anchor = null
+                a.armed && a.rowId in redrawn -> {
+                    anchor = null
+                    bringToTop(a.rowId)
+                }
+            }
+        }
     }
 
-    /** Draws the controller's highlight on a target, or clears it (null). */
+    /** Draws the controller's highlight on a target in the page, or clears
+     *  it (null): a tint, the highlight of a page on an Activity, whose
+     *  D-pad [keys] drive. A surface over the game rings its cursor itself,
+     *  as its other controls are ([ringRectOnScreen]), and sends nothing
+     *  here. */
     fun setCursor(target: DocTarget?) {
         cursor = target
         val dom = target?.let { domIds[it.rowId] }
@@ -699,7 +1137,7 @@ internal class DefinitionDocument(
 
         override fun cursorRect(out: Rect): Boolean {
             val c = cursor ?: return false
-            localRect(c, out)
+            drawnRect(c, out)
             return true
         }
 
@@ -710,7 +1148,7 @@ internal class DefinitionDocument(
         setCursor(target)
         val v = view ?: return
         val r = Rect()
-        localRect(target, r)
+        revealRect(target, r)
         v.requestRectangleOnScreen(r, false)
     }
 
@@ -818,18 +1256,21 @@ internal object DocNav {
 
 /** The theme of a document that sits in one of the app's cards, its text
  *  sized from [baseFontSizePx], its rows in two columns on a wide page when
- *  [twoColumnsWhenWide] (the results' Words card only). */
+ *  [twoColumnsWhenWide] (the results' Words card only), on a card of
+ *  [panel]: the theme's card colour, or the opaque colour a host draws its
+ *  card in instead ([DefinitionsDocument.Tokens.panel]). */
 internal fun cardDocTheme(
     ctx: Context,
     baseFontSizePx: Float,
     twoColumnsWhenWide: Boolean = false,
+    panel: Int = ctx.themeColor(R.attr.ptCard),
 ) = DefinitionsDocument.DocTheme(
     DefinitionsDocument.Tokens(
         text = ctx.themeColor(R.attr.ptText),
         textMuted = ctx.themeColor(R.attr.ptTextMuted),
         textHint = ctx.themeColor(R.attr.ptTextHint),
         accent = ctx.themeColor(R.attr.ptAccent),
-        panel = ctx.themeColor(R.attr.ptCard),
+        panel = panel,
         baseFontSizePx = baseFontSizePx,
     ),
     divider = ctx.themeColor(R.attr.ptDivider),

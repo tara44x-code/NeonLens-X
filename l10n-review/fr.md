@@ -1028,3 +1028,456 @@ Fresh read of all 39 values (checked, no finding):
 #### Verdict (round 2)
 
 **PASS** (0 🛑, 0 ❌, 0 ⚠️, 0 💬). All seven round-1 fixes and the translator's own `pt_cloud_key_hint` change are in the file as the Disposition says, and none of them broke anything around it. The fresh read of the 39 keys found nothing new. One recorded item stays open, the cloud page's cooldown line in English. It is a code finding and does not block the sync.
+
+## Delta review 2026-11-16 (Ask and word explain, voice service, imported recordings, PlayTranslate Cloud account, Anki notes, Japanese part-of-speech labels: 206 new keys and 7 changed)
+
+Mechanical layer: `mech_check.py --locale fr --aapt2` -> "fr: 213 keys checked, 0 errors, 2 warnings, aapt2 ok" (the two warnings, `pt_cloud_code_label` « Code » and `voice_service_row_service` « Service », are identical to English because the French word is the same; both correct); `l10n_diff.py` against `l10n-sync` -> `missing=0 orphan=0 modified=7`, the seven being the delta's MODIFIED keys, each now carrying the new English meaning. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| pt_cloud_signed_in_with_key | 💬 | Connexion avec une clé | Connecté avec une clé | The English is a state ("Signed in with a key"). The noun « Connexion » reads as a sign-in method, and as the card's title (when no standing is known) it can pass for a heading or an action. « Connecté … » is the usual French state wording (« Connecté en tant que … »). |
+| pt_cloud_signin_rate_limited | 💬 | Trop de requêtes. Si vous avez reçu un code, saisissez-le ci-dessous ; sinon, demandez-en un nouveau dans une minute. | Trop de requêtes. Si vous avez reçu un code, saisissez-le ci-dessous ; sinon, envoyez-en un nouveau dans une minute. | The English "send a new one" points at the "Send a new code" button on the same card, and the file's other two mentions use its verb (`pt_cloud_code_invalid` « envoyez un nouveau code », `pt_cloud_key_not_stored` « Envoyez un nouveau code »). « demandez-en » leaves the user looking for a "Demander" button that does not exist. |
+| pt_cloud_show_terms | 💬 | Voir les conditions | Consulter | Measured, since the translator flagged it. Nothing clips: the button is `wrap_content` (14 sp bold, 16 dp padding a side), and the column beside it has weight 1 and gives way. At 360 dp, though, the column keeps only about 135 dp (360 − 28 page − 32 card − 12 margin − about 153 button), so the warning title « Conditions non acceptées » (174 dp at 15 sp medium) wraps to two lines, and the line under it runs to four. The same happens at 393 dp (168 dp column); the title fits only at 411. « Consulter » (about 63 dp bold, so a 95 dp button) leaves 193 dp at 360: the title fits on one line and the line wraps to three. The comment asks for a short label, and the line beside it already says what is shown. Optional: the current label is correct. |
+| pt_cloud_terms_link | 💬 | conditions d\'utilisation et de confidentialité | conditions d\'utilisation et la politique de confidentialité | Filled in, the checkbox reads « J'accepte les conditions d'utilisation et la politique de confidentialité », the standard French sign-up wording. It names the privacy notice by its usual French name, where « conditions … de confidentialité » is a contraction. It is still grammatical after « les », and it wraps to two lines at 13 sp in the 268 dp column, as the current one already does (393 against 326 dp; the row's minimum height is 64 dp). |
+| pt_cloud_ocr_toggle_subtitle | 💬 | Reconnaissance plus performante sur un GPU de serveur, sans solliciter la puissance de votre appareil. | Reconnaissance plus performante sur un GPU de serveur, sans solliciter votre appareil. | The new title above it is « Traitement d\'image puissant », so title and subtitle now say puissant / puissance, and the signed-out headline (« La puissance d\'un serveur … ») is a third on the same screen. The 2026-10-27 review removed this very echo from the subtitle once. « sans solliciter votre appareil » still says that the device does none of the work, which is what the comment asks. |
+| pos_nu_verb | 💬 | Verbe nu | Verbe en -nu | After a noun, « nu » reads as the French adjective "bare" (« infinitif nu » is the grammar term for a bare infinitive), so « Verbe nu » can read as "bare verb". « en -nu » is the convention the translator already uses for the adjective classes (« Adjectif en -i »), and the comment defines the class by that ending. The class is archaic and rare, so this is optional. |
+
+### Source-side notes
+
+- Code, not a string (from the code; the translator reported it too). `RootSettingsViewModel.cloudStandingDigest` formats the hub digest's trial end with `CooldownTimeLabel.format`. For a date, that is a fixed `SimpleDateFormat("MMM d")`, so French shows « Fin de l'essai gratuit : nov. 3 » where French writes « 3 nov. ». The account card's dates go through `formatSkeleton` (`getBestDateTimePattern`) and come out day-first, so « Essai gratuit jusqu'au 3 nov. … », « Essai terminé le 3 nov. » and « Abonnement inactif depuis le 3 nov. » read correctly. The translator's colon shape in the digest works with both a time (« 15:42 ») and a date, and it avoids « jusqu'à » / « jusqu'au ».
+- The brief describes the Ask hint as sharing its row with two 36 dp buttons. `section_ask.xml` has one, the send button. The second 36 dp `ImageButton` (line 157) is the answer's ×, in the other group. The widths below use the real row.
+
+### Clean areas (checked, no findings)
+
+All widths are measured with Android's own fonts (`Measure.java`, Roboto; bold taken as medium + 4 %) at the widget's text size, against the paddings read from the layouts.
+
+**Ask section and the word page's "In this sentence" group.**
+- Wording. « Questions » is a noun header like its neighbours Original / Traduction / Mots. `cd_toggle_ask_visibility` « Afficher ou masquer les questions » copies `cd_toggle_words_visibility`.
+- The "Ask needs an AI model" alert reads as one unit. The title « Les questions nécessitent un modèle d'IA » works whether « questions » is read as the section or as the user's questions. The body is « Vos questions … sont envoyées à un modèle d'IA. Ajoutez un service d'IA en ligne, ou activez un modèle sur l'appareil, dans « Services de traduction » ». The button « Services de traduction » is byte-identical to `settings_cell_translation_services`, and so is the quoted name in the body.
+- Service names. « Question posée à %s… » and « Réponse fournie par %s » keep « de » / « d' » away from the name, so Gemini, OpenAI and DeepSeek all read correctly. « Réponse fournie par » pairs with « Traduit par » / « Reconnu par ». « %s ne répond qu'aux questions sur cette phrase … » reads correctly with PlayTranslate Cloud.
+- Failure and retry. « Impossible d'obtenir une réponse. » is the file's error form, and the reason line under it is the pill family (« Gemini : trop de requêtes »). « Réessayer » is `update_error_retry`.
+- Word page. « Dans cette phrase » (DANS CETTE PHRASE, 109 dp at 11 sp) and « Expliquer comment ce mot est employé » (266 dp at 15 sp medium, in a row with no line limit, so it can wrap) both pass.
+- Widths:
+  - Header « QUESTIONS »: 60 dp at 11 sp medium, `maxLines 1`.
+  - Hint « Posez votre propre question… »: 211 dp at 16 sp. At 360 dp the field gets about 276 dp, after the 16 + 4 dp paddings and the one 36 dp send button.
+  - Preset chip « Analyse grammaticale » (the natural French term): 120 dp at 12 sp medium, plus 20 dp padding, against the English 113.
+
+**Word list and definitions.**
+- « Mots · 6 » keeps `section_words`.
+- « Intégré » (INTÉGRÉ, 44 dp) matches `settings_ocr_note_builtin`.
+- « Les définitions nécessitent Android System WebView. » keeps the app's name as Android shows it.
+- The POS labels sit with the file's « Nom / Verbe / Adjectif » set: capitalized, and no `·`, `・` or `/`; the hyphen in « en -i » is no separator. Each label passes:
+  - « Verbe godan / ichidan / suru / kuru » keeps the romanized class, as the comment asks.
+  - « Adjectif en -i / -na » is how French grammars of Japanese name these classes.
+  - « Transitif » / « Intransitif » agree with the implied « verbe ».
+  - « (spécial) » and « (irrégulier) » are masculine like « Verbe ».
+  - « Copule », « Non classé », « Prénominal » and « Adverbe en -to » are standard terms.
+
+**Anki.**
+- Terms. « Remarques » is both the group header and the Map field option (`anki_group_notes` = `anki_content_notes`). The translator kept « note » for Anki's note object (`anki_first_field_unmapped` « identifie la note »), and that split is sound.
+- The alert reads as one unit. « Aucun champ pour votre remarque » / « … aucun champ mappé sur « Remarques » : votre remarque ne peut donc pas être enregistrée sur la carte. Enregistrer la carte sans elle ? » / « Enregistrer quand même ». « mappé » is the picker's own verb (« Mapper « %s » »), and the button is `llm_prompt_save_anyway`.
+- The two Yomitan options are « Définitions (format Yomitan) » / « Dictionnaire principal (format Yomitan) ». They sit apart from the plain « Définition », and their descriptions follow the file's « mot mis en évidence » and « Pour le champ « … » de Lapis » patterns.
+- Toast. « Ajouté à Anki (service vocal indisponible, voix de l'appareil utilisée) » follows the « (audio indisponible) » family. As a `LENGTH_SHORT` text toast it wraps to two lines at 296 dp (412 dp in total).
+
+**Capture overlay.**
+- « Superpositions : %s. Appuyez pour modifier. » matches `floating_menu_panel_overlays`.
+- « Aucune » agrees with « superposition ». After the colon it reads « Superpositions : Aucune », where French keeps « aucune » singular.
+- The segments are « Définitions » 63 dp and « Aucune » 44 dp at 13 sp medium, no wider than English « Translation » (66). `OverlayModePill` sizes the segments to the widest label, and `buildPillToggle` shrinks from 13 to 10 sp before it ellipsizes.
+- « Activer la recherche au toucher » sits with the infinitive icon actions (« Capturer l'écran », « Survoler un mot … »).
+
+**PlayTranslate Cloud: each state as a set.**
+
+| state | pill | hub | page |
+|---|---|---|---|
+| trial | — | « Fin de l'essai gratuit : … » | « Essai gratuit jusqu'au … » |
+| trial ended | « essai gratuit terminé » | « Essai terminé » | « Essai terminé (le …) » |
+| membership inactive | « abonnement inactif » | « Abonnement inactif » | « Abonnement inactif depuis le … » / « Aucun abonnement actif » |
+| terms | « conditions non acceptées » | « Conditions non acceptées » | « Conditions non acceptées » |
+| closed | « service fermé » | — | status « Fermé », card « PlayTranslate Cloud a fermé » |
+
+- Each state uses one noun on every surface, and the five stay distinct. Where the English says "Free trial" or "Trial", the French follows it.
+- Membership is « abonnement » throughout, with « Membre », « Déjà membre ? », « Rejoindre » and « Abonnez-vous » around it.
+- The new status values « Hors ligne pour le moment » and « Fermé » agree with « Service », like « Actif » and « Arrêté ».
+- Widths:
+  - Pills: `TranslationErrorPills`, 14 sp, `maxLines 2`. The text gets about 174 dp at 360 dp (328 dp pill, minus the logo, two 48 dp buttons and the paddings). The widest, « PlayTranslate Cloud : conditions non acceptées » (295 dp), takes two lines: « PlayTranslate Cloud : » is 135 dp and the rest 160.
+  - Hub digests (13 sp, one line, 216 dp): at most 160 dp, « Fin de l'essai gratuit : nov. 3 ».
+  - Toolbar titles at Material 3's 22 sp: « PlayTranslate Cloud (alpha) » 270 dp and « Conditions et confidentialité » 275 dp, against about 296 dp at 360 dp (the 56 dp navigation button, 0 dp inset with navigation, 4 dp title margins).
+- Headline (measured, since the translator flagged it): 26 sp bold, `wrap_content` with no line limit, 324 dp wide at 360 dp. « La puissance d'un serveur / pour le traitement d'image / et la traduction » takes three lines (each piece is about 301 to 305 dp before the -0.02 letter spacing) where English takes two. It reads as native marketing copy, and « traitement d'image » matches the feature row.
+- « Essayer PlayTranslate Cloud gratuitement » wraps to two lines (about 293 dp bold at 15 sp) in its full-width 56 dp button, where the text gets 252 dp at 360 and 285 at 393 (it fits at 411). Nothing clips: the button has no line limit, and two 15 sp lines (about 35 dp) fit its 44 dp of content height. Every shorter wording either drops "for Free" or the brand the English names, so no row.
+- The email hint « vous@example.com » is 118 dp at 13 sp, one line.
+- The sign-in flow:
+  - « Commencer l'essai gratuit », « Envoyer un nouveau code » and « Utiliser une autre adresse e-mail » (203 dp, a `wrap_content` text button).
+  - The plural « Il est valable 1 minute. » / « … 10 minutes. ». French "one" covers 0 and 1, and 0 takes the singular.
+  - Every notice, with « Réessayez plus tard » / « Réessayez dans une minute » and « Impossible de joindre PlayTranslate Cloud ». « Ce code n'a pas fonctionné … envoyez un nouveau code » echoes the button.
+  - « Se déconnecter de PlayTranslate Cloud ? », with the button « Se déconnecter ».
+- Terms:
+  - « J'accepte les %s » with the link filled in is grammatical (see the 💬 for the noun).
+  - « Acceptez les conditions pour continuer. », « Lisez et acceptez les conditions pour continuer à utiliser … », « En pause jusqu'à l'acceptation des conditions. » and « Accepter » all pass.
+- The 23 cloud keys of the last sync on the same page still agree with the new ones (« Fonctionnalités », the two new switch titles, « OCR côté serveur … »).
+
+**Voice service.**
+- The Text-to-speech page rows (« Service vocal », « Connecter un service vocal », « Paramètres du service », « Aucune voix », « Aucun moteur de synthèse vocale ») use the file's « synthèse vocale », and « voix IA » uses the chip's word.
+- The failure family reads as a set under « Le service vocal n'a pas répondu »: « Le service a refusé la clé d'API. », « … a atteint sa limite de requêtes ou épuisé son quota. », « … n'a pas répondu à temps. », « Impossible de joindre le service. Vérifiez l'URL et votre connexion. », « … a rencontré une erreur (HTTP 503). », « … a refusé la requête (HTTP 400). ».
+- Cross-references are byte-identical:
+  - « dans « Paramètres du service » » = `voice_service_settings_row`.
+  - « Appuyez sur « Modèle » » (twice) = `voice_service_row_model`.
+  - « annulez » names the standard Cancel.
+  - « Enregistrer quand même » = `llm_prompt_save_anyway`.
+- The tokens `{text}`, `{voice}`, `{model}`, `{instructions}`, `{speed}`, `{language}`, `{language_name}` and `{key}` are untouched, and the format names MP3, WAV, Ogg and M4A stay as written.
+- Labels: « Clé d'API » and « Modèle » match `llm_backend_*`, « identifiant de modèle » matches `llm_model_picker_fetch_failed`, and « Retirer le service » / « Retirer le service vocal ? » match `tr_service_remove_confirm` « Retirer ».
+- With values dropped in: « La requête demandait la voix Coral et le modèle gpt-4o-mini-tts. », « … ne contient pas tts-1-hd. », « Le modèle tts-1 ne peut pas utiliser les voix ci-dessous. ».
+
+**Imported recordings.**
+- « Enregistrements importés » and « Fichier android.db » keep the file name as is.
+- No string names a language, the file's community name or a website. « Vous devez vous procurer ce fichier vous-même » carries "source it yourself".
+- The progress popup works with real sizes: « Chargement du fichier android.db » / « 1,2 Go sur 5,8 Go copiés » (Android's French formatter writes « Go ») / « Vérification du fichier… ».
+- The remove confirmation reads as one unit: « Supprimer le fichier android.db ? » / « Le fichier est supprimé de l'application, et chaque mot est de nouveau prononcé par la synthèse vocale. » / « Supprimer le fichier android.db ». « Supprimer » fits a file that is deleted, as `settings_ocr_disable_delete` does for models.
+- The failure lines (« Impossible de charger le fichier », « Ce fichier est incomplet : 2,1 Go sur 5,8 Go. … », the database's English cause after a colon) read correctly.
+
+**The 7 MODIFIED keys.**
+- The new English meaning landed in each, and the old one is gone. « Traitement d'image puissant » and « Traductions premium » replace the infinitives, and the subtitle no longer says the power goes to the game.
+- "AI" is « IA » in all six places: the chip `service_llm_badge`, the header « Configuration IA avancée », « traducteurs IA » in both subtitles, and « modèle d'IA » / « service d'IA » in the Ask alert. The only « LLM » left in the file is the debug row `settings_debug_force_mmap_weights`, as the glossary says.
+
+**Typography, by script over all 213 values.**
+- Apostrophes: every one is `\'`, with no curly ’ and no raw `'` or `"`.
+- Spacing: every `:`, `?`, `!` and `;` has a space before it. It is a plain space, as in the rest of the file, which has no NBSP.
+- Guillemets: « » with a space inside, everywhere.
+- The ellipsis is the … character.
+- No tu, ton, ta or toi.
+
+### French appendix
+
+- **Elision with service names.** Where `%s` can be any service, no delta string puts « de », « le » or « que » directly before it. The translator wrote around it each time: « Question posée à », « Réponse fournie par », the name as subject (« %s ne répond qu'aux… », « %s est hors ligne… »), « Rejoindre %s », « Essayer %s gratuitement », « continuer à utiliser %s ». `pt_cloud_sign_out_title` « Se déconnecter de %s ? » and `pt_cloud_signin_unreachable` « Impossible de joindre %s » get only `pt_cloud_display_name` (PlayTranslate Cloud), per their comments, so « de » never meets a vowel.
+- **Dates.** On the account card, `getBestDateTimePattern` gives French a day-first date, so « jusqu'au », « le » and « depuis le » are right before « 3 nov. », « 3 nov. 2025 » or a date with a time (from the code; not seen on a device). In the hub digest, the colon takes both of `CooldownTimeLabel.format`'s outputs, a time or the fixed « nov. 3 » (see the source-side note).
+- **Agreement.** « Fermé », « Hors ligne », « Actif » and « Arrêté » agree with « Service ». « Aucune » agrees with « superposition ». In « conditions non acceptées », « essai terminé » and « abonnement inactif », each participle or adjective agrees with its noun. « Transitif » and « (irrégulier) » agree with « verbe ».
+- **Plurals.** `pt_cloud_code_sent_to` has one/other, both with « minute(s) » agreeing.
+
+### Disposition (2026-11-16)
+
+All 6 findings in the table applied byte-exact (1 applied: `💬`; 5 💬: `pt_cloud_signin_rate_limited`, `pt_cloud_show_terms`, `pt_cloud_terms_link`, `pt_cloud_ocr_toggle_subtitle`, `pos_nu_verb`). The CooldownTimeLabel.format date order (fixed "MMM d") is a code finding reported to the developer. After applying: `fr: 213 keys checked, 0 errors, 2 warnings, aapt2 ok`; only delta keys changed (scope check).
+
+### Round 2 (2026-11-16), final review after applying round 1
+
+Mechanical layer: `mech_check.py --locale fr --aapt2` -> "fr: 213 keys checked, 0 errors, 2 warnings, aapt2 ok" (the two standing warnings, `pt_cloud_code_label` « Code » and `voice_service_row_service` « Service », are correct French identical to English); `l10n_diff.py` against `l10n-sync` -> `values-fr missing=0 orphan=0 modified=7` (the seven changed keys, each now carrying the new English); README `readme_l10n_check.py fr` -> `[PASS] fr -> readme/README.fr.md` with the two standing "table 1/2 header cells left in English: ['Code']" warnings (false positives).
+
+Round-1 changes checked (each value compared byte for byte with the table's `suggested` cell; all six landed):
+- `pt_cloud_signed_in_with_key` « Connecté avec une clé »: landed. It reads as a state both under « Essai gratuit jusqu'au … » / « Membre jusqu'au … » and as the card's title alone. (The Disposition's "1 applied: `💬`" stands for this key; the file holds it.)
+- `pt_cloud_signin_rate_limited` « … sinon, envoyez-en un nouveau dans une minute. »: landed. It now echoes the button « Envoyer un nouveau code », as `pt_cloud_code_invalid` and `pt_cloud_key_not_stored` already did.
+- `pt_cloud_show_terms` « Consulter »: landed. No string quotes the old « Voir les conditions » (grep of the file: none), and the key renders only in `activity_pt_cloud_settings.xml:116`.
+- `pt_cloud_terms_link` « conditions d'utilisation et la politique de confidentialité »: landed. Filled into `pt_cloud_agree_terms` it reads « J'accepte les conditions d'utilisation et la politique de confidentialité », and `bindAgreeSentence` finds the link by `indexOf`, so the span still covers it. Measured at 13 sp: « J'accepte les » 78.7 dp + the medium link 317.8 dp, two lines in the 268 dp column (no `maxLines`, the row's minimum 64 dp). The page title `pt_cloud_terms_title` « Conditions et confidentialité » need not match: the comment gives the link its own form.
+- `pt_cloud_ocr_toggle_subtitle` « … sans solliciter votre appareil. »: landed; the puissant / puissance echo is gone from the row.
+- `pos_nu_verb` « Verbe en -nu »: landed, and it is right on its own. It leaves one neighbour asymmetric: see the 💬 on `pos_ri_verb` below.
+
+#### Findings (round 2)
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| pos_ri_verb | 💬 | Verbe ri | Verbe en -ri | A neighbour of the applied `pos_nu_verb` fix. The dictionary's two classical irregular classes are ナ変 (`pos_nu_verb`) and ラ変 (`pos_ri_verb`), and their comments define both by the ending ("ending in ぬ", "whose plain form ends in り"). After round 1 the first reads « Verbe en -nu » and the second still « Verbe ri », so the pair follows two conventions. « en -ri » is the shape the file uses for every ending-defined class (« Adjectif en -i », « Adverbe en -to »). The two labels never stand on the same word and the class is archaic, so this is optional. |
+| voice_service_manual_voices_hint | 💬 | Pour un service qui ne peut pas lister ses propres voix. Ils s\'ajoutent aux voix que l\'application connaît déjà pour ce service. | Pour un service qui ne peut pas lister ses propres voix. Ces identifiants s\'ajoutent aux voix que l\'application connaît déjà pour ce service. | The hint is a `Text.PT.RowSubtitle` under the field (`activity_online_tts_service.xml:271`). « Ils » has no antecedent in its own text: the nearest masculine noun is « service », singular, and the « Identifiants de voix » it means are in the label above the field. English can drop the subject ("Added to…"); French needs one, so the noun is named. |
+
+Fresh read by screen, over all 213 keys (`S/delta_en.xml` with each comment beside the French value):
+- **Ask and "In this sentence".** « Questions » as the header, the alert's title, body and button read as one unit, and the button and the quoted page name are byte-identical to `settings_cell_translation_services`. « Question posée à %s… », « Réponse fournie par %s » and « %s ne répond qu'aux questions … » keep « de » away from the name. The failure is « Impossible d'obtenir une réponse. » with « Réessayer ». « Dans cette phrase » and « Expliquer comment ce mot est employé » sit together. Round 1's widths stand, since no string here changed.
+- **Word list and POS.** « Mots · 6 » and « Intégré » pass. All 26 new POS labels are capitalized like the file's « Nom / Verbe », and none holds `·`, `・` or `/`. The ending convention is checked above.
+- **Anki.** « Remarques » is both the group header and the Map option, and « note » stays Anki's object. The alert reads as one unit: « Aucun champ pour votre remarque », « … mappé sur « Remarques » … », « Enregistrer quand même ». The Yomitan options and descriptions pass, and so does the voice fallback toast.
+- **Capture overlay.** « Aucune » agrees with « superpositions » (`settings_overlay_mode_subtitle` « Quelles superpositions afficher … »). « Superpositions : %s. Appuyez pour modifier. » takes each mode name. « Activer la recherche au toucher » is the only place the mode is named, so nothing can disagree with it.
+- **PlayTranslate Cloud.** Each state is still one noun on the pill, the hub and the page, with the new « Connecté avec une clé » and « Consulter » in place. The dates: `CooldownTimeLabel.formatSkeleton` builds its pattern with `getBestDateTimePattern` from `MMMd` / `yMMMd` plus `Hm` / `hm`. French puts the day first, so « jusqu'au », « le » and « depuis le » come before a day number (from the code). The hub digest's fixed « nov. 3 » is the code finding round 1 already reported. Sign-in notices, the sign-out alert, the terms flow and the join card all pass.
+- **Voice service.** The failure lines read as a family under « Le service vocal n'a pas répondu ». The cross-references are byte-identical: « Paramètres du service », « Modèle » ×2, the standard Cancel and « Enregistrer quand même ». The tokens `{text}` `{voice}` `{model}` `{instructions}` `{speed}` `{language}` `{language_name}` `{key}` are untouched. « Clé d'API » and « Retirer » follow the file. The one gap is the hint's pronoun (💬 above).
+- **Imported recordings.** No string names a language, the file's community name or a website. The progress popup, the remove confirmation (« Supprimer » for a file that is deleted) and the failure lines read correctly with sizes such as « 1,2 Go ».
+- **The 7 MODIFIED keys.** Each carries the new English. "AI" is « IA » in all of them: the chip, « Configuration IA avancée », « traducteurs IA » ×2, and « modèle d'IA » / « service d'IA » in the Ask alert.
+- **Typography, by script over all 213 values after the fixes.** No raw `'` or `"` and no curly apostrophe. A space before every `:` `;` `?` `!`, and « » with inner spaces. No NBSP, as in the rest of the file. The … character throughout, and no tu, te, ton, ta or toi.
+
+#### Verdict (round 2)
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 2 (`pos_ri_verb`, `voice_service_manual_voices_hint`), both optional.
+
+Correction to the `pos_ri_verb` note above: « en -X » is the file's shape for the adjective and adverb classes, not for every class defined by its ending. « Verbe suru », « Verbe su » and « Verbe zuru » keep the bare word, and « Verbe nu » became « Verbe en -nu » because « nu » reads as the French adjective. What the 💬 rests on is the ナ変 / ラ変 pair, two sibling classical irregular classes with parallel comments. It stays optional, and leaving « Verbe ri » as it is is equally defensible.
+
+**Correction to the round-1 Disposition (2026-11-16):** its list names the first applied finding as "1 applied: `💬`", a slip of the coordinator's script; that finding is 💬 `pt_cloud_signed_in_with_key`, applied byte-exact like the others.
+
+#### Disposition (round 2, 2026-11-16)
+
+Applied byte-exact at the developer's request: `voice_service_manual_voices_hint` («Ces identifiants…»). Not applied: `pos_ri_verb`, whose note itself weakens the case (« Verbe su » and « Verbe zuru » also keep the bare word), so it stays a judgment call left as is. After applying: mech_check 0 errors, aapt2 ok, only delta keys changed, `:app:processDebugResources` green.
+
+## Delta review 2026-11-23 (translation service picker, detached window, Auto Copy to Clipboard, text-to-speech auto-play, AI Voice Service: 27 new keys, 1 changed, 1 orphan removed)
+
+Mechanical layer: `mech_check.py fr` -> "fr: 28 keys checked, 0 problems, 1 warnings" (`warn detached_menu_group_capture: identical to English`: « Capture » is the French noun, spelled as in English, like the standing « Code » / « Service » warnings); `l10n_diff.py --english-base en-base.xml` -> `values-fr   missing=0  orphan=0  modified=1`, the one being `audio_source_voice_service_name` (base "Voice service", now "AI Voice Service", loc « Service vocal IA »), listed by design. `git diff` of the locale file holds only the 27 additions, the one replaced line and the removed `tts_voices_section_header`; nothing outside the delta changed. My own pass over the 28 values: every apostrophe `\'`, no raw `'` or `"`, no curly ’, no NBSP, no em or en dash, « » with inner spaces, no `:` `;` `?` `!` in the delta, the … character not needed, no tu / te / ton / ta / toi. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| tts_auto_play_words_subtitle | 💬 | Lit à voix haute chaque mot que vous recherchez | Lit à voix haute chaque mot que vous recherchez. | The two auto-play rows stand one under the other with the same frame (« Lit à voix haute … »), and the second, `tts_auto_play_original_subtitle`, ends with a period. English has no period on the first because it is a fragment ("When you look up a word"); the French made it a full sentence like its sibling, so the missing period is now the only difference between two parallel sentences on one card. 285.0 dp at 13 sp with the period against 281.6 without: the same wrap. Optional. |
+
+### Clean areas (checked, no findings)
+
+Widths measured with `Measure.java` (Roboto) at each widget's size; constraints taken from the code where a claim depends on them (`DetachedWindow.kt`, `DetachedWindowBar.kt`, `TtsVoiceActivity.kt`, `settings_row_switch.xml` + `Text.PT.RowTitle`).
+
+**Translation service picker, as one alert.**
+- Title « Choisir le service de traduction » mirrors `ocr_picker_title` « Choisir l'outil OCR » (infinitive + definite article), and `cd_choose_translation_service` is byte-identical to it, as `cd_choose_ocr` = `ocr_picker_title`. Read after the credit « Traduit par DeepL » it names the gear's action.
+- Message « Le service que vous choisissez traduit à nouveau ce texte. Vos paramètres restent inchangés. » carries both facts of the comment (this text only, no setting changed). Its subject is the service to be picked, so it points at the service buttons under « Traductions en ligne » / « Traductions hors ligne » and cannot be read as describing the footer's « Services de traduction ». The present tense for a choice not yet made is ordinary French UI copy; a future (« que vous choisirez … traduira ») would also do and is not better enough to ask for.
+- Footer « Services de traduction » / « Annuler » are existing keys; nothing in the message quotes them, so no cross-reference to match.
+- Failure alert: « Impossible de traduire » is byte-identical to `anki_translation_error` and `hold_translation_failed` and works as a title. « %1$s n'a pas pu traduire ce texte. » with the name as subject reads correctly with Firefox Translations, DeepL, Gemini, ML Kit, Hunyuan-MT 7B and a user-typed name: no article, no « de » / « le » / « que » before the placeholder, and the passé composé with avoir needs no agreement with the name's gender or number (« Firefox Translations n'a pas pu … » is grammatical as a brand). Then `btn_ok` « OK ».
+
+**Detached window.**
+- Gestures page: `icon_action_pull_out_window` « Sortir la fenêtre de résultats » is an infinitive like its siblings (« Survoler un mot pour voir sa définition », « Afficher les traductions à l'écran », « Capturer l'écran »), under `icon_gesture_drag` « Faire glisser ». « Sortir » keeps the drawer image (sortir un tiroir) without « tirer », which would read as shoot/print. It names the window « fenêtre de résultats », and the hint then says « cette fenêtre »; no other French string names the window, so there is nothing to disagree with. 185.0 dp at 15 sp, shorter than the 253.6 dp sibling.
+- Panel row `floating_menu_panel_detach` « Détacher » is a command beside « Ouvrir PlayTranslate », as English "Detach" beside "Open PlayTranslate"; the usual French UI verb (« Détacher l'onglet »). 60.5 dp.
+- Bar: `detached_bar_capture` « Capturer » is the command, the verb of `icon_action_capture_screen` « Capturer l'écran », and differs from the noun heading `detached_menu_group_capture` « Capture » as the brief asks. Pill at 14 sp regular: label 53.8 dp, so 11 + 18 + 6 + 53.8 + 14 = 102.8 dp against English 98.1 dp; beside it Auto 29.4 dp / Pause 38.8 dp, the existing labels. `DetachedWindowBar.applyFit` drops both pills' names before anything clips, so the 4.7 dp only moves that point. `detached_bar_minimize` « Réduire » is the standard French window-control word for minimize (51.4 dp as a menu row).
+- Idle text « Appuyez sur « Capturer » pour traduire l'écran de jeu »: the quoted name is byte-identical to `detached_bar_capture`; « l'écran de jeu » is the file's phrase (`status_idle`, `label_region_drag_hint`, `anki_content_picture_desc`). The file quotes button names both ways (`status_idle` « Appuyez sur Traduire » bare, `voice_service_no_model_list_type_model` « Appuyez sur « Modèle » » quoted); with a verb as the button's name the guillemets are the clearer of the two. No final period, as English and as `status_idle`.
+- Hint « Faites glisser la barre du haut pour déplacer cette fenêtre. Faites glisser un coin inférieur pour la redimensionner. Tout le reste se trouve dans le menu ⋯. »: three short sentences, « Faites glisser » as `floating_menu_drag_instruction` and `label_region_drag_hint`, the ⋯ kept as is.
+- Menu headings at 12 sp medium (room 248 dp): « Ce résultat » 58.3, « Texte » 30.2, « Capture » 42.4, with `app_name` « PlayTranslate » 74.0 as the fourth. Read as a set they are four short noun headings, none a sentence. Under them: « Ajouter à Anki » / « Lire à voix haute »; « Furigana », the eye rows, « Taille du texte »; « Modifier la zone », the languages, the OCR rows; « Ouvrir PlayTranslate » / « Désactiver » or « Masquer ».
+- Menu rows at 15 sp medium (room 208 dp): « Masquer l'original » 119.6, « Afficher l'original » 114.4, « Masquer la traduction » 147.4, « Afficher la traduction » 142.2, « Réduire » 51.4; at font scale 1.3 the widest is 191.6 dp, still inside 208. The two pairs use one verb pair, Masquer / Afficher, identically, and match the eye buttons' spoken labels `cd_toggle_original_visibility` « Afficher ou masquer l'original » and `cd_toggle_translation_visibility` « Afficher ou masquer la traduction ». The PlayTranslate group's « Masquer » (hide the icon) is the same verb in the same menu, as English has "Hide" and "Hide original" together.
+
+**Auto Copy to Clipboard (Overlay group, last row).**
+- Title « Copie automatique dans le presse-papiers » is in sentence case like its neighbour « Indicateur de bordure ». « presse-papiers » is Android's French word (the system's « Copié dans le presse-papiers »); the file had no clipboard term before, only « Copié » / « Copier ». 283.3 dp at 15 sp medium: two lines on a 360 dp phone, and `Text.PT.RowTitle` has no line limit, so it wraps; every shorter wording drops "automatic" or the Android term.
+- Subtitle « Copie le texte original après chaque capture, sauf pendant la traduction automatique. » follows the group's subtitle form (third-person verb with no subject, as « Affiche une légère lueur … » above it). Joining English's two sentences with « sauf » avoids the verbless calque "Not during auto-translate." and states the one-off-capture rule clearly. « texte original » is `tts_auto_play_original_title`'s term (and `cd_read_original_aloud`'s), « traduction automatique » is `settings_header_auto_translate`. In French that phrase also means machine translation in general; it is the file's established name for the mode, and « pendant » with « après chaque capture » makes it read as the mode, so not a finding. The words « après chaque capture, sauf pendant la traduction automatique » are byte-identical in the TTS subtitle, as the brief asks.
+
+**Text-to-speech page.**
+- Voice row subtitle parts « En ligne » / « Hors ligne »: short standalone status words, capitalized like the `tts_voice_needs_download` « Téléchargement requis » that can follow them, and the file's « en ligne » / « hors ligne » (`settings_header_online_translations` / `_offline_translations`). « High quality · Hors ligne · Téléchargement requis » reads as three tags.
+- Header « Lecture automatique » (LECTURE AUTOMATIQUE: 125.5 dp + 19 × 1.32 = 150.6 dp at 11 sp, wraps anyway) is the usual French name of the setting. « lecture » also means a kana reading elsewhere in the file (`anki_content_reading`), but on the Synthèse vocale page, over « Mots » and « Texte original », it can only mean playback.
+- Rows: « Mots » = `section_words`; « Texte original » is the text under the results' « Original » header, not the translation. Subtitles « Lit à voix haute chaque mot que vous recherchez » and « Lit à voix haute le texte original après chaque capture, sauf pendant la traduction automatique. » share one frame; « rechercher » is the file's look-up verb (`llm_prompt_row_translation_subtitle` « chaque expression que vous recherchez », `onboarding_a11y_row_lookup_title`). The one asymmetry, the period, is the 💬 above.
+- MODIFIED `audio_source_voice_service_name` « Service vocal IA »: carries the new English, uses the file's « IA » (`service_llm_badge` « IA », `settings_header_advanced_llm` « Configuration IA avancée », `voice_service_connect_subtitle` « voix IA »), and is not « en ligne ». As the toolbar title at 22 sp regular: 154.7 dp (English 157.7) against 296 dp on a 360 dp phone; 201.0 dp at font scale 1.3. As the page's and the Anki audio picker's group header: SERVICE VOCAL IA, 94.4 + 16 × 1.32 = 115.5 dp, wraps anyway (`settings_group_header`). The other `voice_service_*` strings keep « service vocal » (« Connecter un service vocal », « Le service vocal n'a pas répondu », « Retirer le service vocal ? »), as English keeps "voice service"; no French string quotes the old name.
+
+**Orphan.** `tts_voices_section_header` is gone from the file, with nothing else on that line touched.
+
+### Source-side notes
+
+- Code, not a string (known, in the brief and in the translator's hand-back): `TtsVoiceLabels.subtitle` hard-codes the quality part in English, so a French voice row reads « High quality · En ligne ».
+- English comment, stale after this delta: `anki_added_voice_fell_back`'s comment ends with "\"Voice service\" is the name in audio_source_voice_service_name", which is now "AI Voice Service". The string itself still says "voice service unavailable", and French follows it (« service vocal indisponible »), which is right by the brief's rule that only the name changed; the comment should say so or drop the sentence, so the next localizer does not "fix" the toast to match the name.
+
+### French appendix
+
+- **Placeholder.** The delta has one: `translation_pick_failed_generic`, with the service name as the sentence's subject and nothing elided against it (see above). No language name is filled in anywhere in the delta, so no colon restructuring was needed.
+- **Verb / noun pairs.** Capturer (bar command) / Capture (menu heading); Copie (title, noun) / Copie (subtitle, verb, « Copie le texte … »): the second pair reads unambiguously because the subtitle's object follows at once.
+- **Register.** Every string that addresses the user uses vous (« que vous choisissez », « Vos paramètres », « que vous recherchez »); the rest is impersonal or imperative (« Appuyez », « Faites glisser »).
+
+### Verdict (round 1)
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 1 (`tts_auto_play_words_subtitle`, optional final period).
+
+### Disposition (round 1, 2026-11-23)
+
+Applied by the coordinator: `tts_auto_play_words_subtitle` (💬, final period, now parallel with the row below). Nothing left open. Mechanical check after the fix: `fr: 28 keys checked, 0 problems, 1 warnings` (the warning is « Capture » being the French noun).
+
+### Round 2 (2026-11-23), final review after applying round 1
+
+Mechanical layer: `mech_check.py fr` -> "fr: 28 keys checked, 0 problems, 1 warnings" / "warn detached_menu_group_capture: identical to English" (« Capture » is the French noun, spelled as in English; correct, like the standing « Code » / « Service »). `l10n_diff.py --english-base en-base.xml` -> "values-fr   missing=0  orphan=0  modified=1", the one being `audio_source_voice_service_name` (base "Voice service", now "AI Voice Service", loc « Service vocal IA »), listed by design. `git diff` of the locale file (read-only): the 27 additions, the one replaced line, the removed `tts_voices_section_header`, nothing else. A script over the 28 values: every apostrophe `\'`, no raw `'` or `"`, no curly apostrophe, no NBSP, no em or en dash, « » with inner spaces, no `:` `;` `?` `!` without a space before it, no tu / te / ton / ta / toi. **No 🛑 issues.**
+
+Round-1 change checked: `tts_auto_play_words_subtitle` « Lit à voix haute chaque mot que vous recherchez. » landed byte-exact. The two auto-play subtitles are now two parallel full sentences with the same frame and the same final period; no string quotes this one, and the period does not change its wrap (round 1's 285.0 against 281.6 dp at 13 sp). It introduced no new problem.
+
+#### Findings (round 2)
+
+None.
+
+#### Clean areas (round 2)
+
+Widths re-measured with `Measure.java` (Roboto) and the constraints read in the code (`DetachedWindow.kt`, `DetachedWindowBar.kt`, `TtsVoiceActivity.kt`, `OnlineTtsServiceActivity.kt`, `CaptureOverlaySettingsActivity.kt`, `settings_row_switch.xml`, `AudioSelection.kt`); every figure matches round 1's.
+
+- **Picker, as one alert.** « Choisir le service de traduction » mirrors `ocr_picker_title` « Choisir l'outil OCR », and the gear's spoken label is the same text, as `cd_choose_ocr` = `ocr_picker_title`; read after « Traduit par DeepL » it names the gear. The message's subject, « Le service que vous choisissez », points at the service buttons under « Traductions en ligne » / « Traductions hors ligne », not at the footer's « Services de traduction », and it states both facts (this text again, settings unchanged). No string quotes the footer buttons. The failure alert reads as one unit: « Impossible de traduire » (byte-identical to `anki_translation_error` / `hold_translation_failed`), « DeepL n'a pas pu traduire ce texte. », « OK »; with Firefox Translations, ML Kit, Hunyuan-MT 7B or a typed name the placeholder is the subject, with nothing elided against it.
+- **Detached window.** The bar: Auto / Pause (existing) beside « Capturer », the pill 11 + 18 + 6 + 53.8 + 14 = 102.8 dp; `applyFit` drops the names before anything clips. `detached_bar_minimize` « Réduire » is pinned on the bar as an icon (its spoken label; `DetachedWindowBar` never folds it), Android's French minimize word. The idle text quotes « Capturer », the bar's own label and also the row's label when a very narrow bar folds Capture into the menu (same `HeaderAction`); below the page width the card is one capture button and the idle text is not shown, so it can never name a button that is not there. The hint keeps ⋯ and says « cette fenêtre » after the gestures page's « fenêtre de résultats ». The menu: headings « Ce résultat » 58.3 / « Texte » 30.2 / « Capture » 42.4 dp at 12 sp medium (room 248), with « PlayTranslate » fourth: four short noun headings. Rows at 15 sp medium (room 208): « Masquer l'original » 119.6, « Afficher l'original » 114.4, « Masquer la traduction » 147.4, « Afficher la traduction » 142.2; 191.6 dp at font scale 1.3. One verb pair, Masquer / Afficher, in both pairs and in the eye buttons' spoken labels; the PlayTranslate group's « Masquer » / « Désactiver » use the same verbs. « Capture » (heading, noun) over « Capturer » (folded row, command) reads correctly. The panel row « Détacher » is a command beside « Ouvrir PlayTranslate ». The gesture row « Sortir la fenêtre de résultats » is an infinitive like its siblings under « Faire glisser » and is shorter than « Survoler un mot pour voir sa définition », so any limit of the cell is met first by the existing sibling. Round 1's « Sortir » (the drawer image, which « tirer » would blur) is not re-opened: no new evidence.
+- **Auto Copy to Clipboard.** « Copie automatique dans le presse-papiers » is a noun phrase in sentence case like « Indicateur de bordure » above it, with Android's « presse-papiers » (and its « dans », as « Copié dans le presse-papiers »); 283.3 dp, two lines, and `Text.PT.RowTitle` sets no line limit. The subtitle « Copie le texte original après chaque capture, sauf pendant la traduction automatique. » has the group's subject-less third-person form (« Affiche une légère lueur … »), states the one-off-capture rule in one sentence where English's verbless "Not during auto-translate." would be a calque, and shares « après chaque capture, sauf pendant la traduction automatique » byte for byte with `tts_auto_play_original_subtitle`; « texte original » and « traduction automatique » are the file's terms.
+- **Text-to-speech page.** The page's headers as a set: ENREGISTREMENTS IMPORTÉS, SERVICE VOCAL IA, SYNTHÈSE VOCALE (or the engine's name), LECTURE AUTOMATIQUE, all noun phrases. « Mots » = `section_words`, « Texte original » = the text under « Original »; the two subtitles share « Lit à voix haute … ». « En ligne » / « Hors ligne » are short status tags beside « Téléchargement requis ». « Lecture » here can only mean playback (the file's other « Lecture » is `anki_content_reading`, on the Anki page).
+- **AI Voice Service.** « Service vocal IA » uses the file's « IA » (chip « IA », « Configuration IA avancée », « voix IA »), not « en ligne ». Toolbar at 22 sp: 154.7 dp, 201.0 at scale 1.3, against 296 dp. It also serves as the Anki audio picker's section title and, from `OnlineTtsAudioSource.selectionLabel`, as a pill's fallback label when a selection has no voice name; a noun phrase reads right in all three. The other `voice_service_*` strings and `anki_added_voice_fell_back` keep « service vocal », as English keeps "voice service".
+- **Register and orphan.** vous wherever the user is addressed (« que vous choisissez », « Vos paramètres », « que vous recherchez »), imperatives elsewhere (« Appuyez », « Faites glisser »). `tts_voices_section_header` is gone with nothing else on its line touched.
+
+#### Verdict (round 2)
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Nothing for the coordinator to decide.
+
+### Disposition (round 2, 2026-11-23)
+
+Round 2 found nothing. Applied after the final review at the developer's request, by the coordinator, without a further review round: `ocr_picker_message` (outside the delta) gets the final stop its English has, as its new twin `translation_picker_message` does. Analyzer, mechanical check and `:app:processDebugResources` green afterwards.
+
+## Feature-time review 2026-11-23 (voice quality levels, the detached Capture button's spoken name: 7 keys localized with the code change)
+
+Mechanical: `python3 scripts/l10n_diff.py --locale app/src/main/res/values-fr/strings.xml` -> "values-fr   missing=0  orphan=0  modified=0"; each of the 7 keys has English's previous and next key as its neighbours (the two spoken names after `detached_bar_capture`, before `detached_bar_minimize`; the five levels after `tts_voice_needs_download`, before `tts_voice_online`); no raw quote or apostrophe (`Capturer l\'écran` escapes its apostrophe), no em dash, no leading or trailing space, no line break. **No 🛑 issues.**
+
+### Findings
+
+None.
+
+### Checked (no findings)
+
+- **Values:** «Très haute qualité» / «Haute qualité» / «Qualité standard» / «Basse qualité» / «Très basse qualité».
+- **The five levels as a set:** one noun, «qualité», the word of `note_mlkit_*` («qualité inférieure») and `offline_backend_quality_label`; haute / basse with «Très» at both ends. The middle level puts the noun first because «standard» is postnominal in French; «haute qualité» / «qualité standard» / «basse qualité» is the ordinary French pairing and the file already mixes orders on its other scale («Mauvaise qualité», «Qualité correcte»). «standard» does not collide with the default voice, which is «Par défaut» in this file, and it matches the comment's "a standard voice". Weighed and not raised: an all-postnominal set («Qualité élevée … Qualité faible») would be equally natural and no clearer.
+- **Style against what follows:** sentence case like «En ligne» / «Hors ligne» / «Téléchargement requis».
+- **The spoken names:** «Capturer l\'écran» is `icon_action_capture_screen` byte for byte; «Capturer la zone» uses «zone», the word of `floating_menu_btn_capture_region` «Zone de\ncapture», with the article of its sibling `floating_menu_edit_region` «Modifier la zone» (the zone the user set). Both hold `detached_bar_capture` «Capturer» as a word; infinitive commands as in the rest of the file.
+- Render, from the code: the subtitle is `TtsVoiceLabels.subtitle` (quality · Online/Offline [· Needs download], joined with " · "), drawn in `settings_row_choice`'s `tvRowSubtitle` (13 sp, wrap_content, no maxLines) by `TtsVoiceActivity.addChoiceRow` and by the Anki audio picker (`AudioSourcePickerView.renderRows`, same layout), so a long subtitle wraps and no width limit applies. The spoken name is set by `DetachedWindow.refreshActions` as the button's contentDescription; the pill keeps `detached_bar_capture`.
+
+### Verdict
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. Not checked: nothing was seen on a device or heard through TalkBack.
+
+## Delta review 2026-12-08 (Ask answer picker, saved questions and the Ask settings page, the Anki page for any Anki app, the audio recording alert, the built-in dictionary row: 46 new keys, 11 changed, 8 orphans removed)
+
+Mechanical layer: `mech.py values-fr` -> "values-fr: 0 problems, 2 notes" over the 57 keys. The two notes are not problems. `llm_prompt_fatal_missing_word` holds an em dash, which is its siblings' reviewed form (« Le prompt doit contenir {text} — sans lui, … », the same for {strings}), and the em-dash rule binds the English source only. `ask_prompt_word_editor_title` does not name the section, a cut the brief allows for that title (see the editor titles below). `widths.py values-fr` -> "HARD rows over budget: 0". `git diff` of the locale file holds the 46 insertions, the 11 reworked values and the 8 removed orphans (`anki_not_installed_title`, `anki_not_installed_message`, `anki_not_installed_get`, `anki_permission_rationale_title`, `anki_permission_rationale_message`, `btn_continue`, `settings_anki_get_app_summary`, `settings_anki_grant_summary`), and nothing else. My own script over the 57 values: every apostrophe `\'`, no raw `'` or `"`, no curly apostrophe, no NBSP, a space before every `:` `;` `?` `!`, « » with inner spaces, no tu / te / ton / ta / toi; `{word}` is the literal Latin token. **No 🛑 issues.**
+
+### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| ask_question_editor_edit_title | ⚠️ | Question enregistrée | Modifier la question | The page opens from a long press on a saved question's chip in the results (`AskSectionBinder.editPreset`) and from its row in Settings (`AskSettingsActivity`), to change or delete it. The current title keeps the term and drops the verb. Standing alone over a filled-in form it has the exact shape of the French save confirmation (« Contact enregistré », « Modifications enregistrées »), so it can read as "Question saved", and nothing in it says the page edits. « Modifier la question » is how French Android titles an edit page (« Modifier le contact », « Modifier l'événement »), and it pairs with « Nouvelle question enregistrée » as « Nouveau contact » / « Modifier le contact » do. It drops « enregistrée », which costs nothing here: the page is reached only from a question already saved, whose title fills the first field, and « la » points at it. At 22 sp it is 194.8 dp against 232 beside Delete on a 360 dp phone (current 203.0); while typing (190 dp) it loses about one letter where the current loses about three. The whole « Modifier la question enregistrée » is 310.2 dp, cut even on a 411 dp phone (about 283 dp), so it is not offered. |
+| llm_prompt_kw_context_translation_desc | 💬 | Les lignes récentes, lorsque le contexte est activé, et le texte de l\'écran autour d\'une phrase recherchée | Les lignes récentes, lorsque le contexte est activé, et le texte de l\'écran autour d\'une phrase que vous recherchez | As an adjective, « recherché » also means elaborate or refined (« une phrase recherchée », « un style recherché »), so the look-up sense needs the context to win. The relative clause has one reading, and it is the wording of the row that opens this very editor: `llm_prompt_row_translation_subtitle` « La requête qui encadre chaque expression que vous recherchez ». The legend line wraps at 12 sp with no line limit either way (546 against 597 dp as one line). |
+| anki_page_description | 💬 | Anki est une application de cartes de révision gratuite et populaire, pour mémoriser … (rest unchanged) | Anki est une application gratuite et populaire de cartes de révision, pour mémoriser … (rest unchanged) | After « cartes de révision », the feminine singular « gratuite et populaire » can attach to « révision » as well as to « application », and the adjectives stand far from their noun. Next to « application » they can only describe the app, the ordinary French order (« un logiciel gratuit de retouche photo »). The rest of the paragraph stays as it is (see the Anki page below). |
+
+### Clean areas (checked, no findings)
+
+Widths are from `widths.py` and, for the alternatives weighed, from the same `Measure` class with Android's fonts at the widget's size (nothing seen on a device).
+
+**The Ask answer picker, as one alert.**
+- Title « Choisir l'IA qui répond » is built like `translation_picker_title` « Choisir le service de traduction » (infinitive, article, noun). « l'IA » fits an online service and an on-device model alike, as the comment asks, and it is the file's AI word.
+- The gear's spoken label is the same text, as `cd_choose_translation_service` is the translation picker's title. Read after « Réponse fournie par Gemini », it names the action.
+- Message « L'IA que vous choisissez répond à nouveau à cette question. Vos paramètres restent inchangés. » mirrors its twin sentence for sentence. The second sentence is byte-identical to `translation_picker_message`'s. The twin's « à nouveau », for a service that may be answering for the first time, passed review, so the mirror keeps it.
+- Headers « Services d'IA en ligne » (151 of 232 dp) and « Modèles sur l'appareil » (163) take `ask_no_llm_message`'s « un service d'IA en ligne » / « un modèle sur l'appareil ». They do not reuse the Translation services headers.
+
+**Saved questions: the row's "+" and the editor page.**
+- One phrase, « question(s) enregistrée(s) », in every key that carries the English term: `cd_ask_add_question`, the new title, the delete message, the header, the add row, the summary and the system row's subtitle. It is the ordinary French for kept items (« Recherches enregistrées », « Mots de passe enregistrés »). `cd_ask_add_question` = `ask_settings_add_title` byte for byte.
+- Hints: « Titre », and « Question à poser sur le texte capturé » with the file's « texte capturé » (`history_hide_translations_toggle_subtitle`, `tr_service_order_footer`), not « phrase ».
+- Delete is « Supprimer » for the icon's label and the alert's button: the file's Delete word, not « Retirer ».
+- The alert reads as one unit: « Supprimer « Analyse grammaticale » ? » / « Cette action retire la question enregistrée de la section « Questions ». » / « Supprimer » / « Annuler ». Guillemets around the user's title follow the file's quoting of user-supplied names (`status_no_text`, `anki_first_field_empty`), keep a title that ends with its own « ? » readable, and leave no article or elision against the placeholder. « Cette action retire … » is the file's confirm-body form (`yomitan_delete_message`, `tr_service_remove_message`), and the section is `section_ask` « Questions », quoted.
+- New title « Nouvelle question enregistrée » is whole with the keyboard down (291 of 296 dp) and keeps the term. On the results' "+" path the term is what tells this page from the one-off field « Posez votre propre question… ». While typing it is cut (190 dp); the one shorter wording, « Nouvelle question » (175.4 dp), would drop exactly that, so no row.
+
+**The Ask settings page.**
+- Settings: the header « Apprentissage des langues » (194 of 324 dp, uppercased) sits between « Configurer » and « Outils », the usual French name for study features. The cell « Questions » = `section_ask`, 99 dp as the toolbar title.
+- Summary, one/other: « 1 question enregistrée », « 0 question enregistrée » (French "one" covers 0), « 2 / 3 / 5 / 11 / 21 questions enregistrées »; the widest is 150 of 216 dp at "12".
+- On the page: « QUESTIONS ENREGISTRÉES », « Ajouter une question enregistrée » (219 of 256 dp), « AVANCÉ » = `voice_service_advanced_header`.
+- Row « Prompt système pour toutes les questions »: « Prompt système » is `llm_prompt_row_system_title`, and « pour toutes les questions » belongs to the prompt. It wraps to two lines (284 of 264 dp); every shorter wording drops "all questions" or the term, so no row.
+- Its subtitle « Les instructions envoyées avec chaque question, qu'il s'agisse d'une question enregistrée, d'une question que vous saisissez ou de celle du bouton qui explique un mot. » opens with a noun phrase like its sibling `llm_prompt_row_system_subtitle` (« Le rôle et les instructions envoyés … »). It turns the verbless English list into « qu'il s'agisse de … », names the three kinds, and uses `cd_word_explain`'s verb « Expliquer ». « saisissez » is the file's typing verb.
+- « Question sur un mot » is a question about a word, never "a question's word" or a spoken question. Its subtitle « La question posée lorsque vous appuyez sur le bouton qui explique un mot. Le prompt système ci-dessus l'accompagne, comme pour toute question. » points at the row above.
+
+**The two prompt-editor titles** (beside « RÉINITIALISER »: 179 dp of room on a 360 dp phone, about 230 on a 411 dp phone; the shipped « Prompt de traduction » is 207.6 dp, itself cut at 360). Neither reads as an order to ask.
+- `ask_prompt_system_editor_title` « Prompt Questions », 177.1 dp: fits. It does the title's job. It tells this prompt from the Translation services page's « Prompt système » by the section's name, in the French UI pattern of a generic noun plus the item's capitalized name (« menu Fichier », « onglet Accueil »). Dropping « système » costs nothing, since the row the user tapped says « Prompt système … ». Weighed: « Prompt des questions » (215.3 dp) is a plain noun phrase parallel to « Prompt de traduction », but it is cut at 360 like that sibling. « Prompt (Questions) » (192.3) and « Prompt « Questions » » (208.6) are cut too, and « Prompt système (Questions) » (280.7) is cut even on a 411 dp phone. None is better enough to give up the fit.
+- `ask_prompt_word_editor_title` « Question sur un mot », 198.2 dp: cut on a 360 dp phone, whole on a 411 dp phone, and narrower than the shipped sibling. It repeats the row title the user tapped. Leaving out the section's name is the cut the brief allows here, since the title names the question asked about a word. No shorter natural wording exists: « Question sur le mot » (190.9) is still cut and no clearer, and « Question de mot » / « Question du mot » read as "a word's question".
+
+**The prompt editor.**
+- « Réinitialiser ce prompt ? » takes `llm_prompt_reset`'s verb. « Vos modifications seront remplacées par le prompt intégré. » uses the file's « intégré » for built-in.
+- The context line is built on its sibling « Les lignes récentes, lorsque le contexte est activé »; the 💬 concerns its last words only.
+- « La langue des réponses : son nom anglais, son nom dans cette langue et son code » follows `llm_prompt_kw_target_desc`, with a colon list.
+- « Le mot concerné, avec sa lecture et les formes qu'il prend dans la phrase »: « lecture » is the pronunciation reading of `anki_content_reading` « Lecture du mot (kana) », and « les formes qu'il prend » are the inflected forms.
+- « Le prompt doit contenir {word} — sans lui, le modèle ne sait jamais sur quel mot porte votre question. » copies `llm_prompt_fatal_missing_strings`'s frame, dash included, with {word} literal.
+
+**The Anki page and its errors.**
+- « Application Anki » is the row title and the alert title, with « Choisissez l'application dans laquelle PlayTranslate enregistre les cartes. » under it. The row reads « Application Anki » beside « AnkiDroid ».
+- « Télécharger AnkiDroid » / « Télécharger kuma3 Anki » (172 of 284 dp) use the file's Download verb (`lang_download`), with no article against the name.
+- « Autoriser l'accès »: Android's French permission prompt answers « Autoriser » / « Ne pas autoriser ».
+- `anki_permission_denied` « Accès non autorisé. Vous pouvez l'autoriser dans les autorisations de l'appli PlayTranslate. »: « non autorisé » / « l'autoriser » echo the button as English's "not allowed" / "allow". « l'appli » and « Autorisations » are Android's own French (« Infos sur l'appli », then « Autorisations »; the file already quotes « Infos sur l'appli » in `a11y_restricted_settings_addendum`). « l' » refers to « accès ». Weighed: « Accès refusé » (the form of `camera_permission_denied`, whose English says "denied") also fits two lines, but it follows a different English and is no better.
+- "Your Anki app" is « votre application Anki » in all four keys. `anki_send_failed_message` (« Vérifiez qu'elle est lancée ») and `anki_models_unavailable` (restructured) differ from the reviewed text more than the English did. Measured: the minimal edits « … Assurez-vous qu'elle est en cours d'exécution, puis réessayez. », « … Assurez-vous qu'elle est lancée, puis réessayez. » and « Impossible de joindre votre application Anki pour récupérer (or obtenir) les types de carte. Réessayez dans un instant. » each take three lines of 296 dp. The cuts are forced, and the new wording keeps both facts of each toast.
+- `anki_card_too_large_prompt` / `_failed`: only the span changed. « envoyées à Anki » and « trop volumineuse pour Anki » need nothing else.
+- « Enregistrer l'audio du jeu ? » is the switch title as a question, with the buttons « Enregistrer l'audio » / « Annuler ». The message reuses the subtitle's « les dernières minutes de l'audio du jeu », « les nouvelles cartes de phrase » and « réplique », and « Vous pouvez modifier ce choix à tout moment dans les paramètres. » is plain.
+- `settings_anki_setup_summary` « Enregistrez mots et phrases à réviser » is 214 of 216 dp, an imperative like `settings_yomitan_empty_summary`. Under « Cartes Anki », « à réviser » says what the cards are for.
+- In `anki_page_description`, « répétition espacée » is the retired reviewed term, and « juste au moment où vous alliez l'oublier, si bien que vous révisez souvent ce qui est difficile et rarement ce qui est facile » is idiomatic. « cartes de révision » for flashcards avoids « carte mémoire » (an SD card) and keeps the file's « carte ».
+
+**The audio recording alert.** « Erreur d'enregistrement audio » is short and distinct from `audio_recording_row_failed` « Échec de l'enregistrement audio ». The body keeps the English order: the fix first (« fermez complètement votre jeu, puis rouvrez-le pendant que PlayTranslate est déjà lancé », the running app a state and not a step), then one plain why with no audio terms, separated by one `\n\n`. « lancé » matches `anki_send_failed_message`.
+
+**The Yomitan page.** « Dictionnaire intégré » (132 of 182 dp) shares « intégré » with `dictionary_title_builtin` « Intégré ». « Désactivé, il ne sert que pour les mots introuvables ailleurs » takes two lines of 182 dp and says exactly what turning the switch off does. Compared with the precedent file's part C, the two clause-cut keys lost only « ; le dictionnaire intégré est la solution de secours finale » and « Le dictionnaire intégré passe en dernier. », and nothing else changed.
+
+**Translation services.** `settings_llm_context_subtitle` gained only « et à DeepL » (« Fournit aux traducteurs IA en ligne et à DeepL … »). `llm_backend_index_translate_note` gained only « Les questions que vous posez sur ce texte peuvent aussi lui être envoyées. », where « lui » is Bilibili.
+
+**The voice page and the label.** « Le service n'a renvoyé aucune voix pour ce compte. Ajoutez des voix à votre compte sur le site du service, ou saisissez des identifiants de voix dans « Paramètres du service ». » names the row byte for byte as `voice_service_settings_row`, quoted the way the file names it inside a sentence (`voice_service_failure_rejected_asked`), and « identifiants de voix » is `voice_service_manual_voices_label`'s. `cd_open_in_app` « Ouvrir dans l'application » is Android's own French label.
+
+### Source-side notes
+
+- English comment: `ask_question_editor_new_title`'s comment says a saved question is asked "about any sentence", while `ask_question_editor_question_hint`'s comment says that text is often more than one sentence and is not called a sentence. No string is affected; the first comment could say "about any captured text".
+- English comment: the fast-path block's comment (values/strings.xml:1333) still ends "Pending l10n batch.", which is stale once this sync lands.
+
+### French appendix
+
+- **Placeholders.** `ask_question_delete_title` puts the user's title in « » with nothing elided against it. `anki_download_button` puts the name straight after the verb. The Anki spans now follow « votre application », « à » and « pour », none of which elides before « Anki ». PlayTranslate follows « que » / « laquelle » / « l'appli » in `fast_path_alert_message`, `anki_app_picker_message` and `anki_permission_denied`, with no « de » directly against it.
+- **Agreement.** « elle » and « lancée » agree with « application »; « Désactivé, il » with « dictionnaire »; « enregistrée(s) » with « question(s) »; « Avancé » stays the reused masculine singular header.
+- **Register.** vous wherever the user is addressed (« Vos paramètres », « que vous saisissez », « Vérifiez », « Vous pouvez »).
+
+### Verdict (round 1)
+
+**PASS once the ⚠️ is applied**: 🛑 0 / ❌ 0 / ⚠️ 1 (`ask_question_editor_edit_title`) / 💬 2 (`llm_prompt_kw_context_translation_desc`, `anki_page_description`). All 57 values were read. Not checked: nothing was seen on a device or heard through TalkBack; every width is a measurement from the code and Android's fonts at font scale 1.
+
+### Disposition (round 1, 2026-12-08)
+
+Applied by the coordinator. All three findings applied byte-exact (⚠️ `ask_question_editor_edit_title` « Modifier la question », 💬 `llm_prompt_kw_context_translation_desc`, 💬 `anki_page_description`). Afterwards the analyzer reads missing=0 orphan=0 for the locale, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+### Round 2 (2026-12-08), final review after applying round 1
+
+Mechanical layer: `mech.py values-fr` -> "values-fr: 0 problems, 2 notes" over the 57 keys. The notes are not problems: the em dash of `llm_prompt_fatal_missing_word` is its siblings' reviewed frame (« Le prompt doit contenir {text} — sans lui, … »), and the em-dash rule binds the English source only; `ask_prompt_word_editor_title` not naming the section is the cut the brief allows (weighed below). `widths.py values-fr` -> "HARD rows over budget: 0". `git diff` of the locale file (read-only): the 46 insertions, the 11 reworked values and the 8 removed orphans, nothing else. Read over all 57 values in the diff: every apostrophe `\'`, no raw `'` or `"`, a space before every `:` and `?`, « » with inner spaces, `{word}` the literal Latin token, `settings_ask_summary` with one/other formatted like the file's other plurals. **No 🛑 issues.**
+
+Round-1 changes, compared with `fixes/values-fr-r1.json`: all three landed byte-exact and broke nothing around them.
+- `ask_question_editor_edit_title` « Modifier la question » follows the file's edit-title form (« Modifier la zone », « Modifier le texte », `custom_region_edit_title` « Modifier %1$s »). Width: 195 of 232 dp beside Delete. While typing it is 195 of 190 dp, the one-letter cut round 1 stated. In the floating page's header (16 sp bold) it is 144 dp, and the room is about 216 dp beside Delete on a 360 dp portrait phone, by my reading of `OverlayWorkspace` (12 dp insets, 56 dp title wells, 48 + 4 + 8 dp for Delete). No string quotes this title. « question enregistrée » is still the one phrase in every other key that has the term.
+- `llm_prompt_kw_context_translation_desc`: « que vous recherchez » is the wording of `llm_prompt_row_translation_subtitle` (« chaque expression que vous recherchez »), the row that opens this editor. The commas still set « lorsque le contexte est activé » apart, so « et le texte de l'écran » coordinates with « Les lignes récentes ». The legend wraps with no line limit.
+- `anki_page_description`: « une application gratuite et populaire de cartes de révision » ties the adjectives to « application », « Elle » still agrees with it, and nothing else in the paragraph moved.
+
+#### Findings
+
+| name | severity | current | suggested | note |
+|---|---|---|---|---|
+| fast_path_alert_message | 💬 | (second paragraph) Certains jeux diffusent leur audio d\'une manière qui ne peut être enregistrée que si l\'enregistrement est activé avant l\'ouverture du jeu. | Certains jeux diffusent leur audio de telle sorte qu\'il ne peut être enregistré que si l\'enregistrement est activé avant l\'ouverture du jeu. | Optional. The feminine « enregistrée » ties « qui » grammatically to « manière », so the sentence says the *way* can be recorded. With « de telle sorte qu'il … enregistré », the game's audio (« il » = « leur audio ») is what gets recorded, which is what the sentence means. Same length and the same plain words, with no audio term added. The first paragraph and the `\n\n` stay as they are. The complete before and after values are in `fixes/values-fr-r2.json`. |
+
+#### Checked
+
+- **Ask answer picker, as one alert.** « Choisir l'IA qui répond » is built like `translation_picker_title`, and « l'IA » fits a service and a model alike. The gear's label is the same text, as the translation picker's is. The message mirrors its twin, and its second sentence « Vos paramètres restent inchangés. » is byte-identical. The headers « Services d'IA en ligne » (151 of 232 dp) and « Modèles sur l'appareil » (163) are `ask_no_llm_message`'s phrases, not the Translation services headers.
+- **Saved questions.** `cd_ask_add_question` = `ask_settings_add_title`. The hints are « Titre » and « Question à poser sur le texte capturé » (the file's « texte capturé »). « Supprimer » is used for the icon and the button. The alert reads as one unit: « Supprimer « Analyse grammaticale » ? », then « Cette action retire la question enregistrée de la section « Questions ». » (the `yomitan_delete_message` form; `section_ask` quoted), then Supprimer / Annuler. A user title in « » leaves nothing to elide against it. Weighed and not raised: « Nouvelle question enregistrée » has the shape of a save confirmation, the argument round 1 used against the old edit title. But this page always opens on empty fields with Save below, so it can only read as a title. Round 1's other reasons for keeping it stand (291 of 296 dp; at 16 sp bold 216 of about 224 dp in the floating header).
+- **Ask settings page.** « Apprentissage des langues » sits between « Configurer » and « Outils ». « Questions » = `section_ask`. The plural: « 0 / 1 question enregistrée », « 2 / 3 / 5 / 11 / 21 questions enregistrées » (French one covers 0). On the page: « Questions enregistrées », « Ajouter une question enregistrée », « Avancé » = `voice_service_advanced_header`, then « Prompt système pour toutes les questions » with its « qu'il s'agisse de … » subtitle naming the three kinds, and « Question sur un mot » with a subtitle pointing at « Le prompt système ci-dessus ».
+- **The two prompt-editor titles** (room 179 dp beside « RÉINITIALISER »; the shipped « Prompt de traduction » is 208 dp, itself cut). Neither reads as an order to ask. « Prompt Questions » (177 dp) is the generic-noun-plus-name pattern of « mode Avion ». Read under the page title « Questions », it tells this prompt from the Translation services page's « Prompt système ». « Question sur un mot » (198 dp) is cut at 360 dp and whole at 411 dp, and repeats the row the user tapped. No shorter natural wording exists: « Question sur le mot » is 191 dp, and « Question du mot » reads as "the word's question". Both were weighed in round 1, and I found no reason it did not weigh.
+- **Prompt editor.** « Réinitialiser ce prompt ? » takes the button's verb. « le prompt intégré » uses the file's word for built-in. « La langue des réponses : son nom anglais, son nom dans cette langue et son code ». « Le mot concerné, avec sa lecture et les formes qu'il prend dans la phrase », where « lecture » is `anki_content_reading`'s pronunciation sense. `llm_prompt_fatal_missing_word` uses its siblings' frame.
+- **Anki page and errors.** « Application Anki » sits over « Choisissez l'application dans laquelle PlayTranslate enregistre les cartes. ». « Télécharger kuma3 Anki » is 172 of 284 dp. « Autoriser l'accès » uses Android's « Autoriser ». The permission toast's « autorisations de l'appli PlayTranslate » are Android's French words, and « appli » is already in the file (`stream_kind_share_one_app`, `email_no_app_fallback`). « votre application Anki » is used in all four keys, and the four toasts take 2 lines each. The two too-large keys changed only their span (« envoyées à Anki », « trop volumineuse pour Anki »). The offer alert: « Enregistrer l'audio du jeu ? » / Enregistrer l'audio / Annuler. Its message reuses the switch subtitle's « dernières minutes de l'audio du jeu », « nouvelles cartes de phrase » and « réplique ». `settings_anki_setup_summary` is 214 of 216 dp. « répétition espacée » is the retired reviewed term.
+- **Audio recording alert.** « Erreur d'enregistrement audio » is distinct from « Échec de l'enregistrement audio ». The body keeps the fix first: close completely, reopen while PlayTranslate « est déjà lancé », a state and not a step. One `\n\n`, no audio terms. The one 💬 is above.
+- **Yomitan, Translation services, voice page, label.** « Dictionnaire intégré » (132 of 182 dp). « Désactivé, il ne sert que pour les mots introuvables ailleurs » takes 2 of 2 lines. Measured and rejected: « … qu'aux mots absents des autres dictionnaires » and « … qu'aux mots qu'aucun autre dictionnaire ne contient » are more explicit but take 3 lines and would be cut. Against precedent part C, the two clause-cut keys lost only their clause, and the two Translation services keys gained only « et à DeepL » and the final sentence (« lui » = Bilibili). The voice subtitle names « Paramètres du service » byte for byte. « Ouvrir dans l'application » is the screen-reader label.
+
+#### Source-side notes
+
+Nothing new. Round 1's two notes still stand: the "Pending l10n batch." ending is still in the fast-path block's comment (values/strings.xml:1333), and `ask_question_editor_new_title`'s comment still says "about any sentence".
+
+#### Verdict
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 1 (`fast_path_alert_message`, optional). All 57 values were read. Not checked: nothing was seen on a device or heard through TalkBack. Every width is a measurement from the code and Android's fonts at font scale 1, and the floating-header room is my reading of `OverlayWorkspace`, not a render.
+
+### Disposition (round 2, 2026-12-08)
+
+The one optional finding of round 2 applied byte-exact: `fast_path_alert_message`, second paragraph, « de telle sorte qu'il ne peut être enregistré que si ». Applied by the coordinator after the final review, at the developer's request, without a further review round. Afterwards the analyzer reads missing=0 orphan=0, the mechanical check reports 0 problems on the 57 keys, no HARD row of the width check is over, and `:app:processDebugResources` passes. Nothing was looked at on a device.
+
+## Delta review 2026-12-15 (the Anki editor's Sentence header, the Yomitan page's Hanzi headers: 2 new keys, 1 existing key on a new screen)
+
+Mechanical layer: `scripts/l10n_diff.py --all` reports `values-fr missing=0 orphan=0 modified=0`, "in sync". My own script (given the folder name `values-fr`) parses the file as XML and finds each of the three keys exactly once, with no placeholder, `<xliff:g>`, markup, apostrophe, NBSP or dash in any of them, and no raw `'` anywhere in the file's values. `git diff` of the locale file (read-only) holds the two insertions and nothing else: `anki_group_sentence` between `anki_group_notes` and `anki_notes_hint`, `yomitan_category_hanzi_frequency` between `yomitan_category_kanji_frequency` and `yomitan_category_pitch_accent`, the same places as in English. `word_detail_group_hanzi` is unchanged. **No 🛑 issues.**
+
+Render code read: `WordAnkiReviewBinder` (the Word tab's groups and the mode chips), `ankiGroupHeader` in `AnkiUiHelper.kt` with `settings_group_header` (`Text.PT.GroupHeader`: 11 sp, `textAllCaps`, `wrap_content` on a full-width row), `yomitanCategoryTitle` and the section loop in `YomitanSettingsActivity`, and the character group in `WordDetailBinder`.
+
+### Findings
+
+None.
+
+### Clean areas (checked, no findings)
+
+- **`anki_group_sentence` « Phrase ».** Byte-identical to `anki_mode_sentence` « Phrase », the chip beside « Mot » and the Sentence page's title, as the comment asks. The Word tab reads DÉFINITIONS, REMARQUES, PHRASE, PLUS D'EXEMPLES, CAPTURE D'ÉCRAN: all bare nouns, singular for the one sentence, and « Plus d'exemples » under it follows naturally, since the sentence is the card's first example. « phrase » is the file's one word for the captured sentence (`card_words_in_sentence`, `anki_content_sentence` « Phrase source », « cartes de phrase »), so there is no competing term.
+- **`yomitan_category_hanzi_frequency` « Fréquence des hanzi ».** Built exactly like its twin `yomitan_category_kanji_frequency` « Fréquence des kanji », and it takes `word_detail_group_hanzi`'s word for the character, as the comment asks. The loanword is invariable after « des », as « kanji » is in the twin. Same length as the twin, on a header row with room to spare. It stays distinct from the word-frequency header « Fréquence » above it, as the kanji pair does.
+- **`word_detail_group_hanzi` « Hanzi » on the new screen.** With a Chinese source the Yomitan page reads TERMES, HANZI, FRÉQUENCE, FRÉQUENCE DES HANZI, ACCENT TONAL, PRONONCIATION: the second header mirrors « Kanji » under every other source language and names what the fourth counts, so the pair reads as one family. On the word page it still sits where « Kanji » sits for Japanese. « hanzi » is the established loanword for Chinese characters among learners of Chinese, the file's audience, and it parallels the file's kept loanword « kanji » (the parameters file keeps kana / kanji as loanwords). « Sinogrammes » would be correct French but would break that parallel and the twin pair, so it is not offered.
+- **Casing.** All three render through `textAllCaps` in the UI language: « PHRASE », « HANZI », « FRÉQUENCE DES HANZI », with the accent kept on the capital É as French typography wants.
+
+### Source-side notes
+
+- English comment (optional, no string affected): `yomitan_category_kanji` points at its Chinese header (word_detail_group_hanzi), but `yomitan_category_kanji_frequency` does not point at `yomitan_category_hanzi_frequency`. The twin sits right below it with its own comment, so a translator still finds it.
+
+### French appendix
+
+- **Agreement.** « des hanzi » is plural, matching « des kanji »; no article or elision touches the loanword.
+- **Register.** None of the three addresses the user; no vous / tu question arises.
+
+### Verdict
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0. All three values were read against their screens in the code. Not checked: nothing was seen on a device.
+
+### Round 2 (2026-12-15), final review after applying round 1
+
+Mechanical layer: my own script, given the folder name `values-fr`, parses the file as XML (1362 entries) and finds no translatable English key missing and no orphan. All three keys are present once each, with no placeholder, `<xliff:g>`, markup, escape, NBSP or dash, and nothing to escape. The file has no raw `'` in any value. `git diff` of the locale file (read-only) still holds only round 1's two insertions, in the same places as in English. `word_detail_group_hanzi` is unchanged. **No 🛑 issues.**
+
+#### Findings
+
+None.
+
+#### Checked
+
+- **`anki_group_sentence` « Phrase ».** It is the same word as `anki_mode_sentence` « Phrase », as its comment asks. On the Word side the headers read DÉFINITIONS, REMARQUES, PHRASE, PLUS D'EXEMPLES, CAPTURE D'ÉCRAN (`Text.PT.GroupHeader`, `textAllCaps`). They are all bare nouns, the singular fits the one sentence, and « Plus d'exemples » follows from it, since the sentence is the card's first example. « phrase » is the file's only word for the sentence (« Mots de la phrase », « Phrase source », « cartes de phrase »).
+- **`yomitan_category_hanzi_frequency` « Fréquence des hanzi ».** It is built like its twin « Fréquence des kanji » and uses `word_detail_group_hanzi`'s word for the character, as its comment asks. The loanword is invariable after « des », as « kanji » is in the twin, and nothing elides. With a Chinese source the Yomitan page reads TERMES, HANZI, FRÉQUENCE, FRÉQUENCE DES HANZI, ACCENT TONAL, PRONONCIATION. The two character headers form a pair, as KANJI and FRÉQUENCE DES KANJI do under every other source language. It is the same length as the twin, on a `wrap_content` header row.
+- **`word_detail_group_hanzi` « Hanzi », on both screens.** On the word page it sits where « Kanji » sits for Japanese (`WordDetailBinder`, sibling `word_detail_group_kanji`). On the Yomitan page it heads the character dictionaries in the slot that `yomitan_category_kanji` « Kanji » fills under other languages, so the swap changes one word and nothing else. « hanzi » is the loanword learners of Chinese use, and it matches the file's kept « kanji ». « hanzi » appears nowhere else in the file, so no rival term exists. Capitalised « Hanzi » as a standalone header and lower-case « hanzi » inside « Fréquence des hanzi » follow the file's own kanji pair, and `textAllCaps` makes both read the same on screen.
+- **The two extended English comments.** `anki_mode_sentence`: « Phrase » works as the workspace Sentence page's title (`WorkspaceSentencePage.kt:69`), as the chip beside « Mot » (`WordAnkiReviewBinder.kt:353`, `TranslationResultActivity.kt:475`, `WorkspaceLookupPage.kt:145`), and it is byte-identical to `anki_group_sentence`. `yomitan_category_kanji_frequency`: « Fréquence des kanji » and « Fréquence des hanzi » differ by that one word only, as the comment's twin pairing needs. Neither comment calls for a change.
+- **Round 1.** I agree with all of it: no findings, and the same reasons for keeping « Hanzi » over « sinogrammes ». My one difference is that round 1's source-side note is now settled: `yomitan_category_kanji_frequency`'s comment now names `yomitan_category_hanzi_frequency`.
+- Not checked: nothing was seen on a device.
+
+**PASS**: 🛑 0 / ❌ 0 / ⚠️ 0 / 💬 0.

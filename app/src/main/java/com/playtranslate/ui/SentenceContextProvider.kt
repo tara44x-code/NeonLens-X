@@ -1,5 +1,8 @@
 package com.playtranslate.ui
 
+import com.playtranslate.ask.CarriedAnswer
+import com.playtranslate.ask.Explanation
+
 /**
  * Implemented by activities that host an embedded
  * [WordDetailBottomSheet] and can supply the current sentence
@@ -40,11 +43,29 @@ data class SentenceContext(
     val pending: com.playtranslate.model.PendingTranslation? = null,
     /** What the explain questions of this sentence's words brought, as far
      *  as whoever made the context held an answer: each under the word it
-     *  is about, as a card names that word ([CardTarget]). The note a card
-     *  made for one of those words starts with. They are answers about
-     *  [original] and travel only with it: a context put together for
-     *  another text takes none of them along ([explanationsAbout]). */
-    val explanations: Map<CardTarget, String> = emptyMap(),
+     *  is about, as a card names that word ([CardTarget]), whole, as the
+     *  word's page draws it. Its text is the note a card made for one of
+     *  those words starts with. They are answers about [original] and
+     *  travel only with it: a context put together for another text takes
+     *  none of them along ([explanationsAbout]). */
+    val explanations: Map<CardTarget, Explanation> = emptyMap(),
+    /** The screen text [original] was cut from
+     *  ([com.playtranslate.translation.SentenceScreenText]), where it was
+     *  cut from one that held more: what a card made here translates the
+     *  sentence within. Like [pending], it is only meaningful beside its
+     *  own [original]: whoever puts a context together for another text
+     *  (a result whose source was edited) leaves it out. */
+    val screenText: String? = null,
+    /** The finished answer the Ask section held about [original] where the
+     *  context was made, shelved or on show as it stood there
+     *  ([CarriedAnswer]); null with none, or with a question still out. A
+     *  word's page hands it to the screen it opens in the app
+     *  ([WorkspaceWordDetailPage.appScreen]), which shows the sentence with
+     *  its Ask section; a card reads none of it (a sentence card's note is
+     *  built where the card is opened, [sentenceCardNote]). Like
+     *  [explanations], it is an answer about [original] and travels only
+     *  with it. */
+    val asked: CarriedAnswer? = null,
 )
 
 /**
@@ -59,13 +80,13 @@ data class SentenceContext(
  * [WordDetailBinder.pageSentence]), so that a card is never handed its
  * sentence from one of them and its note from the other.
  */
-fun SentenceContext.explanationsAbout(sentence: String?): Map<CardTarget, String> =
+fun SentenceContext.explanationsAbout(sentence: String?): Map<CardTarget, Explanation> =
     if (sentence == original) explanations else emptyMap()
 
 /**
  * This context holding [answer] as well: what was answered about [target]
  * in its sentence, where the context is made (a row's answer at the row's
- * tap). The context itself with no answer.
+ * tap). The context itself with no answer, or one with no text.
  */
-fun SentenceContext.explaining(target: CardTarget, answer: String?): SentenceContext =
-    if (answer.isNullOrBlank()) this else copy(explanations = explanations + (target to answer))
+fun SentenceContext.explaining(target: CardTarget, answer: Explanation?): SentenceContext =
+    if (answer == null || answer.text.isBlank()) this else copy(explanations = explanations + (target to answer))

@@ -37,6 +37,23 @@ fun hasNavInputDevice(ctx: Context): Boolean {
     return false
 }
 
+/** True when a connected game controller declares both shoulder buttons, L1
+ *  and R1 ([InputDevice.hasKeys], what its key layout maps). The capture
+ *  sheet asks before it shows that they step its mode pill
+ *  ([ShoulderHintsView]); the buttons step it whatever this answers, so a
+ *  controller that has them and does not declare them only goes without the
+ *  hint. Evaluated at the moment of asking, as [hasNavInputDevice] is. */
+fun hasShoulderButtons(ctx: Context): Boolean {
+    val inputManager = ctx.getSystemService(InputManager::class.java) ?: return false
+    for (id in inputManager.inputDeviceIds) {
+        val device = inputManager.getInputDevice(id) ?: continue
+        if (device.sources and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD) continue
+        val declared = device.hasKeys(KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1)
+        if (declared[0] && declared[1]) return true
+    }
+    return false
+}
+
 /** Keycode classification for controller navigation. Raw gamepad codes are
  *  matched directly — the framework's Generic.kcm fallbacks (BUTTON_B→BACK,
  *  BUTTON_A→DPAD_CENTER) only fire for UNhandled events, and relying on them
@@ -73,6 +90,16 @@ object ControllerKeys {
         KeyEvent.KEYCODE_DPAD_DOWN -> SheetNavGeometry.Dir.DOWN
         KeyEvent.KEYCODE_DPAD_LEFT -> SheetNavGeometry.Dir.LEFT
         KeyEvent.KEYCODE_DPAD_RIGHT -> SheetNavGeometry.Dir.RIGHT
+        else -> null
+    }
+
+    /** The shoulder buttons, by the side of the screen they point to: true
+     *  for R1, false for L1, null for every other key. They step the capture
+     *  sheet's mode pill to the segment on that side ([OverlayModePill.step]),
+     *  from the sheet and from the lens or card it has up. */
+    fun shoulderStep(keyCode: Int): Boolean? = when (keyCode) {
+        KeyEvent.KEYCODE_BUTTON_R1 -> true
+        KeyEvent.KEYCODE_BUTTON_L1 -> false
         else -> null
     }
 

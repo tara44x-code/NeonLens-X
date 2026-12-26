@@ -27,6 +27,12 @@ import androidx.core.widget.NestedScrollView
 import com.playtranslate.AnkiManager
 import com.playtranslate.Prefs
 import com.playtranslate.R
+import com.playtranslate.ask.AskSentence
+import com.playtranslate.ask.AskSession
+import com.playtranslate.ask.AskState
+import com.playtranslate.ask.Explanation
+import com.playtranslate.ask.WordInSentence
+import com.playtranslate.ask.explanation
 import com.playtranslate.audio.AudioRequest
 import com.playtranslate.audio.PlayOutcome
 import com.playtranslate.audio.PronunciationPlayer
@@ -59,7 +65,6 @@ import com.playtranslate.model.selectHeadword
 import com.playtranslate.model.unambiguousFallbackPos
 import com.playtranslate.themeColor
 import com.playtranslate.translation.ChineseScriptConverter
-import com.playtranslate.tts.ttsTextForWord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -104,6 +109,11 @@ class WordDetailBinder(
         val sentenceTranslation: String? = null,
         val sentenceWordResults: Map<String, Triple<String, String, Int>>? = null,
         val sentencePending: com.playtranslate.model.PendingTranslation? = null,
+        /** The screen text [sentenceOriginal] was cut from
+         *  ([SentenceContext.screenText]), for an opener with no live
+         *  context of its own to hand the page; one of the launch
+         *  sentence's fields, like the four above. */
+        val sentenceScreenText: String? = null,
         /** Toolbar-less hosting (the embedded Sentence/Word tab, the
          *  workspace page): the headword scrolls with the content instead of
          *  shrinking into a toolbar slot the host doesn't render. */
@@ -127,24 +137,25 @@ class WordDetailBinder(
          *  [sentenceOriginal] brought, where the page was opened from a row
          *  with that answer standing in it ([WordRowList.explanationOf]);
          *  null with none. One of the launch sentence's fields, like the
-         *  four above: it reaches a card through [pageSentence], under the
-         *  page's own word ([target]), and so only while the page's
-         *  sentence is still the one it was asked about. An opener that
-         *  hands the page a context of its own puts the answer there
-         *  instead ([SentenceContext.explanations]). */
-        val explanation: String? = null,
+         *  four above: it reaches the page through [pageSentence], under
+         *  the page's own word ([target]), and so only while the page's
+         *  sentence is still the one it was asked about; there the "In
+         *  this sentence" group shows it and a card's note starts with its
+         *  text. An opener that hands the page a context of its own puts
+         *  the answer there instead ([SentenceContext.explanations]). */
+        val explanation: Explanation? = null,
     ) {
         /** The page's own word as a card names it ([pageCardTarget]). */
         val target: CardTarget get() = pageCardTarget(surface, lookupForm, lookupReading)
     }
 
     /** Everything the editable word review needs — the host decides HOW to
-     *  present it (child DialogFragment, or the Anki activity trampoline
-     *  until the workspace grows its own editor page). [target] is [word] as
+     *  present it (a child DialogFragment, or the workspace's editor
+     *  page). [target] is [word] as
      *  it was found in the sentence, which the review's sentence card places
      *  among the sentence's words ([withCardTarget]). [notes] is the text
-     *  the review's Notes boxes start with ([putAnkiNotes]): what the
-     *  page's sentence holds about [target]
+     *  the review's Notes boxes start with ([putAnkiNotes]): the text of
+     *  what the page's sentence holds about [target]
      *  ([SentenceContext.explanations]), "" with nothing. Made by
      *  [wordAnkiArgs], which reads the sentence and the note together. */
     data class WordAnkiArgs(
@@ -156,13 +167,42 @@ class WordDetailBinder(
         val freqScore: Int,
         val isCommon: Boolean,
         val sentenceOriginal: String?,
+        /** The screen text [sentenceOriginal] was cut from
+         *  ([SentenceContext.screenText]), which the review's translation
+         *  fills are made within. */
+        val sentenceScreenText: String?,
         val sentenceTranslation: String?,
         val sentenceWordResults: Map<String, Triple<String, String, Int>>?,
         val sourceLangId: SourceLangId,
         val sentencePending: com.playtranslate.model.PendingTranslation?,
         val target: CardTarget,
         val notes: String,
+        /** Whether the card may take the game's audio of the page's capture
+         *  moment, where the host has one. False for a word met in a
+         *  definition's text ([DefinitionWordTaps]): it was never heard in
+         *  the game. */
+        val gameAudio: Boolean = true,
     )
+
+    /**
+     * A tap the Definitions block reports. Its one tap target is a
+     * dictionary's link to another word ([DefAction.reference]), which
+     * opens that word's page as a Words or Other matches cell opens its
+     * own, on this page's sentence. The linked word was not found in the
+     * sentence, so it has no surface there. A link out of the app opens
+     * itself and never comes here.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun onDefinitionsAction(action: String) {
+        val reference = DefAction.referenceOf(action) ?: return
+        if (!ui.isAlive) return
+        ui.openWordDetail(
+            reference.term, reference.reading,
+            surface = null,
+            lookupForm = reference.term,
+            lookupReading = reference.reading,
+        )
+    }
 
     interface Ui {
         /** The host view tree is still live (the fragment's isAdded / the
@@ -198,12 +238,30 @@ class WordDetailBinder(
             lookupReading: String?,
         )
 
-        /** Open the editable word review for [args]. The host owns the
-         *  AnkiDroid-permission gate (rationale + request on an Activity;
-         *  the trampoline handles it on the workspace path). */
-        fun openAnkiReview(args: WordAnkiArgs)
+        /** The window a lens over this page's definitions is shown in, for
+         *  a word tapped in their text ([DefinitionWordTaps]). Null, the
+         *  default, for a host with none to give: its definitions take no
+         *  word taps. */
+        fun wordLens(): WordLensHost? = null
 
-        fun showAnkiNotInstalled()
+        /** Open the page of a word met in this page's definitions, tapped
+         *  in their text or linked from the lens that tap opened: a
+         *  dictionary word, on no sentence and with no screenshot or
+         *  capture moment, whatever this page has. Otherwise as
+         *  [openWordDetail]. */
+        fun openDictionaryWord(
+            word: String,
+            reading: String?,
+            surface: String?,
+            lookupForm: String,
+            lookupReading: String?,
+        ) {}
+
+        /** Open the editable word review for [args], or, while the chosen
+         *  Anki app is not ready, the Anki page in its place
+         *  ([showAnkiSetup]). The host owns that choice: it knows the
+         *  surface either one opens on. */
+        fun openAnkiReview(args: WordAnkiArgs)
 
         /** One-tap landed on NeedsMapping: the fragment host opens the
          *  field-mapping dialog; the workspace host falls back to the
@@ -212,6 +270,20 @@ class WordDetailBinder(
 
         /** Terminal for binder-built alerts (send-failed). */
         fun present(builder: OverlayAlert.Builder)
+
+        /** The "In this sentence" group's row was tapped with no AI model
+         *  to put the question to: show the alert that says so
+         *  ([askNeedsLlm]) on this surface, with the way to Translation
+         *  services from it. */
+        fun onAskNeedsLlm()
+
+        /** A control of the page took itself off the screen as it was
+         *  pressed (the "In this sentence" group's, [WordExplainGroup]): a
+         *  host that draws a controller's cursor of its own moves it to
+         *  [next], the control standing in its place. Default: nothing to
+         *  do, for a host whose window keeps Android's focus, which the
+         *  control hands on itself. */
+        fun onControlGone(next: View) {}
 
         /** Run [send] detached from this surface (the card must land even if
          *  the page is dismissed mid-send) and present the result — the
@@ -238,6 +310,10 @@ class WordDetailBinder(
         private const val DEFINITIONS_BASE_PX = 16.5f
         private const val IMPORTED_ROW_ID = "imported"
 
+        /** The imported dictionaries the user's order puts below the
+         *  built-in dictionary's senses ([importedRowsAround]). */
+        private const val IMPORTED_BELOW_ROW_ID = "imported-below"
+
         /**
          * The sentence every Anki action on the page rides: [host], the
          * host's live context (the embedded host activity's provider, the
@@ -252,24 +328,42 @@ class WordDetailBinder(
          * the sentence the page ends up with is the one that side's were
          * asked about ([explanationsAbout]): [host]'s, and the answer the
          * page was opened with ([Args.explanation], about the page's own
-         * word in [Args.sentenceOriginal]). A card reads its note from
-         * here and nowhere else, so it never has one sentence and an
-         * answer about another.
+         * word in [Args.sentenceOriginal]). Once the page has its "In this
+         * sentence" group, whose session is [asked], the page's own word
+         * ([Args.target]) is that session's alone: under it stands what the
+         * session holds now, its answer while the sentence is the one it
+         * was asked about and nothing otherwise, so an answer asked on the
+         * page is the card's note and one put away is no note, whatever the
+         * two sources still carry. Every other word's stands as they give
+         * it. A card reads its note from here and nowhere else, so it never
+         * has one sentence and an answer about another.
          */
-        internal fun pageSentence(host: SentenceContext?, args: Args?): SentenceContext {
+        internal fun pageSentence(host: SentenceContext?, args: Args?, asked: AskSession? = null): SentenceContext {
             val original = host?.original ?: args?.sentenceOriginal
             val launch = args?.let {
                 SentenceContext(it.sentenceOriginal, null, null).explaining(it.target, it.explanation)
             }
-            return SentenceContext(
+            val carried = host?.explanationsAbout(original).orEmpty() +
+                launch?.explanationsAbout(original).orEmpty()
+            val sentence = SentenceContext(
                 original = original,
                 translation = host?.translation ?: args?.sentenceTranslation,
                 wordResults = host?.wordResults ?: args?.sentenceWordResults,
                 pending = if (host != null) host.pending else args?.sentencePending,
-                explanations = host?.explanationsAbout(original).orEmpty() +
-                    launch?.explanationsAbout(original).orEmpty(),
+                explanations = carried,
+                // As the pending: its own sentence's, from whichever side
+                // the sentence is. A host with no sentence has none.
+                screenText = if (host != null) host.screenText else args?.sentenceScreenText,
             )
+            val own = args?.target ?: return sentence
+            if (asked == null) return sentence
+            return sentence.copy(explanations = carried - own).explaining(own, asked.answerAbout(original))
         }
+
+        /** The finished answer this session holds while [sentence] is the
+         *  text it asked about; null with none, or about another text. */
+        private fun AskSession.answerAbout(sentence: String?): Explanation? =
+            (state.value as? AskState.Answered)?.takeIf { this.sentence?.text == sentence }?.explanation
 
         /**
          * The editable review of one word on [sentence], [target] being
@@ -300,12 +394,13 @@ class WordDetailBinder(
             freqScore = freqScore,
             isCommon = isCommon,
             sentenceOriginal = sentence.original,
+            sentenceScreenText = sentence.screenText,
             sentenceTranslation = sentence.translation,
             sentenceWordResults = sentence.wordResults,
             sourceLangId = sourceLangId,
             sentencePending = sentence.pending,
             target = target,
-            notes = sentence.explanations[target].orEmpty(),
+            notes = sentence.explanations[target]?.text.orEmpty(),
         )
 
         /**
@@ -350,6 +445,12 @@ class WordDetailBinder(
      *  empty left slot as the user scrolls (standalone-dialog mode only). */
     private var bigHeadwordView: TextView? = null
 
+    /** The headword [bigHeadwordView] shows, as the word alone: the queried
+     *  word until the entry is back, then its canonical headword. What a
+     *  long press on the title copies. Never read from the view, whose text
+     *  has the accent's numbers after a kana-only word. */
+    private var headwordText: String = ""
+
     /** Header badge row + its headword, retained so the deck badge can be
      *  re-queried when a card is added (via [AnkiManager.noteAddedTick]). */
     private var headerBadgeFlow: FlowLayout? = null
@@ -380,12 +481,20 @@ class WordDetailBinder(
         /** A sense's index across the lookup's entries (the order
          *  [DefinitionResolver.translateExamples] answers in) to its row. */
         val rowOfSense: Map<Int, Int>,
+        /** The lens for a word tapped in the block's text; null where the
+         *  host gives it no window ([Ui.wordLens]). */
+        val taps: DefinitionWordTaps?,
     )
 
     /** The Words and Other matches sections' lists, each one definitions
      *  document: released with the page, and by [loadSecondarySections]
      *  before it builds those sections. */
     private val sectionLists = mutableListOf<WordRowList<RowState>>()
+
+    /** The "In this sentence" group, while the page has a sentence
+     *  ([addExplainGroup]); null on a page without one. Released with the
+     *  page. */
+    private var explain: WordExplainGroup? = null
 
     /** Host teardown: cancel audio, let the pages go. Idempotent; the
      *  host must also cancel [scope]. */
@@ -398,10 +507,18 @@ class WordDetailBinder(
         headerBadgeFlow = null
         releaseDefinitions()
         releaseSectionLists()
+        explain?.release()
+        explain = null
     }
 
-    /** Lets the Definitions card's page go. */
+    /** The lens for a word tapped in the Definitions card's text; null
+     *  before the card is built and where the host gives it no window. */
+    @androidx.annotation.VisibleForTesting
+    internal fun wordTapsForTest(): DefinitionWordTaps? = definitions?.taps
+
+    /** Lets the Definitions card's page go, the lens over it first. */
     private fun releaseDefinitions() {
+        definitions?.taps?.release()
         definitions?.document?.release()
         definitions = null
     }
@@ -462,11 +579,6 @@ class WordDetailBinder(
         // FrameLayout so PillAnkiButton can overlay a centered spinner
         // during one-tap sends.
         val btnAddAnki = root.findViewById<FrameLayout>(R.id.btnWordAddToAnki)
-        // The card-stack glyph's app:tint is AppCompat-only — the workspace's
-        // plain inflater drops it, leaving the icon unthemed. Tint in code
-        // for both hosts.
-        ((btnAddAnki.getChildAt(0) as? ViewGroup)?.getChildAt(0) as? ImageView)
-            ?.imageTintList = ColorStateList.valueOf(ctx.themeColor(R.attr.ptAccentOn))
         val tvHeadword = root.findViewById<TextView>(R.id.tvDetailHeadword)
         // The detailContent paddingTop math below reserves the toolbar's
         // 56dp slot so the headword overlay can shrink into it on scroll.
@@ -490,6 +602,13 @@ class WordDetailBinder(
             Typeface.create("sans-serif-medium", Typeface.NORMAL)
         tvHeadword.setTypeface(headwordFace, Typeface.BOLD)
         tvHeadword.text = word
+        // A long press on the title copies the word, as one on a reading
+        // under it copies that reading ([buildReadingUnit]).
+        headwordText = word
+        tvHeadword.setOnLongClickListener {
+            copyToClipboard(ctx, headwordText)
+            true
+        }
         // Top-left pivot keeps the visible text anchored to the same
         // (x, y) point under translation while the rest of the glyph
         // shrinks toward it — matches where the toolbar's title slot
@@ -623,6 +742,10 @@ class WordDetailBinder(
                 val display = HeadwordDisplay(
                     word, (args.lookupReading ?: readingHint)?.takeIf { it.isNotBlank() && it != word },
                 )
+                // A word no dictionary lists can still be explained in its
+                // sentence: the group goes under the notice, above what the
+                // page descends to.
+                addExplainGroup(content, display.written, display.reading)
                 launch {
                     loadSecondarySections(
                         addSecondaryHost(content), primary = null, entries, wordSpan, engine, sourceLangId,
@@ -640,31 +763,24 @@ class WordDetailBinder(
             val display = pageHeadwordDisplay(primary, word, lookupForm)
             val secondaryHost = buildContent(
                 content, entries, engine, sourceLangId, defResult, initialTranslations,
-                targetLangCode, enToTargetWrapper, display, inflectedForms, tables,
+                targetLangCode, enToTargetWrapper, display, inflectedForms, tables, lookupForm,
             )
             scrollView?.scrollTo(0, 0)
 
-            val ankiManager = AnkiManager(ctx)
             btnAddAnki.isVisible = true
-            val pill = PillAnkiButton(btnAddAnki)
             // Tap opens the editable review (default action). Long-press is
             // the headless one-tap shortcut — documented by the pro-tip
             // footer in Settings → Anki.
-            btnAddAnki.setOnClickListener {
-                if (!ankiManager.isAnkiDroidInstalled()) {
-                    ui.showAnkiNotInstalled()
-                } else {
+            lateinit var pill: PillAnkiButton
+            pill = PillAnkiButton(
+                btnAddAnki,
+                onTap = {
                     ui.openAnkiReview(ankiReviewArgs(word, lookupForm, primary, screenshotPath, defResult))
-                }
-            }
-            btnAddAnki.setOnLongClickListener {
-                if (!ankiManager.isAnkiDroidInstalled()) {
-                    ui.showAnkiNotInstalled()
-                } else {
+                },
+                onHold = {
                     oneTapWordFromDetail(pill, word, lookupForm, primary, entries, screenshotPath, defResult)
-                }
-                true
-            }
+                },
+            )
 
             // The Words and Other matches rows can machine-translate, so they
             // load after the Anki button is bound, into the host buildContent
@@ -755,13 +871,9 @@ class WordDetailBinder(
         defResult: DefinitionResult?,
         lookupForm: String,
     ): Triple<String, String, String> {
-        // Honor the occurrence reading the lens showed (明日 → あす); fall back to
-        // the primary headword when there was none.
-        val hw = entry.selectHeadword(lookupForm, lookupForm, readingHint)
-        val reading = hw?.reading?.takeIf { it != hw.written } ?: ""
+        val reading = pageReading(entry, lookupForm).orEmpty()
 
-        val pos = entry.senses.firstOrNull()?.partsOfSpeech
-            ?.filter { it.isNotBlank() }?.joinToString(" · ") ?: ""
+        val pos = ctx.firstSensePosLabel(entry)
 
         val targetLangCode = Prefs(ctx).targetLang
         val nativeTargetSenses = (defResult as? DefinitionResult.Native)
@@ -770,10 +882,10 @@ class WordDetailBinder(
             ?.takeIf { it.isNotEmpty() }
         val isTargetDriven = targetLangCode != "en" && nativeTargetSenses != null
 
-        // Imported term-dictionary lines lead (one per line, source in
-        // parens), numbered continuously with the pack's lines — the same
-        // flat shape every Anki definition builder emits.
-        val importedLines = importedFlatLines(entry.importedSenses)
+        // Imported term-dictionary lines (one per line, source in parens)
+        // around the pack's lines, numbered continuously — the same flat
+        // shape and order every Anki definition builder emits
+        // (flatDefinitionLines).
         val packLines: List<String> = if (isTargetDriven) {
             nativeTargetSenses.map { it.glosses.joinToString("; ") }
         } else {
@@ -791,11 +903,20 @@ class WordDetailBinder(
                     ?: sense.targetDefinitions.joinToString("; ")
             }
         }
-        val rawLines = importedLines + packLines
         val definition =
-            (if (rawLines.size > 1) rawLines.mapIndexed { i, l -> "${i + 1}. $l" } else rawLines)
-                .joinToString("\n")
+            numberedLines(flatDefinitionLines(entry.importedSenses, packLines)).joinToString("\n")
         return Triple(reading, pos, definition)
+    }
+
+    /** The reading the page gives its own word in [entry], the entry its
+     *  key [lookupForm] resolved: the occurrence reading the opener showed
+     *  ([readingHint], 明日 → あす) where the entry lists it for that
+     *  spelling, else the reading of the headword [lookupForm] names. Null
+     *  for a headword written in its reading. The word's reading on its
+     *  card, and in the "In this sentence" group's question. */
+    private fun pageReading(entry: DictionaryEntry, lookupForm: String): String? {
+        val hw = entry.selectHeadword(lookupForm, lookupForm, readingHint)
+        return hw?.reading?.takeIf { it != hw.written }
     }
 
     /** The page's own word as its opener found it ([CardTarget]): the text
@@ -804,8 +925,15 @@ class WordDetailBinder(
     private fun pageTarget(lookupForm: String): CardTarget =
         pageCardTarget(args?.surface, lookupForm, args?.lookupReading)
 
+    /** The page's sentence as its Anki actions read it now
+     *  ([pageSentence]): [host], the host's live context, over the launch
+     *  arguments, with the page's own word's answer the "In this sentence"
+     *  group's. */
+    private fun ankiSentence(host: SentenceContext? = ui.sentenceContext()): SentenceContext =
+        pageSentence(host, args, explain?.session)
+
     /** The editable review for the page's own word, on the page's sentence
-     *  ([pageSentence]), its note what that sentence holds about the word.
+     *  ([ankiSentence]), its note what that sentence holds about the word.
      *  The card's word is the display [word]; its fields come from the
      *  headword [lookupForm] names. */
     private fun ankiReviewArgs(
@@ -817,7 +945,7 @@ class WordDetailBinder(
     ): WordAnkiArgs {
         val (reading, pos, definition) = buildAnkiWordFields(entry, defResult, lookupForm)
         return wordAnkiArgs(
-            pageSentence(ui.sentenceContext(), args),
+            ankiSentence(),
             target = pageTarget(lookupForm),
             word = word,
             reading = reading,
@@ -848,8 +976,7 @@ class WordDetailBinder(
         defResult: DefinitionResult?,
     ) {
         val fallback = ankiReviewArgs(word, lookupForm, entry, screenshotPath, defResult)
-        val ankiManager = AnkiManager(ctx)
-        if (!ankiManager.hasPermission()) {
+        if (!AnkiManager(ctx).isReady) {
             ui.openAnkiReview(fallback)
             return
         }
@@ -860,10 +987,10 @@ class WordDetailBinder(
         }
         val sourceLangId = prefs.sourceLangId
 
-        // The page's sentence, as the review path reads it ([pageSentence]).
+        // The page's sentence, as the review path reads it ([ankiSentence]).
         // When present, route to a sentence card with the word as target.
         val hostContext = ui.sentenceContext()
-        val sentence = pageSentence(hostContext, args)
+        val sentence = ankiSentence(hostContext)
         // Build a WordsPayload only when both halves come from the
         // same atomic source (the host's SentenceContext, populated
         // from a single Settled emission). Args-only fallback has no
@@ -906,6 +1033,7 @@ class WordDetailBinder(
                     pitch = hw.pitch,
                     frequencies = hw.frequencies,
                     sentenceOriginal = sentence.original,
+                    sentenceScreenText = sentence.screenText,
                     sentenceTranslation = sentence.translation,
                     wordsPayload = sentenceWordsPayload,
                     screenshotPath = screenshotPath,
@@ -925,7 +1053,9 @@ class WordDetailBinder(
 
     private fun handleOneTapWordResult(
         result: AnkiSendResult,
-        pill: PillAnkiButton,
+        /** The button that shows the send running; null for a send with
+         *  none (a lens row's, whose lens went with the press). */
+        pill: PillAnkiButton?,
         mode: CardMode,
         fallback: WordAnkiArgs,
     ) {
@@ -933,7 +1063,7 @@ class WordDetailBinder(
             is AnkiSendResult.Success -> {
                 val msgRes = result.shortfallRes() ?: ankiAddedSuccessRes(mode)
                 Toast.makeText(ctx, msgRes, Toast.LENGTH_SHORT).show()
-                pill.setLoading(false)
+                pill?.setLoading(false)
             }
             is AnkiSendResult.Failed -> {
                 ui.present(
@@ -946,17 +1076,121 @@ class WordDetailBinder(
                             ctx.themeColor(R.attr.ptAccentOn),
                         ) {},
                 )
-                pill.setLoading(false)
+                pill?.setLoading(false)
             }
             is AnkiSendResult.NeedsMapping -> {
                 // Dispatcher already toasted; the host decides how mapping
                 // continues (dialog, or the editable review fallback).
                 ui.openFieldMapping(result, mode, fallback)
-                pill.setLoading(false)
+                pill?.setLoading(false)
             }
             // Unreachable: one-tap passes no oversizePrompt.
-            is AnkiSendResult.Declined -> pill.setLoading(false)
+            is AnkiSendResult.Declined -> pill?.setLoading(false)
         }
+    }
+
+    // ── A word tapped in the Definitions card's text ────────────────────
+
+    /**
+     * The actions of the lens a tap on a word in the Definitions card's
+     * text opens ([DefinitionWordTaps]). Its word is a dictionary word, met
+     * in a definition and not in the page's sentence: a row opens that
+     * word's page on no sentence ([Ui.openDictionaryWord]), as does a link
+     * in the row's own definitions; its Anki button opens the editable
+     * review of a card with no sentence, screenshot or game audio, and held
+     * sends that card at once. The lens goes with each: what they open
+     * belongs to the page's window, which the lens stands over.
+     */
+    private fun wireDictionaryWordLens(lens: MagnifierLens, resolved: SourceWordLookup.ResolvedAt) {
+        val secondaries = resolved.secondaries()
+        fun unitOf(secondary: Int?): SourceWordLookup.Resolved? =
+            if (secondary == null) resolved.word else secondaries.getOrNull(secondary)
+        fun open(word: String, reading: String?, surface: String?, lookupForm: String, lookupReading: String?) {
+            lens.dismiss()
+            if (ui.isAlive) ui.openDictionaryWord(word, reading, surface, lookupForm, lookupReading)
+        }
+        fun open(unit: SourceWordLookup.Resolved) =
+            open(unit.word, unit.reading?.takeIf { it.isNotEmpty() }, unit.surface, unit.lookupForm, unit.lookupReading)
+        lens.onOpenTap = { open(resolved.word) }
+        lens.onSecondaryOpenTap = { i -> secondaries.getOrNull(i)?.let(::open) }
+        lens.onReferenceTap = { _, term, reading -> open(term, reading, null, term, reading) }
+        lens.onAnkiTap = { secondary ->
+            unitOf(secondary)?.let { unit ->
+                lens.dismiss()
+                if (ui.isAlive) reviewDictionaryWord(unit)
+            }
+        }
+        lens.onAnkiLongPress = { secondary ->
+            unitOf(secondary)?.let { unit ->
+                lens.dismiss()
+                if (ui.isAlive) oneTapDictionaryWord(unit)
+            }
+        }
+    }
+
+    private fun dictionaryWordFields(unit: SourceWordLookup.Resolved): LensCardFields =
+        lensCardFields(ctx, unit.word, unit.reading, unit.surface, unit.lookupForm, unit.lookupReading, unit.entry)
+
+    /** The editable review of a dictionary word: its own fields, as every
+     *  lens row's card has them ([lensCardFields]), on no sentence. */
+    private fun dictionaryWordAnkiArgs(unit: SourceWordLookup.Resolved, fields: LensCardFields): WordAnkiArgs =
+        wordAnkiArgs(
+            SentenceContext(null, null, null),
+            target = fields.target ?: pageCardTarget(unit.surface, unit.lookupForm, unit.lookupReading),
+            word = unit.word,
+            reading = fields.reading,
+            pos = fields.pos,
+            definition = fields.definition,
+            screenshotPath = null,
+            freqScore = fields.freqScore,
+            isCommon = unit.entry?.isCommon == true,
+            sourceLangId = Prefs(ctx.applicationContext).sourceLangId,
+        ).copy(gameAudio = false)
+
+    private fun reviewDictionaryWord(unit: SourceWordLookup.Resolved) {
+        ui.openAnkiReview(dictionaryWordAnkiArgs(unit, dictionaryWordFields(unit)))
+    }
+
+    /** The held Anki button of a dictionary word's row: its word card at
+     *  once, by the page's own one-tap rules ([oneTapWordFromDetail]: the
+     *  editable review where the deck is missing, the Anki page where the
+     *  chosen Anki app is not ready). */
+    private fun oneTapDictionaryWord(unit: SourceWordLookup.Resolved) {
+        val fields = dictionaryWordFields(unit)
+        val fallback = dictionaryWordAnkiArgs(unit, fields)
+        val prefs = Prefs(ctx.applicationContext)
+        if (!AnkiManager(ctx).isReady || prefs.ankiDeckId < 0L) {
+            ui.openAnkiReview(fallback)
+            return
+        }
+        val appCtx = ctx.applicationContext
+        val sourceLangId = prefs.sourceLangId
+        // The lens is gone: this is the send's only sign until it lands.
+        Toast.makeText(ctx, R.string.anki_adding_in_progress, Toast.LENGTH_SHORT).show()
+        ui.launchOneTap(
+            send = {
+                appCtx.oneTapSend(
+                    word = unit.word,
+                    reading = fields.reading,
+                    pos = fields.pos,
+                    entry = unit.entry,
+                    entries = unit.entries,
+                    fallbackDefinition = fields.definition,
+                    freqScore = fields.freqScore,
+                    pitch = fields.pitch,
+                    frequencies = fields.frequencies,
+                    // No sentence: a word card, whatever mode is preferred.
+                    sentenceOriginal = null,
+                    sentenceScreenText = null,
+                    sentenceTranslation = null,
+                    wordsPayload = null,
+                    screenshotPath = null,
+                    sourceLangId = sourceLangId,
+                    target = fields.target,
+                )
+            },
+            presentResult = { (result, mode) -> handleOneTapWordResult(result, null, mode, fallback) },
+        )
     }
 
     /** Builds the page's primary content into [content] and returns the
@@ -974,6 +1208,7 @@ class WordDetailBinder(
         display: HeadwordDisplay,
         inflectedForms: List<InflectedForm>,
         tables: List<Pair<DictionaryEntry, ConjugationTable>> = emptyList(),
+        lookupForm: String,
     ): LinearLayout {
         // [primary] is the first entry. Header / Anki / character-breakdown
         // sections are word-level, so they pull from primary even when the
@@ -1047,16 +1282,20 @@ class WordDetailBinder(
         addGroupHeader(content, ctx.getString(R.string.word_detail_group_definitions), definitionsSuffix)
         val definitionsCard = addGroupCard(content)
 
-        // The card is ONE definitions document. The imported term
-        // dictionaries' definitions lead, unnumbered and unclamped, one
-        // labelled block per dictionary in the user's section order (final
-        // text, never machine-translated); then a row per sense.
+        // The card is ONE definitions document, in the user's dictionary
+        // order: the imported term dictionaries' definitions, unnumbered and
+        // unclamped, one labelled block per dictionary (final text, never
+        // machine-translated), around a row per sense of the built-in
+        // dictionary's, which stand where that order puts its row.
         val rows = mutableListOf<DefRow>()
         val rowOfSense = HashMap<Int, Int>()
-        val importedGroups = primary.importedSenses
-        if (importedGroups.any { it.senses.isNotEmpty() }) {
-            rows += DefRow.Imported(IMPORTED_ROW_ID, importedGroups)
-        }
+        // A word tapped in the card's text opens its lens, where the host
+        // has a window for one: the rows then report taps on their text.
+        val taps = ui.wordLens()?.let { DefinitionWordTaps(ctx, scope, it, ::wireDictionaryWordLens) }
+        val (importedAbove, importedBelow) = importedRowsAround(
+            primary.importedSenses, IMPORTED_ROW_ID, IMPORTED_BELOW_ROW_ID,
+        ) { id, groups, _ -> DefRow.Imported(id, groups, links = true, words = taps != null) }
+        importedAbove?.let { rows += it }
         val italic = targetSupportsItalics(ctx)
         fun senseRow(
             id: String,
@@ -1075,6 +1314,7 @@ class WordDetailBinder(
             examples = examples.mapIndexed { i, ex ->
                 DefRow.Example(ex.text, translations?.getOrNull(i).orEmpty(), italic)
             },
+            words = taps != null,
         )
 
         if (isTargetDriven) {
@@ -1121,6 +1361,7 @@ class WordDetailBinder(
                 displayCount++
             }
         }
+        importedBelow?.let { rows += it }
 
         releaseDefinitions()
         if (rows.isNotEmpty()) {
@@ -1128,13 +1369,19 @@ class WordDetailBinder(
             val document = DefinitionDocument(
                 ctx, definitionsCard, scope,
                 theme = { cardDocTheme(ctx, DEFINITIONS_BASE_PX) },
-                // Nothing in the block is a tap target; its links open
-                // themselves.
-                onAction = { _, _ -> },
+                onAction = { _, action -> onDefinitionsAction(action) },
+                onTextTap = taps?.let { t -> { _, tap -> t.onTextTap(tap) } },
             )
+            taps?.attach(document)
             document.setRows(rows, language)
-            definitions = DefinitionsBlock(document, rows, language, rowOfSense)
+            definitions = DefinitionsBlock(document, rows, language, rowOfSense, taps)
+        } else {
+            taps?.release()
         }
+
+        // ── In this sentence (the user's AI model, about the page's sentence) ──
+        // The word as the header shows it, read as its card reads it.
+        addExplainGroup(content, display.written, pageReading(primary, lookupForm))
 
         // ── Conjugation / Declension / Forms (Wiktionary packs with inflection tables) ──
         // The header names what the table is of (a verb's conjugation, a German
@@ -1161,71 +1408,72 @@ class WordDetailBinder(
         }
 
         // ── Character breakdown group (Kanji / Hanzi) ────────────────────
-        val cjkChars = (primary.headwords.firstOrNull()?.written ?: primary.slug)
-            .filter { c -> c.code in 0x4E00..0x9FFF || c.code in 0x3400..0x4DBF }
-            .toList().distinct()
-
-        if (cjkChars.isNotEmpty()) {
-            val characterDetails = withContext(Dispatchers.IO) {
-                cjkChars.mapNotNull { engine.lookupCharacter(it, targetLangCode) }
+        // The engine breaks the headword down, with the reading the page
+        // shows it under: a hanzi with several entries leads with the one
+        // this word uses.
+        val anchor = primary.headwords.firstOrNull()
+        val characterDetails = withContext(Dispatchers.IO) {
+            engine.characterBreakdown(anchor?.written ?: primary.slug, anchor?.reading, targetLangCode)
+        }
+        if (ui.isAlive && characterDetails.isNotEmpty()) {
+            val headerTitle = when (characterDetails.first()) {
+                is KanjiDetail -> ctx.getString(R.string.word_detail_group_kanji)
+                is HanziDetail -> ctx.getString(R.string.word_detail_group_hanzi)
             }
-            if (ui.isAlive && characterDetails.isNotEmpty()) {
-                val headerTitle = when (characterDetails.first()) {
-                    is KanjiDetail -> ctx.getString(R.string.word_detail_group_kanji)
-                    is HanziDetail -> ctx.getString(R.string.word_detail_group_hanzi)
+            // Rows whose pack-resolved meanings are still in English while
+            // the user asked for something else. CC-CEDICT hanzi always
+            // land here; JA kanji only when KANJIDIC2 has no native gloss
+            // in the user's target language (i.e. outside en/fr/es/pt).
+            val needsMt = targetLangCode != "en" && characterDetails.any {
+                it.meaningsLang != targetLangCode
+            }
+            val countLabel = ctx.resources.getQuantityString(
+                R.plurals.word_detail_chars_count,
+                characterDetails.size,
+                characterDetails.size
+            )
+            val suffix = if (needsMt && enToTargetTranslator != null)
+                ctx.getString(R.string.word_detail_char_meanings_mt, countLabel)
+            else
+                countLabel
+            addGroupHeader(content, headerTitle, suffix)
+            val charCard = addGroupCard(content)
+            // Each meanings line still to be machine translated, with the
+            // meanings it shows: one per block, so a hanzi's entries are
+            // translated apart and each lands under its own pinyin.
+            val untranslated = mutableListOf<Pair<List<String>, TextView>>()
+            characterDetails.forEachIndexed { index, detail ->
+                if (index > 0) addInsetDivider(charCard, indentPx = dpRes(R.dimen.pt_row_h_padding))
+                addCharacterRow(charCard, detail) { meanings, view ->
+                    if (detail.meaningsLang != targetLangCode) untranslated += meanings to view
                 }
-                // Rows whose pack-resolved meanings are still in English while
-                // the user asked for something else. CC-CEDICT hanzi always
-                // land here; JA kanji only when KANJIDIC2 has no native gloss
-                // in the user's target language (i.e. outside en/fr/es/pt).
-                val needsMt = targetLangCode != "en" && characterDetails.any {
-                    it.meaningsLang != targetLangCode
-                }
-                val countLabel = ctx.resources.getQuantityString(
-                    R.plurals.word_detail_chars_count,
-                    characterDetails.size,
-                    characterDetails.size
-                )
-                val suffix = if (needsMt && enToTargetTranslator != null)
-                    ctx.getString(R.string.word_detail_char_meanings_mt, countLabel)
-                else
-                    countLabel
-                addGroupHeader(content, headerTitle, suffix)
-                val charCard = addGroupCard(content)
-                val meaningsRegistry = mutableMapOf<Int, TextView>()
-                characterDetails.forEachIndexed { index, detail ->
-                    if (index > 0) addInsetDivider(charCard, indentPx = dpRes(R.dimen.pt_row_h_padding))
-                    addCharacterRow(charCard, detail, index, meaningsRegistry)
-                }
+            }
 
-                if (needsMt && enToTargetTranslator != null) {
-                    // Localize Simplified MT output to the chosen Traditional
-                    // variant (this path bypasses DefinitionResolver).
-                    val charConverter = ChineseScriptConverter.forTarget(
-                        targetLangCode, Prefs(ctx.applicationContext).targetChineseVariant,
-                    )
-                    // Launch translations on the host scope so buildContent
-                    // returns immediately and the Anki button / more-examples
-                    // setup isn't blocked behind ML Kit. Each row updates as
-                    // its MT resolves.
-                    characterDetails.forEachIndexed { index, detail ->
-                        if (detail.meaningsLang == targetLangCode) return@forEachIndexed
-                        if (detail.meanings.isEmpty()) return@forEachIndexed
-                        scope.launch {
-                            // Mirror addCharacterRow's display — the full
-                            // meanings list joined by ", " — so the translator
-                            // sees the same surface the user would otherwise read.
-                            val source = detail.meanings.joinToString(", ")
-                            val translated = runCatching {
-                                withContext(Dispatchers.IO) { enToTargetTranslator.translate(source) }
-                            }.getOrNull()
-                            if (!translated.isNullOrBlank() && ui.isAlive) {
-                                // MT emits Simplified; convert to the chosen
-                                // Traditional variant. The kanji/hanzi breakdown
-                                // bypasses DefinitionResolver, so convert here.
-                                val localized = charConverter?.convert(translated) ?: translated
-                                meaningsRegistry[index]?.text = dedupeMtCsv(localized)
-                            }
+            if (needsMt && enToTargetTranslator != null) {
+                // Localize Simplified MT output to the chosen Traditional
+                // variant (this path bypasses DefinitionResolver).
+                val charConverter = ChineseScriptConverter.forTarget(
+                    targetLangCode, Prefs(ctx.applicationContext).targetChineseVariant,
+                )
+                // Launch translations on the host scope so buildContent
+                // returns immediately and the Anki button / more-examples
+                // setup isn't blocked behind ML Kit. Each line updates as
+                // its MT resolves.
+                for ((meanings, view) in untranslated) {
+                    scope.launch {
+                        // Mirror addCharacterRow's display — the block's
+                        // meanings joined by ", " — so the translator sees
+                        // the same surface the user would otherwise read.
+                        val source = meanings.joinToString(", ")
+                        val translated = runCatching {
+                            withContext(Dispatchers.IO) { enToTargetTranslator.translate(source) }
+                        }.getOrNull()
+                        if (!translated.isNullOrBlank() && ui.isAlive) {
+                            // MT emits Simplified; convert to the chosen
+                            // Traditional variant. The kanji/hanzi breakdown
+                            // bypasses DefinitionResolver, so convert here.
+                            val localized = charConverter?.convert(translated) ?: translated
+                            view.text = dedupeMtCsv(localized)
                         }
                     }
                 }
@@ -1235,6 +1483,44 @@ class WordDetailBinder(
         // ── Words and Other matches (loaded after the Anki button) ───────
         return addSecondaryHost(content)
     }
+
+    /**
+     * Appends the "In this sentence" group to [content] when the page has a
+     * sentence (its [pageSentence]'s text now), and nothing at all when it
+     * has none: the page's group header over a card the group fills
+     * ([WordExplainGroup]). Its question is about that sentence under the
+     * pair the page reads in, read again at each press that asks, since
+     * the host's sentence can change under a built page (the results
+     * screen's edit, for its Word tab); it names [word] as the header shows
+     * it, its [reading], and the form the opener found it as
+     * ([Args.surface]). The answer the page was opened with about its own
+     * word, as a card would read it, is taken up as if asked here. The
+     * found page places the group under the definitions ([buildContent]),
+     * the not-found page under its notice.
+     */
+    private fun addExplainGroup(content: LinearLayout, word: String, reading: String?) {
+        val launch = args ?: return
+        val sentence = pageSentence(ui.sentenceContext(), launch)
+        val about = explainSentence(sentence) ?: return
+        addGroupHeader(content, ctx.getString(R.string.word_explain_title))
+        explain = WordExplainGroup(
+            ctx, addGroupCard(content), scope,
+            WordInSentence(about, word, reading, listOfNotNull(launch.surface)),
+            carried = sentence.explanations[launch.target],
+            host = object : WordExplainGroup.Host {
+                override fun sentence() = explainSentence(pageSentence(ui.sentenceContext(), launch))
+                override fun onAskNeedsLlm() = ui.onAskNeedsLlm()
+                override fun onControlGone(next: View) = ui.onControlGone(next)
+            },
+        )
+    }
+
+    /** What the "In this sentence" group asks about on [sentence], the
+     *  page's sentence as [pageSentence] gives it: its text under the pair
+     *  the page reads in; null with no text. */
+    private fun explainSentence(sentence: SentenceContext): AskSentence? =
+        sentence.original?.takeIf { it.isNotBlank() }
+            ?.let { askSentence(it, Prefs(ctx.applicationContext).langContext()) }
 
     /** Appends to [content] and returns the host the Words and Other
      *  matches sections load into ([loadSecondarySections]). Their rows
@@ -1410,21 +1696,18 @@ class WordDetailBinder(
                 )
 
                 override fun onTrailing(row: RowState, shown: DefRow.Trailing) {
-                    if (!AnkiManager(ctx).isAnkiDroidInstalled()) {
-                        ui.showAnkiNotInstalled()
-                    } else {
-                        ui.openAnkiReview(
-                            rowAnkiArgs(
-                                row, pageSentence(ui.sentenceContext(), args),
-                                args?.screenshotPath, sourceLangId,
-                            ),
-                        )
-                    }
+                    ui.openAnkiReview(
+                        rowAnkiArgs(
+                            row, ankiSentence(),
+                            args?.screenshotPath, sourceLangId,
+                        ),
+                    )
                 }
 
                 // The page's one speech job, shared with its header chips: a
                 // row's tap starts it and returns, so the row draws no spinner.
-                override suspend fun speak(row: RowState) = speakHeadword(row.displayWord, sourceLangId)
+                override suspend fun speak(row: RowState) =
+                    speakHeadword(row.displayWord, row.reading, sourceLangId)
             },
             WordRowList.LARGE_SCALE,
         )
@@ -1481,6 +1764,7 @@ class WordDetailBinder(
             bigHeadwordView?.text = written
             bigHeadwordView?.setPadding(0, 0, 0, 0)
         }
+        headwordText = written
         // Speak icon inline to the right of the title when there's no reading row to
         // host it (kana-only); the whole title becomes the tap-to-speak target.
         configureHeadwordSpeak(kanaOnly, written, sourceLangId)
@@ -1613,7 +1897,8 @@ class WordDetailBinder(
             hw.setCompoundDrawablesRelative(null, null, icon, null)
             hw.compoundDrawablePadding = dp(8)
             hw.isClickable = true
-            hw.setOnClickListener { speakHeadword(speakText, lang) }
+            // No reading to send: the title is the word's kana already.
+            hw.setOnClickListener { speakHeadword(speakText, null, lang) }
         } else {
             hw.setCompoundDrawablesRelative(null, null, null, null)
             hw.isClickable = false
@@ -1621,10 +1906,13 @@ class WordDetailBinder(
         }
     }
 
-    private fun speakHeadword(text: String, lang: SourceLangId) {
+    /** Speaks the word [written], read as [reading] when one is known. Both
+     *  go in the request: a voice is given the reading, so the audio matches
+     *  the furigana, and a recording is found by the written word. */
+    private fun speakHeadword(written: String, reading: String?, lang: SourceLangId) {
         if (speakJob?.isActive == true) return
         speakJob = scope.launch {
-            val outcome = PronunciationPlayer.play(ctx, AudioRequest.word(text, null, lang))
+            val outcome = PronunciationPlayer.play(ctx, AudioRequest.word(written, reading, lang))
             val failure: String? = when (outcome) {
                 PlayOutcome.TtsNoEngine -> "No text-to-speech engine is available"
                 is PlayOutcome.TtsLanguageUnsupported ->
@@ -1646,13 +1934,12 @@ class WordDetailBinder(
         bolded: Boolean,
         sourceLangId: SourceLangId,
     ): View {
-        // Speak the kana reading (when known), not the kanji surface, so the audio
-        // matches the unit (初夏 → はつか vs the engine's しょか guess).
-        val chip = buildSpeakChip(
-            ttsTextForWord(written, reading, sourceLangId),
-            sourceLangId,
-            leading = reading == null,
-        )
+        // The request carries the written word and this unit's reading. A
+        // voice speaks the kana reading (when known), not the kanji surface,
+        // so the audio matches the unit (初夏 → はつか vs the engine's しょか
+        // guess); a recording is looked up by the written word, and the
+        // reading picks the right one of a word that has several.
+        val chip = buildSpeakChip(written, reading, sourceLangId, leading = reading == null)
         val unit = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1682,6 +1969,12 @@ class WordDetailBinder(
                 isClickable = true
                 setBackgroundResource(ripple)
                 setOnClickListener { chip.performClick() }
+                // A long press copies the reading alone: the text shown has
+                // the accent's numbers after it.
+                setOnLongClickListener {
+                    copyToClipboard(ctx, reading)
+                    true
+                }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1695,12 +1988,12 @@ class WordDetailBinder(
     /**
      * Asynchronously checks whether [word] already has an Anki note and, if
      * so, appends a passive deck pill to [badgeRow] (revealing the row even
-     * when the word carries no Common/stars badge). Silent when AnkiDroid is
-     * absent, unauthorized, or the word isn't mined.
+     * when the word carries no Common/stars badge). Silent when the chosen
+     * Anki app is not ready, or the word isn't mined.
      */
     private fun maybeAddAnkiDeckBadge(badgeRow: FlowLayout, word: String) {
         val anki = AnkiManager(ctx)
-        if (!anki.isAnkiDroidInstalled() || !anki.hasPermission()) return
+        if (!anki.isReady) return
         scope.launch {
             val decks = withContext(Dispatchers.IO) {
                 anki.decksByWord(listOf(word))[word].orEmpty()
@@ -1736,18 +2029,19 @@ class WordDetailBinder(
     }
 
     /**
-     * Speak chip for the header reading row. Tapping it reads [speakText]
-     * aloud — the caller resolves this to the kana reading or the surface
-     * form — swapping the icon for an indeterminate spinner while the
-     * request is in flight. A bordered circle roughly the height of the
-     * reading line sits inside a larger 44dp tap target.
+     * Speak chip for the header reading row. Tapping it reads the word
+     * [written] aloud, as [reading] when one is known (the request carries
+     * both; each source takes what it needs), swapping the icon for an
+     * indeterminate spinner while the request is in flight. A bordered
+     * circle roughly the height of the reading line sits inside a larger
+     * 44dp tap target.
      *
      * When [leading] — the chip starts the row, with no reading before it —
      * the circle is pinned to the start edge so it lines up under the
      * headword; otherwise it is centred in the tap target and offset a
      * little past the reading.
      */
-    private fun buildSpeakChip(speakText: String, lang: SourceLangId, leading: Boolean): View {
+    private fun buildSpeakChip(written: String, reading: String?, lang: SourceLangId, leading: Boolean): View {
         val muted = ctx.themeColor(R.attr.ptTextMuted)
         val tint = ColorStateList.valueOf(muted)
         val icon = ImageView(ctx).apply {
@@ -1798,12 +2092,12 @@ class WordDetailBinder(
                     icon.isGone = true
                     spinner.isVisible = true
                     try {
-                        // Default playback: Commons-first (when enabled) → TTS
-                        // fallback, resolved by PronunciationPlayer (the TTS
-                        // source applies the voice pref itself). speakText is the
-                        // already-prepared word — the surface for non-JA.
+                        // Default playback: recordings first (local audio,
+                        // Commons when enabled) → the language's voice,
+                        // resolved by PronunciationPlayer (a voice source
+                        // prepares its own text and applies the voice pref).
                         val outcome = PronunciationPlayer.play(
-                            ctx, AudioRequest.word(speakText, null, lang),
+                            ctx, AudioRequest.word(written, reading, lang),
                         )
                         val failure: String? = when (outcome) {
                             PlayOutcome.TtsNoEngine ->
@@ -2125,20 +2419,26 @@ class WordDetailBinder(
 
     /**
      * Kanji / Hanzi row: 56dp surface tile holding the character and a
-     * flex meaning column with labelled readings and a mono meta line
-     * (JLPT / grade / strokes / imported frequency data).
+     * column of its blocks ([characterBlocks]), each a meanings line with
+     * its labelled readings under it, then a mono meta line for the
+     * character as a whole (JLPT / grade / strokes / imported frequency
+     * data). A kanji is one block. A hanzi is one per dictionary entry, set
+     * apart by a gap wider than the one inside a block, so each pinyin
+     * reads with the meanings above it and the meta line with none of them;
+     * the tile then stands at the top, beside the first entry, where a
+     * centred one would stand beside a later entry.
      *
-     * [meaningsRegistry] (when non-null) records the meanings [TextView]
-     * by [index] so a background MT coroutine can swap its text once the
-     * translator returns. [index] defaults to -1 for call sites that don't
-     * need async updates.
+     * [onMeanings] is handed each block's meanings with the [TextView]
+     * showing them, so a background MT coroutine can swap its text once the
+     * translator returns.
      */
     private fun addCharacterRow(
         parent: LinearLayout,
         detail: CharacterDetail,
-        index: Int = -1,
-        meaningsRegistry: MutableMap<Int, TextView>? = null,
+        onMeanings: (List<String>, TextView) -> Unit,
     ) {
+        val blocks = characterBlocks(detail)
+        val stacked = blocks.size > 1
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2162,6 +2462,7 @@ class WordDetailBinder(
             setBackgroundResource(R.drawable.bg_word_kanji_tile)
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).also {
                 it.marginEnd = dp(14)
+                if (stacked) it.gravity = Gravity.TOP
             }
         }
         tile.addView(TextView(ctx).apply {
@@ -2183,61 +2484,70 @@ class WordDetailBinder(
                 .also { it.gravity = Gravity.CENTER_VERTICAL }
         }
 
-        if (detail.meanings.isNotEmpty()) {
-            val meaningsTv = TextView(ctx).apply {
-                text = detail.meanings.joinToString(", ")
-                textSize = 14f
-                setTextColor(ctx.themeColor(R.attr.ptText))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            }
-            col.addView(meaningsTv)
-            if (index >= 0 && meaningsRegistry != null) {
-                meaningsRegistry[index] = meaningsTv
-            }
-        }
-
-        // Labelled readings — the "on:" / "kun:" / "pinyin:" labels use a
-        // small-caps Inter-ish label and the value itself sits in the
-        // default sans for CJK compatibility. One row per label: reading
-        // lists are rendered in full (no truncation), so each value needs
-        // the column's whole width to wrap into — sharing one horizontal
-        // line would squeeze the later pair into a sliver.
-        for ((label, value) in buildReadingLines(detail)) {
-            val line = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).also { it.topMargin = dp(3) }
-            }
-            line.addView(TextView(ctx).apply {
-                text = ctx.getString(R.string.word_detail_label_format, label.uppercase(Locale.ROOT))
-                textSize = 10f
-                isAllCaps = true
-                letterSpacing = 0.08f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(ctx.themeColor(R.attr.ptTextHint))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).also {
-                    it.marginEnd = dp(4)
-                    // Optically align the small-caps label with the taller
-                    // value text's first line when the value wraps.
-                    it.topMargin = dp(1)
+        blocks.forEachIndexed { blockIndex, block ->
+            // The gap that sets this block apart from the one above it,
+            // taken by the block's first line.
+            var gapAbove = if (blockIndex > 0) dp(CHARACTER_BLOCK_GAP_DP) else 0
+            if (block.meanings.isNotEmpty()) {
+                val meaningsTv = TextView(ctx).apply {
+                    text = block.meanings.joinToString(", ")
+                    textSize = 14f
+                    setTextColor(ctx.themeColor(R.attr.ptText))
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).also { it.topMargin = gapAbove }
                 }
-            })
-            line.addView(TextView(ctx).apply {
-                text = value
-                textSize = 12f
-                setTextColor(ctx.themeColor(R.attr.ptTextMuted))
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f,
-                )
-            })
-            col.addView(line)
+                gapAbove = 0
+                col.addView(meaningsTv)
+                onMeanings(block.meanings, meaningsTv)
+            }
+
+            // Labelled readings — the "on:" / "kun:" / "pinyin:" labels use a
+            // small-caps Inter-ish label and the value itself sits in the
+            // default sans for CJK compatibility. One row per label: reading
+            // lists are rendered in full (no truncation), so each value needs
+            // the column's whole width to wrap into — sharing one horizontal
+            // line would squeeze the later pair into a sliver.
+            for ((label, value) in block.readingLines) {
+                val line = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).also { it.topMargin = dp(3) + gapAbove }
+                }
+                gapAbove = 0
+                line.addView(TextView(ctx).apply {
+                    text = ctx.getString(R.string.word_detail_label_format, label.uppercase(Locale.ROOT))
+                    textSize = 10f
+                    isAllCaps = true
+                    letterSpacing = 0.08f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(ctx.themeColor(R.attr.ptTextHint))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).also {
+                        it.marginEnd = dp(4)
+                        // Optically align the small-caps label with the taller
+                        // value text's first line when the value wraps.
+                        it.topMargin = dp(1)
+                    }
+                })
+                line.addView(TextView(ctx).apply {
+                    text = value
+                    textSize = 12f
+                    setTextColor(ctx.themeColor(R.attr.ptTextMuted))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    )
+                })
+                col.addView(line)
+            }
         }
 
         val meta = buildMetaLine(detail)
@@ -2250,29 +2560,13 @@ class WordDetailBinder(
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).also { it.topMargin = dp(3) }
+                ).also { it.topMargin = if (stacked) dp(CHARACTER_BLOCK_GAP_DP) else dp(3) }
             })
         }
 
         row.addView(col)
 
         parent.addView(row)
-    }
-
-    private fun buildReadingLines(detail: CharacterDetail): List<Pair<String, String>> = when (detail) {
-        is KanjiDetail -> buildList {
-            // An imported dict that doesn't follow the on/kun convention
-            // (JPDB's usage-ranked list) gets one neutral line — its
-            // readings mix both kinds, so ON/KUN labels would mislabel.
-            if (detail.combinedReadings.isNotEmpty()) {
-                add("readings" to detail.combinedReadings.joinToString(", "))
-            } else {
-                if (detail.onReadings.isNotEmpty())  add("on" to detail.onReadings.joinToString(", "))
-                if (detail.kunReadings.isNotEmpty()) add("kun" to detail.kunReadings.joinToString(", "))
-            }
-        }
-        is HanziDetail -> if (!detail.pinyin.isNullOrBlank())
-            listOf("pinyin" to detail.pinyin) else emptyList()
     }
 
     private fun buildMetaLine(detail: CharacterDetail): CharSequence {
@@ -2355,6 +2649,44 @@ class WordDetailBinder(
  *  empty tokenization. */
 internal fun detailSurfaceSpan(spans: List<TokenSpan>, word: String): TokenSpan? =
     spans.firstOrNull { it.lookupForm == word } ?: spans.firstOrNull()
+
+/** The gap between two blocks of one character row, and above the row's
+ *  meta line when it has several: wider than the 3dp inside a block. */
+private const val CHARACTER_BLOCK_GAP_DP = 12
+
+/** One block of a character row: a meanings line and the labelled reading
+ *  lines under it. */
+internal data class CharacterBlock(
+    val meanings: List<String>,
+    val readingLines: List<Pair<String, String>>,
+)
+
+/**
+ * A character's row as its blocks, top to bottom. A kanji is one: its
+ * meanings over its on and kun lines. A hanzi is one per dictionary entry
+ * in the engine's order ([HanziDetail.entries]), each entry's meanings over
+ * its own pinyin, so no entry's pronunciation stands under another's
+ * meanings.
+ */
+internal fun characterBlocks(detail: CharacterDetail): List<CharacterBlock> = when (detail) {
+    is KanjiDetail -> listOf(CharacterBlock(detail.meanings, buildList {
+        // An imported dict that doesn't follow the on/kun convention
+        // (JPDB's usage-ranked list) gets one neutral line — its
+        // readings mix both kinds, so ON/KUN labels would mislabel.
+        if (detail.combinedReadings.isNotEmpty()) {
+            add("readings" to detail.combinedReadings.joinToString(", "))
+        } else {
+            if (detail.onReadings.isNotEmpty())  add("on" to detail.onReadings.joinToString(", "))
+            if (detail.kunReadings.isNotEmpty()) add("kun" to detail.kunReadings.joinToString(", "))
+        }
+    }))
+    is HanziDetail -> detail.entries.map { entry ->
+        CharacterBlock(
+            entry.meanings,
+            if (entry.readings.isEmpty()) emptyList() else listOf("pinyin" to entry.readings.joinToString(", ")),
+        )
+    }
+}
 
 /** The chain from a detail page's [word], the key it resolves
  *  ([WordDetailBinder.Args.lookupForm]), to the [surface] it was found as,

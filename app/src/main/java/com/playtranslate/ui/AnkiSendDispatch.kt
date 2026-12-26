@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.StringRes
+import com.playtranslate.AnkiDeckTarget
 import com.playtranslate.AnkiManager
 import com.playtranslate.Prefs
 import com.playtranslate.R
@@ -127,12 +128,18 @@ sealed interface AnkiSendResult {
      *  dictionary CSS) — either with the user's consent (the sheets'
      *  oversize prompt) or automatically (one-tap, which has no UI to
      *  ask).
+     *  [voiceFellBack] is true when the card carries audio that is not in
+     *  the voice the user chose: the language's voice is a voice service's,
+     *  the service gave no clip for the sentence or for a word, and the
+     *  device voice spoke in its place
+     *  ([com.playtranslate.audio.ResolvedAudio.fellBack]).
      *  Callers surface these flags via [Success.shortfallRes]. */
     data class Success(
         val audioDropped: Boolean = false,
         val wordAudioDropped: Boolean = false,
         val imageDropped: Boolean = false,
         val definitionsSimplified: Boolean = false,
+        val voiceFellBack: Boolean = false,
     ) : AnkiSendResult
     /** The send failed — the caller shows the error and restores the
      *  save button. [messageRes] names the cause where the dispatcher
@@ -207,6 +214,9 @@ internal object AnkiNoteSizeGuard {
  * user to find the rest in their deck later. A media loss outranks the
  * simplified-definitions note: missing media is data the card will never
  * have, while simplified definitions still carry every sense as text.
+ * Audio in the device voice where a voice service's was chosen ranks
+ * between the two: the card has its audio, in the wrong voice, which is
+ * less than a loss and more than a change of layout.
  */
 @StringRes
 fun AnkiSendResult.Success.shortfallRes(): Int? {
@@ -215,6 +225,7 @@ fun AnkiSendResult.Success.shortfallRes(): Int? {
         imageDropped && audioMissing -> R.string.anki_added_no_screenshot_or_audio
         imageDropped -> R.string.anki_added_no_screenshot
         audioMissing -> R.string.anki_added_no_audio
+        voiceFellBack -> R.string.anki_added_voice_fell_back
         definitionsSimplified -> R.string.anki_added_simplified
         else -> null
     }
@@ -254,9 +265,21 @@ fun AnkiSendResult.Success.shortfallRes(): Int? {
  *                         inlined dictionary CSS).
  * @param structured       Lazy builder for the structured outputs;
  *                         same arguments as [ptNote].
+ *
+ * Both builders also take the names their dictionary images are drawn
+ * under ([CardDictImages]): stand-ins for the size probe, then, for the
+ * card that is sent, the names the Anki app stored the images by. A
+ * builder draws with the names it is handed and keeps no markup from one
+ * call to the next.
  */
 suspend fun Context.dispatchSendToAnki(
-    deckId: Long,
+    /** The app and deck read at the Save tap or the hold: where the card
+     *  goes. If the user has chosen another app by the time the card is
+     *  ready to dispatch, it goes nowhere (the card type and its mapping
+     *  are the chosen app's, and would be the wrong ones). A change after
+     *  that does not turn it: the card is inserted where it was asked
+     *  for, and nothing here writes to the other app's settings. */
+    deck: AnkiDeckTarget,
     mode: CardMode,
     screenshotPath: String?,
     /** The user attached a screenshot. Normally [screenshotPath] says so;
@@ -265,8 +288,8 @@ suspend fun Context.dispatchSendToAnki(
      *  that local failure the way it covers a failed upload. */
     screenshotRequested: Boolean = screenshotPath != null,
     audioPath: String?,
-    ptNote: (imageFilename: String?, audioFilename: String?, wordAudioFilenames: Map<String, String>, simplified: Boolean) -> PtNote,
-    structured: (imageFilename: String?, audioFilename: String?, wordAudioFilenames: Map<String, String>, simplified: Boolean) -> CardOutputs,
+    ptNote: (imageFilename: String?, audioFilename: String?, wordAudioFilenames: Map<String, String>, simplified: Boolean, dictImages: CardDictImages) -> PtNote,
+    structured: (imageFilename: String?, audioFilename: String?, wordAudioFilenames: Map<String, String>, simplified: Boolean, dictImages: CardDictImages) -> CardOutputs,
     /** Per-target-word audio paths keyed by word. Uploaded individually
      *  via [AnkiManager.addMediaFromFile] in the same media pass as the
      *  screenshot and sentence audio. The returned filename map is then
@@ -292,10 +315,18 @@ suspend fun Context.dispatchSendToAnki(
      *  Runs BEFORE the size probe and the media pass, so declining
      *  uploads nothing and orphans nothing. */
     notesPrompt: (suspend () -> Boolean)? = null,
+    /** Reads a dictionary image the card draws, for the media pass
+     *  ([storeDictImages]); null for one that cannot be read. The default
+     *  reads none: a card with no imported definition draws none. */
+    dictImageBytes: suspend (DictImage) -> ByteArray? = { null },
 ): AnkiSendResult {
     val ctx = this
     val prefs = Prefs(ctx)
-    val anki = AnkiManager(ctx)
+    // The card type and its mapping below are read for the chosen app, so
+    // a send that began under another app stops here: its deck id names
+    // nothing in this one.
+    if (prefs.ankiApp != deck.app) return AnkiSendResult.Failed(R.string.anki_send_failed_message)
+    val anki = AnkiManager(ctx, deck.app)
 
     // Resolve the target model + mapping FIRST, before uploading any
     // media. Every bail path below — `Failed(models_unavailable)`,
@@ -333,8 +364,13 @@ suspend fun Context.dispatchSendToAnki(
                 // already know `models` is non-empty (the genuine
                 // "model is gone" signal). Fall back to the default
                 // PlayTranslate model for this mode.
-                prefs.ankiModelId = -1L
-                prefs.ankiModelName = ""
+                // The saved card type is the chosen app's: if the user chose
+                // another app while this one's card types were asked for,
+                // that app's card type is not this send's to reset.
+                if (prefs.ankiApp == deck.app) {
+                    prefs.ankiModelId = -1L
+                    prefs.ankiModelName = ""
+                }
                 Toast.makeText(ctx, R.string.anki_card_type_stale_fallback,
                     Toast.LENGTH_SHORT).show()
                 val model = withContext(Dispatchers.IO) {
@@ -411,19 +447,29 @@ suspend fun Context.dispatchSendToAnki(
         audioFilename: String?,
         wordAudioFilenames: Map<String, String>,
         simplified: Boolean,
+        dictImages: CardDictImages,
     ): List<String> = when (target) {
         is ModelTarget.Default -> PtModels.assemble(
             target.model.fieldNames,
-            ptNote(imageFilename, audioFilename, wordAudioFilenames, simplified),
+            ptNote(imageFilename, audioFilename, wordAudioFilenames, simplified, dictImages),
         )
         is ModelTarget.Basic -> AnkiCardTypeMapper.assembleBasicNote(
             target.model.fieldNames, mode,
-            structured(imageFilename, audioFilename, wordAudioFilenames, simplified),
+            structured(imageFilename, audioFilename, wordAudioFilenames, simplified, dictImages),
         )
         is ModelTarget.Structured -> AnkiCardTypeMapper.assembleNote(
             target.model.fieldNames, target.mapping,
-            structured(imageFilename, audioFilename, wordAudioFilenames, simplified),
+            structured(imageFilename, audioFilename, wordAudioFilenames, simplified, dictImages),
         )
+    }
+
+    // The probe's answer: the size of the fields it assembled, and the
+    // dictionary images those fields draw.
+    class Probe(val bytes: Int, val dictImages: Set<DictImage>)
+    suspend fun probe(simplified: Boolean): Probe = withContext(Dispatchers.Default) {
+        val names = CardDictImages.probing()
+        val fields = assembleFields(null, null, emptyMap(), simplified, names)
+        Probe(AnkiNoteSizeGuard.estimatedParcelBytes(fields), names.drawnIn(fields))
     }
 
     // Size probe, BEFORE the media pass: the note insert is one binder
@@ -432,26 +478,25 @@ suspend fun Context.dispatchSendToAnki(
     // still free — every media file uploaded for a send that then fails
     // is an orphan in AnkiDroid's media store. Probed with null media
     // filenames; the missing `[sound:]`/filename text is a few hundred
-    // bytes against the budget's headroom.
+    // bytes against the budget's headroom. The dictionary images are
+    // probed under stand-in names ([CardDictImages.probing]), so their
+    // markup is in the estimate, and the probe is also where the send
+    // learns which of them the card draws: the fields say so, for this
+    // card type and this fidelity, and those alone are stored below.
     var simplified = false
-    val probeBytes = withContext(Dispatchers.Default) {
-        AnkiNoteSizeGuard.estimatedParcelBytes(
-            assembleFields(null, null, emptyMap(), simplified = false))
-    }
-    if (probeBytes > AnkiNoteSizeGuard.BUDGET_BYTES) {
-        val simplifiedBytes = withContext(Dispatchers.Default) {
-            AnkiNoteSizeGuard.estimatedParcelBytes(
-                assembleFields(null, null, emptyMap(), simplified = true))
-        }
-        Log.w(TAG, "note over binder budget: est=${probeBytes}B " +
-            "simplified=${simplifiedBytes}B budget=${AnkiNoteSizeGuard.BUDGET_BYTES}B")
-        if (simplifiedBytes > AnkiNoteSizeGuard.BUDGET_BYTES) {
+    var sent = probe(simplified = false)
+    if (sent.bytes > AnkiNoteSizeGuard.BUDGET_BYTES) {
+        val plain = probe(simplified = true)
+        Log.w(TAG, "note over binder budget: est=${sent.bytes}B " +
+            "simplified=${plain.bytes}B budget=${AnkiNoteSizeGuard.BUDGET_BYTES}B")
+        if (plain.bytes > AnkiNoteSizeGuard.BUDGET_BYTES) {
             // Even plain-text definitions don't fit. Fail honestly — the
             // generic message would blame AnkiDroid not running.
             return AnkiSendResult.Failed(R.string.anki_card_too_large_failed)
         }
         if (oversizePrompt?.invoke() == false) return AnkiSendResult.Declined
         simplified = true
+        sent = plain
     }
 
     // Target is resolved and every preflightable bail is past. Now
@@ -474,12 +519,18 @@ suspend fun Context.dispatchSendToAnki(
             anki.addMediaFromFile(File(path))?.let { word to it }
         }.toMap()
     }
+    // The dictionary images the card draws, each under the name the Anki
+    // app answers with. One it does not store is left out of the card,
+    // as every dictionary image was before cards drew them.
+    val dictImages = CardDictImages.stored(
+        storeDictImages(ctx, sent.dictImages, dictImageBytes, anki::addMediaFromFile),
+    )
 
     // Assemble against the model's ACTUAL field names (read back from
     // AnkiDroid) so user-added or reordered fields on our note types keep
     // working — assembleFields runs the same per-shape builders the log
     // lines below name.
-    val fields = assembleFields(imageFilename, audioFilename, wordAudioFilenames, simplified)
+    val fields = assembleFields(imageFilename, audioFilename, wordAudioFilenames, simplified, dictImages)
     val estBytes = AnkiNoteSizeGuard.estimatedParcelBytes(fields)
     val shape = when (target) {
         is ModelTarget.Default -> "default"
@@ -525,7 +576,7 @@ suspend fun Context.dispatchSendToAnki(
         return AnkiSendResult.Failed(R.string.anki_card_too_large_failed)
     }
 
-    val ok = withContext(Dispatchers.IO) { anki.addNote(target.model.id, deckId, fields) }
+    val ok = withContext(Dispatchers.IO) { anki.addNote(target.model.id, deck.deckId, fields) }
     if (!ok) return AnkiSendResult.Failed(R.string.anki_send_failed_message)
     // The note was added. Flag any media that was requested but didn't
     // make it onto the card so callers can warn the user. The screenshot

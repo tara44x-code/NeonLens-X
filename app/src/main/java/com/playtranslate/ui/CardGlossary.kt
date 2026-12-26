@@ -29,14 +29,22 @@ import com.playtranslate.model.Example
  *    or a user's own CSS can key on; our internal id never reaches a card;
  *  - a dictionary's stylesheet rides along only when one of its structured
  *    glossaries was drawn (a stylesheet with nothing to style is dead
- *    weight in a field that is capped in size), scoped to that title.
+ *    weight in a field that is capped in size), scoped to that title;
+ *  - a dictionary's images are drawn under the names the Anki app holds
+ *    them by, which the producer was handed ([CardDictImages]); a field
+ *    that draws a monochrome one ships the rule that keeps it visible on a
+ *    dark card ([monochromeStyle]), and a field that draws none is, byte
+ *    for byte, what it was before a card drew images.
  *
  * Pure and synchronous: the send's size probe renders a card up to three
- * times off the main thread and must get the same bytes each time.
+ * times off the main thread and must get the same bytes each time it is
+ * handed the same rows (the rows hold their images' names, which differ
+ * between the probe and the card that is sent).
  */
 internal class CardGlossary(
-    /** The definitions, in card order: imported dictionaries in the user's
-     *  order, then the built-in dictionary's. */
+    /** The definitions, in card order: the user's dictionary order, the
+     *  built-in dictionary's at the place its row has among the imported
+     *  ones ([WordCardDefinition.glossary]). */
     val items: List<Item>,
     /** Flat text drawn when [items] is empty: no entry resolved, or every
      *  row was removed in the editor. Unused otherwise. */
@@ -61,8 +69,9 @@ internal class CardGlossary(
          *  the cell do not name. */
         val label: String,
         /** Which of the card's dictionaries the row belongs to: that
-         *  dictionary's place in the card's order (0 is the first, the
-         *  built-in one is last). THE identity rows are grouped by, for the
+         *  dictionary's place in the card's order (0 is the first; the
+         *  built-in one has the place the user's order gives it). THE
+         *  identity rows are grouped by, for the
          *  panel's label and for the primary dictionary. [dictionary] and
          *  [label] are display text and two dictionaries can share either:
          *  an import titled like the built-in tag, or two labels standing in
@@ -72,7 +81,8 @@ internal class CardGlossary(
          *  own tags, a built-in row's labels through the caller's localizer. */
         val pos: String,
         /** The dictionary's structured glossary as markup
-         *  ([YomitanContentHtml.glossaryHtml]); null draws [text]. */
+         *  ([YomitanContentHtml.glossaryHtml], drawn for a card); null
+         *  draws [text]. */
         val structuredHtml: String?,
         /** The flat definition, raw. */
         val text: String,
@@ -86,6 +96,10 @@ internal class CardGlossary(
     /** The dictionaries whose stylesheet a field drawing [items] needs:
      *  those with a structured glossary drawn, in order, id to title. */
     fun styledDictionaries(): Map<String, String> = styledDictionaries(items)
+
+    /** Whether a field drawing [items] draws a monochrome image, and so
+     *  needs [monochromeStyle]. */
+    fun drawsMonochrome(): Boolean = drawsMonochrome(items)
 
     // ── The panel ───────────────────────────────────────────────────────
 
@@ -111,6 +125,7 @@ internal class CardGlossary(
             }
         }
         val sb = StringBuilder(ownStyleBlocks(styledDictionaries(), dictStyles))
+            .append(monochromeStyle(drawsMonochrome()))
         if (header.isNotEmpty()) {
             sb.append("<div ${styler("gl-section", "")}>").append(htmlEscape(header)).append("</div>")
         }
@@ -168,7 +183,8 @@ internal class CardGlossary(
      * classes and the inline-styled path has no descendant selectors.
      *
      * No stylesheet: a table has many cells and ships each dictionary's
-     * once, ahead of the table ([styledDictionaries], [ownStyleBlocks]).
+     * once, ahead of the table ([styledDictionaries], [ownStyleBlocks]),
+     * and the monochrome rule with them ([drawsMonochrome]).
      */
     fun cellHtml(styler: HtmlStyler, target: Boolean): String {
         val size = if (target) "font-size:0.9em;" else ""
@@ -243,8 +259,8 @@ internal class CardGlossary(
      * never the tag, which two dictionaries can share): Lapis's
      * MainDefinition, where the full list is its Glossary. "First" is the
      * card's own order (the user's dictionary order, the built-in
-     * dictionary last), the order the single-dictionary setting already
-     * reads.
+     * dictionary where its row is), the order the single-dictionary
+     * setting already reads.
      *
      * "" when there is nothing to show.
      */
@@ -292,7 +308,7 @@ internal class CardGlossary(
                 styledDictionaries(shown).mapValues { AnkiCardCss.yomitanScope(it.value) },
                 dictStyles,
             ),
-        ).toString()
+        ).append(monochromeStyle(drawsMonochrome(shown))).toString()
     }
 
     companion object {
@@ -302,15 +318,18 @@ internal class CardGlossary(
          *  the app's locale the way the "Built-in" title on screen does. */
         const val BUILT_IN_DICTIONARY = "PlayTranslate"
 
-        /** Part-of-speech labels as they are stored, joined: the word
-         *  card's own localizer (it has never localized them; the words
-         *  table passes the app's). */
-        val RAW_POS: (List<String>) -> String = { it.joinToString(" · ") }
-
         /** The stylesheets of [dictionaries] (id to title) for a field in
          *  OUR markup, each scoped to its `.gl-sc` wrapper. */
         fun ownStyleBlocks(dictionaries: Map<String, String>, dictStyles: Map<String, String>): String =
             AnkiCardCss.styleBlocks(dictionaries.mapValues { AnkiCardCss.ownScope(it.value) }, dictStyles)
+
+        /** The rule a field ships when it [draws] a monochrome image
+         *  ([AnkiCardCss.MONOCHROME_NIGHT_STYLE]); "" otherwise. */
+        fun monochromeStyle(draws: Boolean): String =
+            if (draws) AnkiCardCss.MONOCHROME_NIGHT_STYLE else ""
+
+        private fun drawsMonochrome(items: List<Item>): Boolean =
+            items.any { it.structuredHtml?.let(YomitanContentHtml::drawsMonochrome) == true }
 
         private fun styledDictionaries(items: List<Item>): Map<String, String> {
             val out = LinkedHashMap<String, String>()

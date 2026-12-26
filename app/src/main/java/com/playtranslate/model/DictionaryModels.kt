@@ -25,6 +25,19 @@ data class DictionaryResponse(
      *  match, for an entry synthesized from an imported dictionary on a pack
      *  miss, and for every other language's dictionary. */
     val deinflection: List<InflectionTag> = emptyList(),
+    /** The built-in dictionary's definitions are NOT shown for this word:
+     *  an imported dictionary has it, and the user's TERMS settings leave
+     *  the built-in one out (its row is switched off, or one-dictionary
+     *  mode picked an imported dictionary;
+     *  [com.playtranslate.yomitan.TermMerge.shown]). Set by
+     *  [com.playtranslate.language.YomitanEnrichment.mergeImportedTerms],
+     *  which also empties every entry's [DictionaryEntry.senses]. Carried,
+     *  not re-derived from the empty senses, because the built-in
+     *  dictionary has definitions that are not in [DictionaryEntry.senses]:
+     *  the target-language pack's senses and a machine-translated headword
+     *  come from [com.playtranslate.language.DefinitionResolver], which
+     *  reads this and resolves neither. */
+    val builtInWithheld: Boolean = false,
 )
 
 data class DictionaryEntry(
@@ -46,14 +59,18 @@ data class DictionaryEntry(
      *  user's section order. Deliberately SEPARATE from [senses]: these are
      *  final display text (often monolingual) that must never enter the
      *  machine-translation tiers, the per-entry sense cap, or POS
-     *  inference. Rendered ahead of [senses] on every surface. */
+     *  inference. Where [senses] are drawn among them is each group's
+     *  [ImportedSenseGroup.belowBuiltIn]: the built-in dictionary has a row
+     *  of its own in that order. */
     val importedSenses: List<ImportedSenseGroup> = emptyList(),
     /** Whether the entry's natural display is kana even though a kanji form
      *  exists — [kanaOnlyFrom] over the pack's senses, decided when the entry
      *  is BUILT and carried from then on. Carried rather than re-derived from
      *  [senses] because the senses do not survive to render time on every
-     *  path: Yomitan single-dictionary mode strips them off the pack entry
-     *  when an imported group wins (YomitanEnrichment.mergeImportedTerms),
+     *  path: where the built-in dictionary's definitions are withheld
+     *  ([DictionaryResponse.builtInWithheld]: its TERMS row switched off, or
+     *  one-dictionary mode with an imported group winning) the merge strips
+     *  them off the pack entry (YomitanEnrichment.mergeImportedTerms),
      *  and a derived check saw the empty list, answered false, and left the
      *  lens pill on 其れとも for それとも although the entry's only sense is
      *  uk (Thor, 2026-09-02). `copy` keeps it. Engines without the uk
@@ -62,9 +79,9 @@ data class DictionaryEntry(
     /** Whether the entry is EXPRESSION-class (JMdict exp / phrase / proverb)
      *  rather than an ordinary word or compound — [expressionFrom] over the
      *  source dictionary's POS, decided when the entry is BUILT and carried
-     *  from then on, for the same reason as [isKanaOnly]: Yomitan
-     *  single-dictionary mode strips the senses off the pack entry when an
-     *  imported group wins (YomitanEnrichment.mergeImportedTerms), and a
+     *  from then on, for the same reason as [isKanaOnly]: a withheld
+     *  built-in dictionary's senses are stripped off the pack entry
+     *  (YomitanEnrichment.mergeImportedTerms), and a
      *  derived check saw the empty list, answered false, and withheld the
      *  member-word split from every fused expression carrying a particle or
      *  a one-character member — 秘密を漏らす showed one body instead of
@@ -99,7 +116,24 @@ data class ImportedSenseGroup(
      *  media paths. Empty on legacy/synthetic groups; the flat tier never
      *  reads it. */
     val dictId: String = "",
+    /** Whether the user's TERMS order puts this dictionary BELOW the
+     *  Built-in dictionary's row, so the group is drawn after the built-in
+     *  dictionary's own senses and not before them. Set where the groups
+     *  are ordered ([com.playtranslate.yomitan.TermMerge.merge]) and carried
+     *  with the group from then on: THE one record of where the built-in
+     *  block goes among a word's groups, read through [aroundBuiltIn]. A
+     *  flag on the group, not an index beside the list, because a list that
+     *  loses a group (a card's curation) would shift an index. In an ordered
+     *  list every group above the row comes before every group below it. */
+    val belowBuiltIn: Boolean = false,
 )
+
+/** A word's imported groups as the ones drawn above the built-in
+ *  dictionary's senses and the ones drawn below them
+ *  ([ImportedSenseGroup.belowBuiltIn]), each in the list's order. Every
+ *  surface that draws both kinds of definition places them by this. */
+fun List<ImportedSenseGroup>.aroundBuiltIn(): Pair<List<ImportedSenseGroup>, List<ImportedSenseGroup>> =
+    partition { !it.belowBuiltIn }
 
 /** One imported definition. [pos] is the entry's part-of-speech tags
  *  (resolved against the dictionary's tag bank, joined ", "), empty for
@@ -191,11 +225,14 @@ data class FrequencyTag(
 ) : java.io.Serializable
 
 /**
- * One imported kanji dictionary's content for a character — the winning
- * dictionary's whole entry (no per-field mixing across imports). Readings
- * may be empty (some dictionaries ship meanings only); [meaningsLang] is
- * the dictionary's declared target language, defaulted to "en" upstream so
- * the character-breakdown MT fallback behaves like the built-in data.
+ * One row of the winning imported kanji dictionary for a character (no
+ * per-field mixing across imports). A kanji dictionary holds one row a
+ * character, its whole entry; a Chinese character dictionary may hold one
+ * for each reading, and the lookup hands back all of them in the
+ * dictionary's order. Readings may be empty (some dictionaries ship
+ * meanings only); [meaningsLang] is the dictionary's declared target
+ * language, defaulted to "en" upstream so the character-breakdown MT
+ * fallback behaves like the built-in data.
  *
  * Dictionaries that never populate the onyomi field across their whole
  * bank (JPDB Kanji ships one usage-ranked list instead of the on/kun
@@ -238,15 +275,16 @@ data class Example(
  * single-character CC-CEDICT entries already in its pack (pinyin, meanings,
  * frequency).
  *
- * [meaningsLang] is the BCP-47 code of the language [meanings] are currently
+ * [meaningsLang] is the BCP-47 code of the language the meanings are currently
  * expressed in. For Japanese this can be one of the languages KANJIDIC2 ships
- * natively (en/fr/es/pt); for Chinese it's always "en" (CC-CEDICT source).
- * Callers compare against the user's target language to decide whether the
- * UI needs to run the meanings through machine translation.
+ * natively (en/fr/es/pt); for Chinese it's "en" (CC-CEDICT source) unless an
+ * imported dictionary's meanings won. Callers compare against the user's
+ * target language to decide whether the UI needs to run the meanings through
+ * machine translation. The meanings themselves are each kind's own: a kanji
+ * has one list, a hanzi one per dictionary entry ([HanziDetail.entries]).
  */
 sealed interface CharacterDetail {
     val literal: Char
-    val meanings: List<String>
     val meaningsLang: String
 }
 
@@ -257,7 +295,7 @@ sealed interface CharacterDetail {
  */
 data class KanjiDetail(
     override val literal: Char,
-    override val meanings: List<String>,
+    val meanings: List<String>,
     override val meaningsLang: String,
     val onReadings: List<String>,
     val kunReadings: List<String>,
@@ -275,18 +313,41 @@ data class KanjiDetail(
 ) : CharacterDetail
 
 /**
+ * One block of a hanzi's row: meanings and the pinyin they are read with,
+ * tone-marked, a proper noun's capital kept ("shā", "Shā"). A pack entry has
+ * one reading. An imported character dictionary that lists the character
+ * by reading (its rows carry readings written in Latin letters or Zhuyin,
+ * one row or several) gives a block for each of its readings, under the
+ * reading its rows carry. One whose rows carry a kanji dictionary's kana,
+ * or no reading, does not divide the character by reading, so its one
+ * block, the first row's meanings, carries every reading the pack has, or
+ * none when the pack does not list the character.
+ */
+data class HanziEntry(
+    val readings: List<String>,
+    val meanings: List<String>,
+)
+
+/**
  * Per-hanzi detail reconstituted from the Chinese pack's single-character
  * CC-CEDICT entries, optionally enriched by an imported zh-source Yomitan
- * kanji dictionary. Pinyin is tone-marked; [freqScore] matches the 0-5 star
- * scale used by [DictionaryEntry.freqScore]. [meaningsLang] is "en" for the
- * CC-CEDICT (Chinese↔English) glosses but carries an imported dictionary's
- * declared language when its meanings win, so the breakdown's MT fallback
- * behaves correctly; non-English UIs without a match rely on MT fallback.
+ * kanji dictionary. [entries] is never empty and holds every dictionary
+ * entry of the character in the order its row shows them: the readings the
+ * word on the page uses, the character's other readings as a lookup orders
+ * them, proper nouns (surnames) last
+ * ([com.playtranslate.language.ChineseEntryGroups.characterGroups]); an
+ * imported dictionary's several rows stand in that order too
+ * ([com.playtranslate.language.ChineseEntryGroups.hanziDetail]).
+ * [isCommon] and [freqScore] (the 0-5 star scale of
+ * [DictionaryEntry.freqScore]) are the character's own, not one reading's.
+ * [meaningsLang] is "en" for the CC-CEDICT (Chinese↔English) glosses but
+ * carries an imported dictionary's declared language when its meanings win,
+ * so the breakdown's MT fallback behaves correctly; non-English UIs without
+ * a match rely on MT fallback.
  */
 data class HanziDetail(
     override val literal: Char,
-    override val meanings: List<String>,
-    val pinyin: String?,
+    val entries: List<HanziEntry>,
     val isCommon: Boolean,
     val freqScore: Int,
     override val meaningsLang: String = "en",

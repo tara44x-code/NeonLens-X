@@ -10,13 +10,20 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.TextView
+import androidx.core.view.allViews
 import androidx.test.core.app.ApplicationProvider
 import com.playtranslate.OverlayMode
 import com.playtranslate.Prefs
 import com.playtranslate.R
+import com.playtranslate.audio.AudioRequest
+import com.playtranslate.audio.FakeSpeech
+import com.playtranslate.ask.AskPresetEdit
 import com.playtranslate.ask.AskQuestion
 import com.playtranslate.ask.AskState
+import com.playtranslate.ask.CarriedAnswer
+import com.playtranslate.ask.Explanation
 import com.playtranslate.language.AnnotatedSpan
 import com.playtranslate.language.InflectionTag
 import com.playtranslate.language.SentenceAnnotation
@@ -27,7 +34,12 @@ import com.playtranslate.model.PendingTranslation
 import com.playtranslate.model.TextSegments
 import com.playtranslate.model.TranslationResult
 import com.playtranslate.overlay.OverlayHost
+import com.playtranslate.translation.BackendFailure
+import com.playtranslate.translation.BackendFailureKind
+import com.playtranslate.translation.FakeSwitchedBackend
+import com.playtranslate.translation.TranslationBackend
 import com.playtranslate.translation.TranslationBackendRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,14 +71,17 @@ import org.robolectric.annotation.GraphicsMode
  * (fit before show, across the posted steps) with the Clear row following
  * the host; the deferred-translation request reaches the host only while a
  * pending is bound AND the translation section is visible or the request
- * is forced; the section headers' Anki button, the language headers, the
- * Clear button and a word row's tap route to the host; a hidden Edit
+ * is forced; the floating Anki pill (a tap and a hold), the language
+ * headers, the Clear button and a word row's tap route to the host; the
+ * pill shows with a result, makes way for the status screen and for the
+ * question being typed (its field focused with the keyboard up), and stays
+ * under an open popover; the content's end leaves the pill's room; a hidden Edit
  * button when the host has no editor; a settled word list builds after
  * the host's enter-settle gate; an analyzed lookup sets the tap spans
  * whether or not the Words card is shown and asks for the rows only while
  * it is; and on a narrow page both headers fold
- * behind ⋯, whose menu runs the same actions (Add to Anki reaches the
- * host, Text size opens the size picker anchored on the target's ⋯).
+ * behind ⋯, whose menu runs the same actions (Edit reaches the host, Text
+ * size opens the size picker anchored on the target's ⋯).
  * The fit follows the sections' arrangement: stacked, each text is fitted
  * to half the scroll viewport; paired, each to the viewport less its own
  * header row and card chrome; and a change of the page's width (a
@@ -78,6 +93,12 @@ import org.robolectric.annotation.GraphicsMode
  * LLM a preset leads to the host's alert, as an interaction; and the
  * Translation eye tells an answer on show whether it may give the
  * translation away.
+ * The translation's credit has a gear: it opens the translation service
+ * picker on the host's alert surface (not an interaction in the host's
+ * sense), a pick runs the result the picker was opened for through that
+ * service by the view-model, the card draws the run while it is for the
+ * result on show, a failure is said in an alert of the host's, and the
+ * picker's settings button is the host's way to Translation services.
  */
 @RunWith(RobolectricTestRunner::class)
 class TranslationResultContentTest {
@@ -90,7 +111,10 @@ class TranslationResultContentTest {
     }
 
     private class FakeHost(activity: Activity, override val scope: CoroutineScope) : TranslationResultContent.Host {
-        override val isAlive: Boolean = true
+        /** Whether the page is there to draw and to say anything; a test
+         *  takes it away to stand for a page that is not. */
+        var alive = true
+        override val isAlive: Boolean get() = alive
         override val ttsAlertTarget: TtsAlertTarget = TtsAlertTarget.InActivity(activity)
         override val lensOverlayHost: OverlayHost? = null
         override val lensWindowManager: WindowManager = activity.windowManager
@@ -99,15 +123,22 @@ class TranslationResultContentTest {
         override val opensWithoutEntry: Boolean = false
         override fun wireLensActions(lens: MagnifierLens, resolved: SourceWordLookup.ResolvedAt) = Unit
 
+        /** The compact page ([TranslationResultContent.Host.compact]); set
+         *  before the content is built. */
+        var compactPage = false
+        override val compact: Boolean get() = compactPage
+
         val rendered = mutableListOf<ResultState>()
         val tappedWords = mutableListOf<Triple<String, String?, String?>>()
         /** Each tap's detail key (lookupForm, lookupReading). */
         val tappedKeys = mutableListOf<Pair<String, String?>>()
         /** Each tap's answer, as it stood in the tapped row. */
-        val tappedExplanations = mutableListOf<String?>()
+        val tappedExplanations = mutableListOf<Explanation?>()
         var clears = 0
         var completions = 0
         var ankiTaps = 0
+        var ankiHolds = 0
+        var edits = 0
         var languageTaps = mutableListOf<Boolean>()
         var clearAction = false
         var startHint = false
@@ -116,8 +147,20 @@ class TranslationResultContentTest {
         var askAlerts = 0
         var interactions = 0
 
+        /** Where the page's alerts are shown ([showAlert]): a layer of the
+         *  test's own, so their buttons can be read and tapped. */
+        val alertLayer = android.widget.FrameLayout(activity)
+        var alertsShown = 0
+        var servicesOpened = 0
+
         override val captureModeOnScreen: OverlayMode? get() = modeOnScreen
         override fun onAskNeedsLlm() { askAlerts++ }
+        override fun showAlert(configure: (OverlayAlert.Builder) -> Unit) {
+            alertsShown++
+            OverlayAlert.Builder(alertLayer.context).also(configure).showInParent(alertLayer)
+        }
+        override fun openTranslationServices() { servicesOpened++ }
+        override fun openAskPresetEditor(request: AskPresetEdit) = Unit
         override fun onInteraction() { interactions++ }
         override fun onRender(state: ResultState) { rendered += state }
         override fun onWordTapped(
@@ -126,7 +169,7 @@ class TranslationResultContentTest {
             surface: String?,
             lookupForm: String,
             lookupReading: String?,
-            explanation: String?,
+            explanation: Explanation?,
         ) {
             tappedWords += Triple(word, reading, surface)
             tappedKeys += lookupForm to lookupReading
@@ -135,6 +178,8 @@ class TranslationResultContentTest {
         override fun onClear() { clears++ }
         override fun completeDeferredTranslation() { completions++ }
         override fun onAddToAnki() { ankiTaps++ }
+        override fun onAnkiOneTap() { ankiHolds++ }
+        override fun onEditRequested() { edits++ }
         override fun onChangeLanguage(isSource: Boolean) { languageTaps += isSource }
         override val showsClearAction: Boolean get() = clearAction
         override val showsStartHint: Boolean get() = startHint
@@ -150,9 +195,16 @@ class TranslationResultContentTest {
     private lateinit var content: TranslationResultContent
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** Whether the keyboard is up over the page, as the content reads it. */
+    private var keyboard = false
+
+    /** The voice: what the page spoke ([FakeSpeech]). */
+    private val speech = FakeSpeech()
+
     @Before
     fun setUp() {
         clearPrefs()
+        speech.install()
         Prefs(app).hideTranslationSection = false
         // A new install starts with the Words card collapsed; these tests are about a shown card.
         Prefs(app).hideWordsSection = false
@@ -162,7 +214,7 @@ class TranslationResultContentTest {
         activity.setContentView(root)
         vm = TranslationResultViewModel(scope)
         host = FakeHost(activity, scope)
-        content = TranslationResultContent(root, activity, Prefs(activity), vm, host)
+        content = TranslationResultContent(root, activity, Prefs(activity), vm, host, keyboardShown = { keyboard })
     }
 
     @After
@@ -171,6 +223,7 @@ class TranslationResultContentTest {
         scope.cancel()
         controller.pause().stop().destroy()
         idle()
+        FakeSpeech.uninstall()
         clearPrefs()
     }
 
@@ -274,14 +327,130 @@ class TranslationResultContentTest {
         assertEquals(1, host.completions)
     }
 
+    // ── The floating Anki pill ──────────────────────────────────────────
+
+    // Mutations: show the pill on the status screen; hide it on a
+    // Translating placeholder.
+    @Test
+    fun `the Anki pill shows with a result and makes way for the status screen`() {
+        val pill = view(R.id.btnAnkiPill)
+        content.render(ResultState.Idle)
+        assertEquals("idle: none", View.GONE, pill.visibility)
+        content.render(ResultState.Translating("猫が食べる。", TextSegments.ofText("猫が食べる。")))
+        assertEquals("a placeholder is a result on show", View.VISIBLE, pill.visibility)
+        content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
+        idle()
+        assertEquals(View.VISIBLE, pill.visibility)
+        // Both texts hidden: the headers offered no Anki then; the pill does.
+        Prefs(app).hideOriginalSection = true
+        Prefs(app).hideTranslationSection = true
+        content.render(ResultState.Ready(result("猫が食べる。", "The cat eats!")))
+        idle()
+        assertEquals("with both texts hidden too", View.VISIBLE, pill.visibility)
+        content.render(ResultState.Status("Capturing", showHint = false))
+        assertEquals("a status: none", View.GONE, pill.visibility)
+        content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
+        content.render(ResultState.Error("boom"))
+        assertEquals("an error: none", View.GONE, pill.visibility)
+    }
+
+    // Mutations: hide the pill on the field's focus alone; never bring it
+    // back while the field keeps its focus; drop the keyboard watch.
+    @Test
+    fun `the pill makes way while the question is typed in and comes back when the keyboard closes`() {
+        content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
+        idle()
+        val pill = view(R.id.btnAnkiPill)
+        val field = view(R.id.etAskQuestion)
+        assertTrue("precondition: the question field is on the page", field.isShown)
+
+        field.requestFocus()
+        assertTrue("precondition: the field has the focus", field.isFocused)
+        assertEquals("focused with no keyboard yet: the pill stays", View.VISIBLE, pill.visibility)
+
+        // The keyboard comes up: the window lays out again.
+        keyboard = true
+        root.requestLayout()
+        idle()
+        assertEquals("typing: the pill makes way", View.GONE, pill.visibility)
+
+        // A keyboard closed by its own button or Back leaves the field focused.
+        keyboard = false
+        root.requestLayout()
+        idle()
+        assertTrue("precondition: still focused", field.isFocused)
+        assertEquals("the keyboard closed: back", View.VISIBLE, pill.visibility)
+
+        // Focus leaving with the keyboard still up (a send) brings it back too.
+        keyboard = true
+        root.requestLayout()
+        idle()
+        assertEquals(View.GONE, pill.visibility)
+        content.ask.clearFieldFocus()
+        assertEquals("the focus gone: back", View.VISIBLE, pill.visibility)
+    }
+
+    // Mutation: put the pill in the root directly, its elevation over the
+    // popover host's scrim.
+    @Test
+    fun `an open popover takes a tap on the pill's spot, and the pill opens nothing under it`() {
+        content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
+        idle()
+        layoutPage()
+        val pill = view(R.id.btnAnkiPill)
+        assertEquals(View.VISIBLE, pill.visibility)
+        /** A finger's tap at the pill's centre, through the page's root. */
+        fun tapAt() {
+            val loc = IntArray(2)
+            val rootLoc = IntArray(2)
+            pill.getLocationInWindow(loc)
+            root.getLocationInWindow(rootLoc)
+            val x = loc[0] - rootLoc[0] + pill.width / 2f
+            val y = loc[1] - rootLoc[1] + pill.height / 2f
+            val t = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val e = android.view.MotionEvent.obtain(t, t, action, x, y, 0)
+                root.dispatchTouchEvent(e)
+                e.recycle()
+            }
+            idle()
+        }
+
+        view(R.id.btnFontSize).performClick()
+        assertTrue("precondition: the size picker is open", content.popovers.isShowing)
+        layoutPage()
+        tapAt()
+        assertFalse("the popover's scrim took the tap and closed it", content.popovers.isShowing)
+        assertEquals("the pill under it opened nothing", 0, host.ankiTaps)
+
+        // With nothing over it, the same tap is the pill's.
+        tapAt()
+        assertEquals(1, host.ankiTaps)
+    }
+
+    // Mutation: drop the clearance from the content's end.
+    @Test
+    fun `content scrolled to the end clears the pill`() {
+        val clearance = activity.resources.getDimensionPixelSize(R.dimen.pt_anki_pill_clearance)
+        assertEquals("the content leaves the pill's room at its end",
+            clearance, view(R.id.resultsScrollContent).paddingBottom)
+        val pill = view(R.id.btnAnkiPill)
+        val lp = pill.layoutParams as ViewGroup.MarginLayoutParams
+        assertTrue("the room holds the pill and its margin (${lp.height} + ${lp.bottomMargin} < $clearance)",
+            lp.height + lp.bottomMargin < clearance)
+    }
+
     @Test
     fun `header and row actions route to the host`() {
         host.edit = false
         content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
         idle()
         assertEquals("no editor: the Edit button is hidden", View.GONE, view(R.id.btnEditOriginal).visibility)
-        view(R.id.btnAnkiOriginal).performClick()
-        assertEquals("the header's Anki button routes to the host", 1, host.ankiTaps)
+        view(R.id.btnAnkiPill).performClick()
+        assertEquals("the Anki pill's tap routes to the host", 1, host.ankiTaps)
+        view(R.id.btnAnkiPill).performLongClick()
+        assertEquals("and its hold", 1, host.ankiHolds)
+        assertEquals("a hold is no tap", 1, host.ankiTaps)
         view(R.id.labelOriginal).performClick()
         view(R.id.labelTranslation).performClick()
         assertEquals(listOf(true, false), host.languageTaps)
@@ -393,6 +562,98 @@ class TranslationResultContentTest {
         assertNull(vm.ask.sentence)
     }
 
+    // The app's results screen opened on a sentence with the answer its
+    // opener held: the screen shows a status until its service is bound,
+    // then the sentence goes on show through the shared flow, the answer
+    // with it. Mutations: the answer is handed to the session when the
+    // screen is made, before the status, whose render ends it; the flow
+    // hands it over about another sentence than the render binds.
+    @Test
+    fun `an answer handed over with its sentence is on show once the sentence is, after the status the screen opened on`() {
+        content.render(ResultState.Status("Translating", showHint = false))
+        idle()
+        assertNull("precondition: a status has no sentence", vm.ask.sentence)
+        val flow = SentenceTranslationFlow(app, vm, scope, backend = { null })
+
+        flow.show(
+            "猫が食べる。", null, null, SentenceTranslationFlow.Cached("The cat eats.", "Lens"),
+            CarriedAnswer(answered("It marks the subject."), shelved = false),
+        )
+        content.render(vm.result.value)
+        idle()
+
+        assertEquals(answered("It marks the subject."), vm.ask.state.value)
+        assertEquals("It marks the subject.", text(R.id.tvAskBody))
+        assertEquals(View.VISIBLE, view(R.id.askAnswer).visibility)
+        assertEquals(View.GONE, view(R.id.askIdle).visibility)
+
+        // One the user had put out of sight arrives out of sight, and stays
+        // so through the render.
+        flow.show(
+            "犬が走る。", null, null, SentenceTranslationFlow.Cached("The dog runs.", "Lens"),
+            CarriedAnswer(answered("Runs."), shelved = true),
+        )
+        content.render(vm.result.value)
+        idle()
+
+        assertEquals(CarriedAnswer(answered("Runs."), shelved = true), vm.ask.carried())
+    }
+
+    // Mutations: the page's Ask host shows no alert; opens no services page.
+    @Test
+    fun `the answer's credit opens the picker of who answers on the host's alert surface, and a pick asks the same question of that service`() {
+        val gemini = com.playtranslate.translation.FakeCompleterBackend(
+            id = "content-test-gemini", priority = 0, displayName = "Gemini",
+        )
+        val off = com.playtranslate.translation.FakeCompleterBackend(
+            id = "content-test-off", priority = 1, displayName = "Switched off", canComplete = false, setUp = true,
+            answer = { _, _ -> "Its own reading." },
+        )
+        TranslationBackendRegistry.addOnlineBackend(gemini)
+        TranslationBackendRegistry.addOnlineBackend(off)
+        try {
+            content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
+            idle()
+            vm.ask.restore(sentence("猫が食べる。"), answered("It marks the subject."))
+            idle()
+            val interactions = host.interactions
+            val alerts = host.alertsShown
+
+            view(R.id.askCreditRow).performClick()
+            idle()
+
+            assertEquals("an interaction, as every Ask control", interactions + 1, host.interactions)
+            assertEquals("on the host's alert surface", alerts + 1, host.alertsShown)
+            val buttons = host.alertLayer.allViews.filterIsInstance<Button>().toList()
+            assertEquals(
+                listOf("Gemini", "Switched off", app.getString(R.string.settings_cell_translation_services)),
+                buttons.map { it.text.toString() }.take(3),
+            )
+
+            buttons.single { it.text.toString() == app.getString(R.string.settings_cell_translation_services) }
+                .performClick()
+            assertEquals("the host's way to the page", 1, host.servicesOpened)
+
+            view(R.id.askCreditRow).performClick()
+            idle()
+            host.alertLayer.allViews.filterIsInstance<Button>().last { it.text.toString() == "Switched off" }
+                .performClick()
+            idle()
+
+            assertEquals(
+                "asked of the one picked, through the registry, and answered by it",
+                AskState.Answered(AskQuestion.Custom("Why が?"), "Its own reading.", "Switched off"),
+                vm.ask.state.value,
+            )
+            assertEquals("Its own reading.", text(R.id.tvAskBody))
+            assertEquals(app.getString(R.string.ask_answered_by, "Switched off"), text(R.id.tvAskFooter))
+            assertEquals("the service that is on was never asked", 0, gemini.completeCalls.get())
+        } finally {
+            TranslationBackendRegistry.removeOnlineBackend(gemini.id)
+            TranslationBackendRegistry.removeOnlineBackend(off.id)
+        }
+    }
+
     @Test
     fun `with no LLM a Words row's explain button leads to the same alert of the host, as an interaction`() {
         assertFalse("precondition: nothing here could answer", TranslationBackendRegistry.hasCompleter())
@@ -467,14 +728,16 @@ class TranslationResultContentTest {
             )
             idle()
             content.wordRows.tapForTest(0, DefAction.OPEN)
-            assertEquals("nothing asked, nothing handed on", listOf<String?>(null), host.tappedExplanations)
+            assertEquals("nothing asked, nothing handed on", listOf<Explanation?>(null), host.tappedExplanations)
 
             content.wordRows.tapForTest(0, DefAction.EXPLAIN)
             idle()
             assertNotNull("precondition: the answer is in the row", content.wordRows.shownRows.single().explain?.answer)
             content.wordRows.tapForTest(0, DefAction.OPEN)
 
-            assertEquals(listOf(null, "It is the plain form."), host.tappedExplanations)
+            // The whole answer: its text and who gave it, as the word's page
+            // draws it again.
+            assertEquals(listOf(null, Explanation("It is the plain form.", "Test LLM")), host.tappedExplanations)
             assertEquals("and it is what a card of the sentence starts with", "It is the plain form.", content.sentenceCardNote())
         } finally {
             TranslationBackendRegistry.removeOnlineBackend(llm.id)
@@ -568,22 +831,27 @@ class TranslationResultContentTest {
     @Test
     @Config(qualifiers = "w160dp-h640dp")
     fun `a narrow source header folds, and its menu runs what the inline button would`() {
+        content.binder.editAvailable = true
         content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
         idle()
         layoutPage()
         val more = view(R.id.btnMoreOriginal)
         assertEquals("the header ran out of room", View.VISIBLE, more.visibility)
-        assertEquals(View.GONE, view(R.id.btnAnkiOriginal).visibility)
+        assertEquals(View.GONE, view(R.id.btnEditOriginal).visibility)
         more.performClick()
         assertTrue(content.popovers.isShowing)
-        menuRow(activity.getString(R.string.cd_add_to_anki)).performClick()
+        menuRow(activity.getString(R.string.header_action_edit)).performClick()
         assertFalse(content.popovers.isShowing)
-        assertEquals(1, host.ankiTaps)
+        assertEquals(1, host.edits)
     }
 
     @Test
     @Config(qualifiers = "w160dp-h640dp")
     fun `the menu's Text size opens the size picker on the target header's more`() {
+        // Show on screen offered (two screens): beside Text size it makes two
+        // actions to fold. Text size alone never folds, a single action
+        // being no wider than ⋯ ([HeaderFit]).
+        content.binder.setShowOnScreenAvailable(true)
         content.render(ResultState.Ready(result("猫が食べる。", "The cat eats.")))
         idle()
         layoutPage()
@@ -709,7 +977,7 @@ class TranslationResultContentTest {
         content.render(ResultState.Ready(result(LONG_SOURCE, LONG_TRANSLATION)))
         idle()
         assertEquals(View.VISIBLE, view(R.id.resultsContent).visibility)
-        assertEquals("no note row in the chrome", View.GONE, view(R.id.tvTranslationNote).visibility)
+        assertEquals("no note row in the chrome", View.GONE, view(R.id.translationNoteRow).visibility)
         assertEquals("no note row in the chrome", View.GONE, view(R.id.sourceNoteRow).visibility)
     }
 
@@ -778,6 +1046,433 @@ class TranslationResultContentTest {
         idle()
         assertEquals("still the pinned page", 500, viewportHeight)
         assertEquals("no re-fit for a height change", beforeKeyboard, sizes())
+    }
+
+    // ── The compact page's fit ───────────────────────────────────────────
+
+    /** The page built again as the compact one, in place of [setUp]'s. */
+    private fun rebuildCompact() {
+        content.release()
+        root = LayoutInflater.from(activity).inflate(R.layout.fragment_translation_result, null)
+        activity.setContentView(root)
+        host = FakeHost(activity, scope).apply { compactPage = true }
+        content = TranslationResultContent(root, activity, Prefs(activity), vm, host, keyboardShown = { keyboard })
+    }
+
+    /** Compact: the two texts share the viewport, an equal part each of
+     *  what their own chrome leaves. */
+    private fun compactRule(): Pair<Float, Float> {
+        val each = (viewportHeight - sourceChrome - translationChrome) / 2
+        return fittedTo(each, each)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h420dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `compact, the two texts are fitted to share what is left of the viewport, and fit in view together`() {
+        rebuildCompact()
+        renderLongResult()
+        pinPage(412, 420)
+        content.fitTextSizes()
+        assertSizes("compact", compactRule(), sizes())
+        assertBetweenBounds(sizes())
+
+        // Laid out at those sizes, the pair with its chrome is in view whole.
+        pinPage(412, 420)
+        val used = view(R.id.tvOriginal).height + view(R.id.tvTranslation).height + sourceChrome + translationChrome
+        assertTrue("$used px in a viewport of $viewportHeight", used <= viewportHeight)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h420dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `compact, a shorter page posts a re-fit and the text shrinks to it`() {
+        rebuildCompact()
+        renderLongResult()
+        pinPage(412, 420)
+        idle()
+        content.fitTextSizes()
+        val tall = sizes()
+        assertSizes("the tall page's fit", compactRule(), tall)
+
+        // The window dragged shorter: only the height changes.
+        pinPage(412, 340)
+        assertEquals("posted, not run inside the layout pass", tall, sizes())
+        idle()
+        assertEquals("still the pinned page", 340, viewportHeight)
+        assertSizes("re-fitted to the shorter page", compactRule(), sizes())
+        assertTrue("the Original shrank", sizes().first < tall.first)
+        assertTrue("the Translation shrank", sizes().second < tall.second)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h420dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `compact, with the Translation hidden the Original has the whole room`() {
+        Prefs(app).hideTranslationSection = true
+        rebuildCompact()
+        renderLongResult()
+        pinPage(412, 420)
+        content.fitTextSizes()
+
+        assertEquals(
+            px(content.binder.sourceSizeFor(viewportHeight - sourceChrome)), sizes().first, 0.01f,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `compact and wide, the two texts sit side by side and each is fitted to the whole viewport less its own chrome`() {
+        rebuildCompact()
+        renderLongResult()
+        pinPage(800, 360)
+        assertEquals(ResultSectionsLayout.Arrangement.PAIRED, arrangement)
+        assertEquals("side by side", view(R.id.cardOriginal).top, view(R.id.cardTranslation).top)
+        content.fitTextSizes()
+
+        val sideBySide = fittedTo(viewportHeight - sourceChrome, viewportHeight - translationChrome)
+        assertApart("the stacked share would size them otherwise", sideBySide, compactRule())
+        assertSizes("compact, paired", sideBySide, sizes())
+    }
+
+    // ── Play automatically ───────────────────────────────────────────────
+
+    /** "hello world" on show with its two tap spans, in English: a
+     *  tokenizer and a lookup that need no pack. */
+    private fun showHelloWorld() {
+        Prefs(app).sourceLang = "en"
+        val text = "hello world"
+        content.render(ResultState.Ready(result(text, "bonjour le monde")))
+        content.renderWordLookups(
+            WordLookupsState.Analyzed(
+                tokenSpans = listOf(TokenSpan("hello", "hello"), TokenSpan("world", "world")),
+                annotation = SentenceAnnotation(
+                    text, SourceLangId.EN, 0,
+                    listOf(
+                        AnnotatedSpan(0, 5, "hello", lookupForm = "hello", lookupHint = ""),
+                        AnnotatedSpan(6, 11, "world", lookupForm = "world", lookupHint = ""),
+                    ),
+                ),
+                phrases = emptyList(),
+            ),
+        )
+        idle()
+        assertEquals("precondition: the source text has its tap spans", 2, content.sourceLens.wordSpans.size)
+    }
+
+    /** A tap on the source text at [offset], and the lens it brings up. */
+    private fun openLensAt(offset: Int) {
+        content.sourceLens.onTapAtOffset(offset)
+        val deadline = System.currentTimeMillis() + 3000
+        while (!content.sourceLens.isShowing && System.currentTimeMillis() < deadline) {
+            idle()
+            Thread.sleep(5)
+        }
+        assertTrue("precondition: the lens came up over the word", content.sourceLens.isShowing)
+        idle()
+    }
+
+    @Test
+    fun `a new capture's original is read aloud only with the setting on, the Original on show and a text to read`() {
+        content.autoPlayOriginal("猫が食べる。")
+        assertTrue("off until the user turns it on", speech.played.isEmpty())
+
+        Prefs(app).autoPlayOriginal = true
+        content.autoPlayOriginal("猫が食べる。")
+        assertEquals(
+            "the text it was given, in the language Read aloud speaks",
+            listOf(AudioRequest.sentence("猫が食べる。", Prefs(app).sourceLangId)), speech.played,
+        )
+
+        content.autoPlayOriginal("  ")
+        assertEquals("nothing to read", 1, speech.played.size)
+
+        Prefs(app).hideOriginalSection = true
+        content.autoPlayOriginal("犬が走る。")
+        assertEquals("a hidden Original has no Read aloud to show the read or stop it", 1, speech.played.size)
+    }
+
+    @Test
+    fun `a word lens open on the page is closed before a new capture's read starts`() {
+        Prefs(app).autoPlayOriginal = true
+        showHelloWorld()
+        openLensAt(1)
+        var lensUpAsTheReadStarted: Boolean? = null
+        speech.onPlay = { lensUpAsTheReadStarted = content.sourceLens.isShowing }
+
+        content.autoPlayOriginal("a new line")
+
+        assertEquals("a lens closing stops what is playing, so it closes first", false, lensUpAsTheReadStarted)
+        assertEquals("a new line", speech.played.last().surface)
+    }
+
+    @Test
+    fun `with the Words setting on, the lens over a word of the source text speaks that word, and with it off says nothing`() {
+        showHelloWorld()
+        openLensAt(1)
+        assertTrue("off until the user turns it on", speech.played.isEmpty())
+        content.dismissLens()
+
+        Prefs(app).autoPlayWords = true
+        openLensAt(7)
+        assertEquals(
+            listOf(Triple("world", AudioRequest.Kind.WORD, SourceLangId.EN)),
+            speech.played.map { Triple(it.surface, it.kind, it.lang) },
+        )
+    }
+
+    // ── A service picked for the result on show ──────────────────────────
+
+    private val lingva = FakeSwitchedBackend(id = "lingva", priority = 10, displayName = "Lingva")
+    private val gemini = FakeSwitchedBackend(id = "gemini", priority = 20, displayName = "Gemini", enabled = false)
+
+    /** The picks the view-model's seam was handed, each held open until the
+     *  test answers it. */
+    private val picks = mutableListOf<Pair<TranslationBackend, CompletableDeferred<ChosenServiceTranslation.Outcome>>>()
+
+    /** A translated result credited to Lingva, on show through the
+     *  view-model as a host's collector would put it. */
+    private fun showCredited(): TranslationResult {
+        TranslationBackendRegistry.init(listOf(lingva, gemini))
+        vm.chosenTranslation = { _, backend, _ ->
+            CompletableDeferred<ChosenServiceTranslation.Outcome>().also { picks += backend to it }.await()
+        }
+        val credited = result("Hello world", "Bonjour le monde").copy(backendDisplayName = "Lingva")
+        vm.displayResult(credited, app)
+        content.render(vm.result.value)
+        idle()
+        return credited
+    }
+
+    private fun alertTexts(): List<String> =
+        host.alertLayer.allViews.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+
+    private fun alertButton(label: String): Button =
+        host.alertLayer.allViews.filterIsInstance<Button>().single { it.text.toString() == label }
+
+    @Test
+    fun `the credit's gear opens the service picker on the host's alert surface, and is no interaction`() {
+        try {
+            showCredited()
+            assertEquals(View.VISIBLE, view(R.id.btnTranslationService).visibility)
+
+            view(R.id.translationNoteRow).performClick()
+
+            assertEquals(1, host.alertsShown)
+            assertTrue(activity.getString(R.string.translation_picker_title) in alertTexts())
+            assertEquals(
+                "the services set up for the result's pair, the switched-off one too",
+                listOf("Lingva", "Gemini"),
+                host.alertLayer.allViews.filterIsInstance<Button>().map { it.text.toString() }.take(2).toList(),
+            )
+            assertEquals(
+                "the host's interaction takes the capture's boxes off the game screen, the ones a pick refills",
+                0, host.interactions,
+            )
+            assertTrue("opening the picker asks nobody", picks.isEmpty())
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    @Test
+    fun `a pick runs the result through the service, drawn dimmed until its translation lands`() {
+        try {
+            val credited = showCredited()
+            view(R.id.translationNoteRow).performClick()
+
+            alertButton("Gemini").performClick()
+            idle()
+
+            assertSame("the service picked", gemini, picks.single().first)
+            assertSame("the result is not changed while it runs", credited, content.currentReady())
+            assertEquals("Bonjour le monde", text(R.id.tvTranslation))
+            assertTrue("dimmed", view(R.id.tvTranslation).alpha < 1f)
+            assertEquals(activity.getString(R.string.status_translating), text(R.id.tvTranslationNote))
+            assertEquals("no second pick over a running one", View.GONE, view(R.id.btnTranslationService).visibility)
+
+            picks.single().second.complete(ChosenServiceTranslation.Outcome.Translated(listOf("Salut tout le monde"), "Gemini"))
+            idle()
+            content.render(vm.result.value)
+            idle()
+
+            assertEquals("Salut tout le monde", text(R.id.tvTranslation))
+            assertEquals(1f, view(R.id.tvTranslation).alpha, 0f)
+            assertEquals(activity.getString(R.string.translation_source_label, "Gemini"), text(R.id.tvTranslationNote))
+            assertEquals(View.VISIBLE, view(R.id.btnTranslationService).visibility)
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    @Test
+    fun `a failed pick leaves the translation as it was and says so in an alert of the host's`() {
+        try {
+            val credited = showCredited()
+            view(R.id.translationNoteRow).performClick()
+            alertButton("Gemini").performClick()
+            idle()
+            assertEquals("the picker", 1, host.alertsShown)
+
+            picks.single().second.complete(
+                ChosenServiceTranslation.Outcome.Failed("gemini", "Gemini", BackendFailure(BackendFailureKind.RATE_LIMITED, 429)),
+            )
+            idle()
+
+            assertSame(credited, content.currentReady())
+            assertEquals("Bonjour le monde", text(R.id.tvTranslation))
+            assertEquals(1f, view(R.id.tvTranslation).alpha, 0f)
+            assertEquals(activity.getString(R.string.translation_source_label, "Lingva"), text(R.id.tvTranslationNote))
+            assertEquals(View.VISIBLE, view(R.id.btnTranslationService).visibility)
+            assertEquals("and the alert", 2, host.alertsShown)
+            assertTrue(activity.getString(R.string.translation_pick_failed_title) in alertTexts())
+            assertTrue(
+                "the reason, as the error pill words it",
+                activity.getString(R.string.translation_error_rate_limited, "Gemini") in alertTexts(),
+            )
+            assertNull("said, so nothing of the run is left", vm.pickRun.value)
+
+            // Said once: the result drawn again says nothing more.
+            content.render(vm.result.value)
+            idle()
+            assertEquals(2, host.alertsShown)
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    /** A pick of the result on show through Gemini that fails while the
+     *  page is not there to say so ([FakeHost.alive]). The view-model holds
+     *  the failure with the run, for the page to say when it is back. */
+    private fun failPickWithNoPage(): TranslationResult {
+        val credited = showCredited()
+        view(R.id.translationNoteRow).performClick()
+        alertButton("Gemini").performClick()
+        idle()
+        host.alive = false
+        picks.single().second.complete(ChosenServiceTranslation.Outcome.Failed("gemini", "Gemini", null))
+        idle()
+        assertEquals("precondition: only the picker so far, nobody was there to say the failure", 1, host.alertsShown)
+        assertSame("precondition: the failure is held, about its result", credited, vm.pickRun.value?.result)
+        assertFalse(vm.pickRun.value!!.running)
+        host.alive = true
+        return credited
+    }
+
+    @Test
+    fun `a failure nobody was there to hear is said when the page draws its result again, once`() {
+        try {
+            val credited = failPickWithNoPage()
+
+            content.render(vm.result.value)
+            idle()
+
+            assertEquals(2, host.alertsShown)
+            assertTrue(activity.getString(R.string.translation_pick_failed_generic, "Gemini") in alertTexts())
+            assertNull(vm.pickRun.value)
+            assertSame(credited, content.currentReady())
+            assertEquals(1f, view(R.id.tvTranslation).alpha, 0f)
+
+            content.render(vm.result.value)
+            idle()
+            assertEquals("once", 2, host.alertsShown)
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    @Test
+    fun `a failure nobody was there to hear is never said over the result that took its place`() {
+        try {
+            failPickWithNoPage()
+            // Another capture lands before the page is back.
+            val newer = result("Good night", "Bonne nuit").copy(backendDisplayName = "Lingva")
+            vm.displayResult(newer, app)
+
+            content.render(vm.result.value)
+            idle()
+
+            assertEquals("the failure was about a result that is gone", 1, host.alertsShown)
+            assertNull(vm.pickRun.value)
+            assertEquals("Bonne nuit", text(R.id.tvTranslation))
+            assertEquals(1f, view(R.id.tvTranslation).alpha, 0f)
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    @Test
+    fun `a failure with no reason to give says the plain line`() {
+        try {
+            showCredited()
+            view(R.id.translationNoteRow).performClick()
+            alertButton("Gemini").performClick()
+            idle()
+
+            picks.single().second.complete(ChosenServiceTranslation.Outcome.Failed("gemini", "Gemini", null))
+            idle()
+
+            assertTrue(activity.getString(R.string.translation_pick_failed_generic, "Gemini") in alertTexts())
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    @Test
+    fun `the picker's settings button is the host's way to Translation services, and picks nothing`() {
+        try {
+            showCredited()
+            view(R.id.translationNoteRow).performClick()
+
+            alertButton(activity.getString(R.string.settings_cell_translation_services)).performClick()
+            idle()
+
+            assertEquals(1, host.servicesOpened)
+            assertTrue(picks.isEmpty())
+            assertNull(vm.pickRun.value)
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    @Test
+    fun `a pick made after another result took the page's place asks nobody`() {
+        try {
+            showCredited()
+            view(R.id.translationNoteRow).performClick()
+            // A new capture lands under the open picker.
+            val newer = result("Good night", "Bonne nuit").copy(backendDisplayName = "Lingva")
+            vm.displayResult(newer, app)
+            content.render(vm.result.value)
+            idle()
+
+            alertButton("Gemini").performClick()
+            idle()
+
+            assertTrue("the picker was for the result it was opened over", picks.isEmpty())
+            assertEquals("Bonne nuit", text(R.id.tvTranslation))
+            assertEquals(1f, view(R.id.tvTranslation).alpha, 0f)
+        } finally {
+            TranslationBackendRegistry.close()
+        }
+    }
+
+    @Test
+    fun `a surface that does not offer the picker shows the credit with no gear`() {
+        try {
+            content.binder.translationPickerOffered = false
+            showCredited()
+
+            assertEquals(View.VISIBLE, view(R.id.translationNoteRow).visibility)
+            assertEquals(View.GONE, view(R.id.btnTranslationService).visibility)
+            assertFalse(view(R.id.translationNoteRow).isClickable)
+
+            content.binder.translationPickerOffered = true
+            assertEquals("offered again on the result already on show", View.VISIBLE, view(R.id.btnTranslationService).visibility)
+        } finally {
+            TranslationBackendRegistry.close()
+        }
     }
 
     private fun clearPrefs() {

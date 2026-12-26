@@ -32,11 +32,12 @@ import kotlinx.coroutines.launch
  *
  * Words and Other matches taps PUSH another instance ([nested]) on this
  * page's sentence — the nested detail becomes a real back stack (the
- * DialogFragment host stacks child fragments instead). The Anki actions
- * trampoline to the review Activity for now — the workspace dismisses
- * first (programmatically, so no stashed capture sheet re-shows underneath
- * the launched activity); an in-window editor page replaces that
- * trampoline when the Anki stack is de-fragmented.
+ * DialogFragment host stacks child fragments instead). A card's editor
+ * is pushed in-window ([AnkiEditorPage]), and so is the Anki page while
+ * the chosen Anki app is not ready; only a one-tap send that finds its
+ * card type unmapped leaves for the review Activity — the workspace
+ * dismisses first (programmatically, so no capture sheet that stepped aside
+ * for it comes back underneath the launched activity).
  */
 class WorkspaceWordDetailPage(
     private val word: String,
@@ -95,6 +96,43 @@ class WorkspaceWordDetailPage(
     private var titleRevealed = false
 
     override fun title(ctx: Context): CharSequence = if (titleRevealed) word else ""
+
+    /** The results screen on this page's word in its sentence
+     *  ([TranslationResultActivity], which shows a word beside its
+     *  sentence under a Sentence/word switcher), on the app's own stack of
+     *  screens ([InAppStack]) and opened on the word: this page shows the
+     *  word alone, whatever side the switcher was last left on. None for a word with no sentence (a dictionary word, reached by
+     *  a link in a definition): no screen of the app shows a word by
+     *  itself. The sentence's translation and words go where the sentence
+     *  cache still holds them, and the answer about this word that the
+     *  page's sentence holds, and the Ask section's answer about the
+     *  sentence itself where its context holds one
+     *  ([SentenceContext.asked]), for the screen's Sentence side. */
+    override fun appScreen(ctx: Context, displayId: Int): (() -> Unit)? {
+        // One read, at the ask: the header asks again at the tap, so the
+        // launch is of the sentence as it stands then (the context is live
+        // where the opener's is).
+        val context = sentenceContext() ?: return null
+        val sentence = context.original ?: return null
+        return {
+            val launch =
+                SentenceDetailLaunch(
+                    sentence = sentence,
+                    sentenceScreenText = context.screenText,
+                    screenshotPath = screenshotPath,
+                    word = word,
+                    reading = reading,
+                    surface = surface,
+                    lookupForm = lookupForm,
+                    lookupReading = lookupReading,
+                    explanation = context.explanations[pageCardTarget(surface, lookupForm, lookupReading)],
+                    cached = cachedSentence(sentence, context.screenText),
+                    initialView = LookupView.WORD,
+                    askAnswer = context.asked,
+                )
+            InAppStack.open(ctx, sentenceDetailIntent(ctx.applicationContext, displayId, launch))
+        }
+    }
 
     override fun onCreateView(ctx: Context, parent: ViewGroup, host: WorkspaceHost): View {
         hostRef = host
@@ -188,41 +226,62 @@ class WorkspaceWordDetailPage(
             host.push(nested(word, reading, surface, lookupForm, lookupReading))
         }
 
-        override fun openAnkiReview(args: WordDetailBinder.WordAnkiArgs) {
-            // In-window editor when the AnkiDroid permission is already held
-            // — the headline flow: editor, deck picker, save, all without
-            // leaving the game. Missing permission falls back to the
-            // trampoline (an Activity must front the runtime request).
-            val h = hostRef
-            if (h != null && AnkiManager(ctx).hasPermission()) {
-                h.push(
-                    AnkiEditorPage(
-                        WordAnkiReviewBinder.buildArgs(
-                            word = args.word,
-                            reading = args.reading,
-                            pos = args.pos,
-                            definition = args.definition,
-                            screenshotPath = args.screenshotPath,
-                            freqScore = args.freqScore,
-                            isCommon = args.isCommon,
-                            sentenceOriginal = args.sentenceOriginal,
-                            sentenceTranslation = args.sentenceTranslation,
-                            sentenceWordResults = args.sentenceWordResults,
-                            sourceLangId = args.sourceLangId,
-                            sentencePending = args.sentencePending,
-                            audioAnchorMs = audioAnchorMs,
-                            target = args.target,
-                            notes = args.notes,
-                        ),
-                    ),
-                )
-                return
-            }
-            launchWordAnkiTrampoline(args)
+        /** The lens stands over the workspace, in its window host. */
+        override fun wordLens(): WordLensHost = WordLensHost(
+            wm = host.wm,
+            displayId = host.displayId,
+            overlayHost = host.overlayHost,
+            ttsAlertTarget = TtsAlertTarget.Overlay(ctx, host.overlayHost, host.wm, host.displayId),
+            screenSize = {
+                val dm = ctx.resources.displayMetrics
+                android.graphics.Point(dm.widthPixels, dm.heightPixels)
+            },
+        )
+
+        override fun openDictionaryWord(
+            word: String,
+            reading: String?,
+            surface: String?,
+            lookupForm: String,
+            lookupReading: String?,
+        ) {
+            // A dictionary word: its page has no sentence, screenshot or
+            // capture moment, and neither has any page opened from it.
+            host.push(WorkspaceWordDetailPage(word, reading, surface, lookupForm, lookupReading))
         }
 
-        override fun showAnkiNotInstalled() {
-            showAnkiNotInstalledDialog(ctx, host.modalLayer)
+        override fun openAnkiReview(args: WordDetailBinder.WordAnkiArgs) {
+            val h = hostRef ?: return
+            // The chosen Anki app is not ready: the Anki page, pushed onto
+            // this workspace in the editor's place. Back returns here.
+            if (!AnkiManager(ctx).isReady) {
+                showAnkiSetup(ctx, WorkspaceRoute.PushInto(h), h.displayId, args.screenshotPath)
+                return
+            }
+            // The in-window editor — the headline flow: editor, deck picker,
+            // save, all without leaving the game.
+            h.push(
+                AnkiEditorPage(
+                    WordAnkiReviewBinder.buildArgs(
+                        word = args.word,
+                        reading = args.reading,
+                        pos = args.pos,
+                        definition = args.definition,
+                        screenshotPath = args.screenshotPath,
+                        freqScore = args.freqScore,
+                        isCommon = args.isCommon,
+                        sentenceOriginal = args.sentenceOriginal,
+                        sentenceScreenText = args.sentenceScreenText,
+                        sentenceTranslation = args.sentenceTranslation,
+                        sentenceWordResults = args.sentenceWordResults,
+                        sourceLangId = args.sourceLangId,
+                        sentencePending = args.sentencePending,
+                        audioAnchorMs = audioAnchorMs.takeIf { args.gameAudio },
+                        target = args.target,
+                        notes = args.notes,
+                    ),
+                ),
+            )
         }
 
         override fun openFieldMapping(
@@ -232,12 +291,29 @@ class WorkspaceWordDetailPage(
         ) {
             // The lens's NeedsMapping parity: fall back to the editable
             // review (which hosts the mapping dialog itself).
-            launchWordAnkiTrampoline(fallback)
+            launchWordAnkiReview(fallback)
         }
 
         override fun present(builder: OverlayAlert.Builder) {
             builder.showInParent(host.modalLayer)
         }
+
+        /** In the workspace's own modal layer, as the Sentence page's alert
+         *  shows. Its button leaves the workspace for the settings page, on
+         *  the app's screen, the way this page's Anki launch does. */
+        override fun onAskNeedsLlm() {
+            present(
+                host.alert().askNeedsLlm(ctx) {
+                    CaptureBackendResolver.activeOverlayUi?.dismissWorkspace()
+                    launchOnForegroundDisplay(
+                        ctx, Intent(ctx.applicationContext, TranslationServicesActivity::class.java), host.displayId,
+                    )
+                },
+            )
+        }
+
+        // The workspace's cursor is its own: put it where the control says.
+        override fun onControlGone(next: View) = host.invalidateNav(prefer = next)
 
         override fun launchOneTap(
             send: suspend () -> Pair<AnkiSendResult, CardMode>,
@@ -267,19 +343,18 @@ class WorkspaceWordDetailPage(
         }
     }
 
-    /** The editable review, until the workspace grows its own editor page:
-     *  the AnkiPermissionActivity → WordAnkiReviewActivity trampoline the
-     *  lens uses. The workspace is torn down PROGRAMMATICALLY first
+    /** The editable review as an Activity ([WordAnkiReviewActivity], the
+     *  one the lens uses): where a one-tap send found the card type
+     *  unmapped. The workspace is torn down PROGRAMMATICALLY first
      *  ([com.playtranslate.OverlayUiController.dismissWorkspace]) — its
      *  overlay window would otherwise sit above the launched activity, and
-     *  a USER-dismissal path would re-show a stashed capture sheet under
-     *  it for the same reason. */
-    private fun launchWordAnkiTrampoline(args: WordDetailBinder.WordAnkiArgs) {
+     *  a USER-dismissal path would bring a capture sheet that stepped aside
+     *  for the workspace back under it for the same reason. */
+    private fun launchWordAnkiReview(args: WordDetailBinder.WordAnkiArgs) {
         val host = hostRef ?: return
         val ctx = host.ctx
         WordAnkiReviewActivity.finishCurrentIfAny()
-        AnkiPermissionActivity.finishCurrentIfAny()
-        val intent = Intent(ctx, AnkiPermissionActivity::class.java).apply {
+        val intent = Intent(ctx, WordAnkiReviewActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
             putExtra(WordAnkiReviewActivity.EXTRA_WORD, args.word)
             putExtra(WordAnkiReviewActivity.EXTRA_READING, args.reading)
@@ -292,15 +367,17 @@ class WorkspaceWordDetailPage(
             args.sentenceOriginal?.let {
                 putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_ORIGINAL, it)
             }
+            args.sentenceScreenText?.let {
+                putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_SCREEN_TEXT, it)
+            }
             args.sentenceTranslation?.let {
                 putExtra(WordAnkiReviewActivity.EXTRA_SENTENCE_TRANSLATION, it)
             }
             putExtra(WordAnkiReviewActivity.EXTRA_SOURCE_LANG, args.sourceLangId.code)
-            audioAnchorMs?.let {
+            audioAnchorMs?.takeIf { args.gameAudio }?.let {
                 putExtra(WordAnkiReviewActivity.EXTRA_AUDIO_ANCHOR_MS, it)
             }
-            // The card's own word and the note it starts with;
-            // AnkiPermissionActivity forwards every extra.
+            // The card's own word and the note it starts with.
             putExtras(Bundle().apply {
                 putCardTarget(args.target)
                 putAnkiNotes(args.notes)

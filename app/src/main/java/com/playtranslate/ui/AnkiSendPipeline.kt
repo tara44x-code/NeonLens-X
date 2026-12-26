@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.fragment.app.Fragment
 import com.google.gson.JsonArray
+import com.playtranslate.AnkiDeckTarget
 import com.playtranslate.R
 import com.playtranslate.audio.Attribution
 import com.playtranslate.audio.AudioRequest
@@ -16,6 +17,7 @@ import com.playtranslate.language.SourceLangId
 import com.playtranslate.language.SourceLanguageEngines
 import com.playtranslate.model.FrequencyTag
 import com.playtranslate.yomitan.TermGlossary
+import com.playtranslate.yomitan.YomitanDataStore
 import java.io.File
 
 /**
@@ -123,20 +125,17 @@ data class WordSendInput(
      *  [classStyler] for the default model and [inlineStyler] for the
      *  structured path. */
     val definition: WordCardDefinition,
-    /** Tatoeba "More examples" block — WITH its localized gl-section
-     *  header — for the default model's Examples field. Built with
-     *  [classStyler] in the sheet; empty for one-tap. */
-    val defaultExamplesHtml: String = "",
-    /** The same "More examples" block, inline-styled, appended after the
-     *  definition panel in the structured path's DEFINITION content source
-     *  (that source carries the whole definition body). Empty for one-tap
-     *  (no Tatoeba lookup). */
-    val inlineMoreExamplesHtml: String = "",
-    /** Tatoeba "more examples" block for the structured path's
-     *  EXAMPLE_SENTENCES content source — headerless (the receiving
-     *  field's template carries its own label). Empty for one-tap (no
-     *  resolved entry → no Tatoeba lookup). */
-    val inlineExamplesHtml: String = "",
+    /** The card's example sentences in the order it shows them: the word's
+     *  own sentence first where it came with one
+     *  ([WordCardExamples.wordCardSentence]), then the sheet's "More
+     *  examples" list as curated (one-tap has no such list). Data, as
+     *  [definition] is: [sendWordCard] draws the three places they go
+     *  ([WordCardExamples]), the default model's Examples field under its
+     *  localized header, the same block after the panel of the structured
+     *  path's DEFINITION source, and the headerless rows of its
+     *  EXAMPLE_SENTENCES source. Required (not defaulted) so every
+     *  construction site says what it sends. */
+    val examples: List<CardExample>,
 )
 
 /**
@@ -147,7 +146,9 @@ data class WordSendInput(
  */
 suspend fun Context.sendSentenceCard(
     raw: SentenceSendInput,
-    deckId: Long,
+    /** The app and deck read at the Save tap (or the hold), kept to the
+     *  insert: nothing below reads either again. */
+    deck: AnkiDeckTarget,
     /** Consent hook for an over-budget card (see
      *  [Context.dispatchSendToAnki]): the review sheets pass an
      *  [awaitOversizeConsent] alert; one-tap callers leave it null and
@@ -288,7 +289,7 @@ suspend fun Context.sendSentenceCard(
             }
         }
         ctx.dispatchSendToAnki(
-            deckId = deckId,
+            deck = deck,
             mode = CardMode.SENTENCE,
             screenshotPath = pinnedScreenshotPath,
             screenshotRequested = input.screenshot != null,
@@ -303,7 +304,7 @@ suspend fun Context.sendSentenceCard(
             // flat sense text, which is what blows the binder budget on
             // function-word-dense sentences (dozens of styled senses per
             // word plus a ~100K-char stylesheet).
-            ptNote = { imageFilename, audioFilename, wordAudioFilenames, simplified ->
+            ptNote = { imageFilename, audioFilename, wordAudioFilenames, simplified, dictImages ->
                 PtNoteBuilder.forSentence(
                     cardData = cardData,
                     annotation = annotation,
@@ -321,9 +322,10 @@ suspend fun Context.sendSentenceCard(
                         if (simplified) simplifiedGlossaries else structuredGlossaries,
                     dictStyles = if (simplified) emptyMap() else cardDictStyles,
                     dictTitles = dictTitles,
+                    dictImages = dictImages,
                 )
             },
-            structured = { imageFilename, audioFilename, wordAudioFilenames, simplified ->
+            structured = { imageFilename, audioFilename, wordAudioFilenames, simplified, dictImages ->
                 AnkiCardOutputBuilder.forSentence(
                     cardData = cardData,
                     annotation = annotation,
@@ -341,8 +343,10 @@ suspend fun Context.sendSentenceCard(
                         if (simplified) simplifiedGlossaries else structuredGlossaries,
                     dictStyles = if (simplified) emptyMap() else cardDictStyles,
                     dictTitles = dictTitles,
+                    dictImages = dictImages,
                 )
             },
+            dictImageBytes = dictImageReader(ctx, cardData.sourceLangId),
         )
     } finally {
         // Only delete ephemeral TTS temp files; cached Commons clips stay in
@@ -373,6 +377,7 @@ suspend fun Context.sendSentenceCard(
         sentenceMissing = input.includeSentenceAudio && audioFile == null,
         wordAudioMissing = input.targetWordAudioWords.isNotEmpty() &&
             wordAudioFiles.size < input.targetWordAudioWords.size,
+        voiceFellBack = sentenceResolved?.fellBack == true || wordResolved.values.any { it.fellBack },
     )
 }
 
@@ -386,7 +391,8 @@ private const val WORD_SEND_TAG = "AnkiWordSend"
  */
 suspend fun Context.sendWordCard(
     input: WordSendInput,
-    deckId: Long,
+    /** See [Context.sendSentenceCard]. */
+    deck: AnkiDeckTarget,
     /** Consent hook for an over-budget card — see [Context.sendSentenceCard]. */
     oversizePrompt: (suspend () -> Boolean)? = null,
     /** Consent hook for a typed note the card type cannot hold — see
@@ -435,16 +441,17 @@ suspend fun Context.sendWordCard(
                 "styled=${styled?.structured?.size ?: 0}",
         )
         val definitionsHeader = ctx.getString(R.string.anki_group_definitions)
+        val examplesHeader = ctx.getString(R.string.word_detail_more_examples)
         val renderMisc: (List<String>) -> String? = ctx::renderMiscText
-        // Two fidelity tiers, rendered lazily: the dispatcher's size probe
-        // may ask for the full build and (only when over budget) the
-        // simplified one, then the final build asks again, and lazy caching
-        // keeps each tier's rows built at most once. The simplified tier
-        // re-flattens each retained glossary to spaced plain text (see the
-        // sentence pipeline's simplifiedGlossaries comment: the stored
-        // flat text glues sibling tag chips) and ships no dictionary CSS;
-        // when nothing re-flattens, the null payload falls back to the
-        // stored flat sense text.
+        // Two fidelity tiers: the dispatcher's size probe may ask for the
+        // full build and (only when over budget) the simplified one, then
+        // the final build asks again. The simplified tier re-flattens each
+        // retained glossary to spaced plain text (see the sentence
+        // pipeline's simplifiedGlossaries comment: the stored flat text
+        // glues sibling tag chips) and ships no dictionary CSS; when
+        // nothing re-flattens, the null payload falls back to the stored
+        // flat sense text. That payload is made once; the rows are made
+        // for each build ([glossaryFor]).
         val simplifiedStyled: YomitanStyledData? by lazy {
             styled?.let { s ->
                 val flat = buildMap {
@@ -460,16 +467,20 @@ suspend fun Context.sendWordCard(
                 )
             }
         }
-        // The word card has never localized the pack's part-of-speech
-        // labels (the words table does); kept as it is.
-        val glossaryFull by lazy {
-            definition.glossary(styled, dictTitles, CardGlossary.RAW_POS, renderMisc)
-        }
-        val glossarySimplified by lazy {
-            definition.glossary(simplifiedStyled, dictTitles, CardGlossary.RAW_POS, renderMisc)
-        }
+        // Part-of-speech labels as the app shows them, the labels the
+        // sentence card's words table carries.
+        val localizePos: (List<String>) -> String = ctx::localizePos
+        // The rows of one build. Never kept from one build to the next:
+        // they hold the names their dictionary images are drawn under,
+        // which are stand-ins in the probe and the Anki app's own in the
+        // card that is sent.
+        fun glossaryFor(simplified: Boolean, dictImages: CardDictImages): CardGlossary =
+            definition.glossary(
+                if (simplified) simplifiedStyled else styled,
+                dictTitles, localizePos, renderMisc, dictImages,
+            )
         ctx.dispatchSendToAnki(
-            deckId = deckId,
+            deck = deck,
             mode = CardMode.WORD,
             screenshotPath = pinnedScreenshotPath,
             screenshotRequested = input.screenshot != null,
@@ -477,16 +488,16 @@ suspend fun Context.sendWordCard(
             oversizePrompt = oversizePrompt,
             hasNotes = input.notes.isNotBlank(),
             notesPrompt = notesPrompt,
-            ptNote = { imageFilename, audioFilename, _, simplified ->
+            ptNote = { imageFilename, audioFilename, _, simplified, dictImages ->
                 // Word cards have no per-target-word audio — drop the
                 // third arg.
                 PtNoteBuilder.forWord(
                     word = input.word,
                     reading = input.reading,
                     pos = input.pos,
-                    definitionHtml = (if (simplified) glossarySimplified else glossaryFull)
+                    definitionHtml = glossaryFor(simplified, dictImages)
                         .panelHtml(classStyler, definitionsHeader),
-                    examplesHtml = input.defaultExamplesHtml,
+                    examplesHtml = WordCardExamples.blockHtml(input.examples, classStyler, examplesHeader),
                     freqScore = input.freqScore,
                     pitch = input.pitch,
                     frequencies = input.frequencies,
@@ -496,8 +507,8 @@ suspend fun Context.sendWordCard(
                     notes = input.notes,
                 )
             },
-            structured = { imageFilename, audioFilename, _, simplified ->
-                val glossary = if (simplified) glossarySimplified else glossaryFull
+            structured = { imageFilename, audioFilename, _, simplified, dictImages ->
+                val glossary = glossaryFor(simplified, dictImages)
                 AnkiCardOutputBuilder.forWord(
                     word = input.word,
                     reading = input.reading,
@@ -505,12 +516,12 @@ suspend fun Context.sendWordCard(
                     // The "More examples" block rides after OUR panel only:
                     // the Yomitan-format sources are dictionaries alone.
                     definitionHtml = glossary.panelHtml(inlineStyler, definitionsHeader) +
-                        input.inlineMoreExamplesHtml,
+                        WordCardExamples.blockHtml(input.examples, inlineStyler, examplesHeader),
                     freqScore = input.freqScore,
                     pitch = input.pitch,
                     frequencies = input.frequencies,
                     imageFilename = imageFilename,
-                    examplesHtml = input.inlineExamplesHtml,
+                    examplesHtml = WordCardExamples.rowsHtml(input.examples, inlineStyler),
                     sourceLangId = input.sourceLangId,
                     audioFilename = audioFilename,
                     audioCredit = audioCredit,
@@ -519,6 +530,7 @@ suspend fun Context.sendWordCard(
                     notes = input.notes,
                 )
             },
+            dictImageBytes = dictImageReader(ctx, input.sourceLangId),
         )
     } finally {
         // Only delete an ephemeral TTS temp file; a cached Commons clip stays
@@ -534,7 +546,19 @@ suspend fun Context.sendWordCard(
     return result.foldInLocalAudioMisses(
         sentenceMissing = input.includeWordAudio && audioFile == null,
         wordAudioMissing = false,
+        voiceFellBack = wordResolved?.fellBack == true,
     )
+}
+
+/**
+ * A card's reader of its dictionary images ([Context.dispatchSendToAnki]):
+ * an image's bytes out of the imported dictionaries of [sourceLangId], as
+ * the app's own definitions page is served them.
+ */
+private fun dictImageReader(ctx: Context, sourceLangId: SourceLangId): suspend (DictImage) -> ByteArray? {
+    val app = ctx.applicationContext
+    val language = sourceLangId.yomitanConsumingLang()
+    return { YomitanDataStore.mediaBlob(app, language, it.dictId, it.path) }
 }
 
 /**
@@ -578,14 +602,19 @@ internal fun simplifiedGlossaryJson(
  * image has no local fold: its one local failure (a crop the pin could not
  * write) goes to the dispatcher as a request with no file, where the
  * picture-field gate applies ([imageDroppedVerdict]).
+ *
+ * [voiceFellBack] rides the same fold: it too is known only here, where
+ * the audio was resolved ([com.playtranslate.audio.ResolvedAudio.fellBack]).
  */
-private fun AnkiSendResult.foldInLocalAudioMisses(
+internal fun AnkiSendResult.foldInLocalAudioMisses(
     sentenceMissing: Boolean,
     wordAudioMissing: Boolean,
+    voiceFellBack: Boolean,
 ): AnkiSendResult = when (this) {
     is AnkiSendResult.Success -> copy(
         audioDropped = audioDropped || sentenceMissing,
         wordAudioDropped = wordAudioDropped || wordAudioMissing,
+        voiceFellBack = voiceFellBack,
     )
     else -> this
 }
@@ -604,11 +633,11 @@ private fun AnkiSendResult.foldInLocalAudioMisses(
  */
 suspend fun Fragment.sendSentenceCard(
     input: SentenceSendInput,
-    deckId: Long,
+    deck: AnkiDeckTarget,
     oversizePrompt: (suspend () -> Boolean)? = null,
     notesPrompt: (suspend () -> Boolean)? = null,
 ): AnkiSendResult {
-    val result = requireContext().sendSentenceCard(input, deckId, oversizePrompt, notesPrompt)
+    val result = requireContext().sendSentenceCard(input, deck, oversizePrompt, notesPrompt)
     if (result is AnkiSendResult.NeedsMapping) {
         showAnkiCardTypeMappingDialog(result.model, CardMode.SENTENCE) { _, _ -> }
     }
@@ -621,11 +650,11 @@ suspend fun Fragment.sendSentenceCard(
  */
 suspend fun Fragment.sendWordCard(
     input: WordSendInput,
-    deckId: Long,
+    deck: AnkiDeckTarget,
     oversizePrompt: (suspend () -> Boolean)? = null,
     notesPrompt: (suspend () -> Boolean)? = null,
 ): AnkiSendResult {
-    val result = requireContext().sendWordCard(input, deckId, oversizePrompt, notesPrompt)
+    val result = requireContext().sendWordCard(input, deck, oversizePrompt, notesPrompt)
     if (result is AnkiSendResult.NeedsMapping) {
         showAnkiCardTypeMappingDialog(result.model, CardMode.WORD) { _, _ -> }
     }

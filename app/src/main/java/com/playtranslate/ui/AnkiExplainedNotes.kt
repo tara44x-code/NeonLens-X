@@ -2,11 +2,15 @@ package com.playtranslate.ui
 
 import android.os.Bundle
 import android.widget.EditText
+import com.playtranslate.ask.AskPreset
+import com.playtranslate.ask.AskQuestion
 import com.playtranslate.ask.AskState
+import com.playtranslate.ask.CarriedAnswer
+import com.playtranslate.ask.Explanation
 
 /**
  * A word of a sentence with an answer standing in its row: the word as the
- * row heads it, and what its explain question brought
+ * row heads it, and the text of what its explain question brought
  * ([WordRowList.explanationOf]).
  */
 data class ExplainedWord(val word: String, val answer: String)
@@ -54,7 +58,8 @@ internal const val ANKI_NOTE_MAX_CHARS = 10_000
  * cut there with an ellipsis after it, which shows in the Notes box that
  * the text goes on. Never cut inside a character that takes two code
  * units. Every write of an answer into a bundle goes through here:
- * [putAnkiNotes], and a word's answer on its way to the word's page.
+ * [putAnkiNotes], and a word's answer on its way to the word's page
+ * ([putExplanation]).
  */
 internal fun ankiNoteCapped(text: String): String {
     if (text.length <= ANKI_NOTE_MAX_CHARS) return text
@@ -66,8 +71,8 @@ private const val KEY_ANKI_NOTES = "anki_notes"
 
 /**
  * Writes [notes], the text a card editor's Notes box starts with, under this
- * bundle's key for it: both editors' launch args, and the Activity
- * trampoline's extras that rebuild them. The text is held to
+ * bundle's key for it: both editors' launch args, and the review
+ * Activities' launch extras that rebuild them. The text is held to
  * [ANKI_NOTE_MAX_CHARS] ([ankiNoteCapped]). A blank text writes nothing and
  * takes away one written before, as when the note's sentence is edited
  * away under it.
@@ -78,6 +83,85 @@ fun Bundle.putAnkiNotes(notes: String?) {
 
 /** The text [putAnkiNotes] wrote; "" when the bundle carries none. */
 fun Bundle.getAnkiNotes(): String = getString(KEY_ANKI_NOTES).orEmpty()
+
+private const val ANSWER_BY_SUFFIX = "_answered_by"
+private const val ANSWER_CUT_SUFFIX = "_cut"
+
+/**
+ * Writes [answer], a word's answer on its way to the word's page (the
+ * page's launch arguments, the results screen's launch extras), under [key]
+ * and two keys made from it: its text, held to [ANKI_NOTE_MAX_CHARS]
+ * ([ankiNoteCapped]), who gave it, and whether it was cut. Null writes
+ * nothing.
+ */
+fun Bundle.putExplanation(key: String, answer: Explanation?) {
+    if (answer == null) return
+    putString(key, ankiNoteCapped(answer.text))
+    putString(key + ANSWER_BY_SUFFIX, answer.answeredBy)
+    putBoolean(key + ANSWER_CUT_SUFFIX, answer.cut)
+}
+
+/** The answer [putExplanation] wrote under [key]; null when the bundle
+ *  carries none. */
+fun Bundle.getExplanation(key: String): Explanation? {
+    val text = getString(key) ?: return null
+    val answeredBy = getString(key + ANSWER_BY_SUFFIX) ?: return null
+    return Explanation(text, answeredBy, getBoolean(key + ANSWER_CUT_SUFFIX))
+}
+
+private const val ASK_SHELVED_SUFFIX = "_shelved"
+private const val ASK_QUESTION_SUFFIX = "_question"
+private const val ASK_PRESET_ID_SUFFIX = "_preset_id"
+private const val ASK_PRESET_TITLE_SUFFIX = "_preset_title"
+
+/**
+ * Writes [carried], the Ask section's finished answer about a sentence on
+ * its way to the screen that shows that sentence next (the results
+ * screen's launch extras), under [key] and keys made from it: its text,
+ * held to [ANKI_NOTE_MAX_CHARS] ([ankiNoteCapped]), who gave it, whether it
+ * was cut, and whether the user had it out of sight
+ * ([CarriedAnswer.shelved]). Its question goes whole, a saved question's
+ * identity, title and wording or the words the user typed: the screen that
+ * takes the answer up can put the same question to another service
+ * ([com.playtranslate.ask.AskSession.askWith]). Null writes nothing. Nor
+ * does the answer to a word's question, which is none of the Ask
+ * section's: a row's answer travels as its [Explanation]
+ * ([putExplanation]).
+ */
+fun Bundle.putAskAnswer(key: String, carried: CarriedAnswer?) {
+    val answer = carried?.answer ?: return
+    when (val question = answer.question) {
+        is AskQuestion.Preset -> {
+            putString(key + ASK_PRESET_ID_SUFFIX, question.preset.id)
+            putString(key + ASK_PRESET_TITLE_SUFFIX, question.preset.title)
+            putString(key + ASK_QUESTION_SUFFIX, question.preset.question)
+        }
+        is AskQuestion.Custom -> putString(key + ASK_QUESTION_SUFFIX, question.text)
+        is AskQuestion.Word -> return
+    }
+    putString(key, ankiNoteCapped(answer.text))
+    putString(key + ANSWER_BY_SUFFIX, answer.answeredBy)
+    putBoolean(key + ANSWER_CUT_SUFFIX, answer.cut)
+    putBoolean(key + ASK_SHELVED_SUFFIX, carried.shelved)
+}
+
+/** The answer [putAskAnswer] wrote under [key]; null when the bundle
+ *  carries none. */
+fun Bundle.getAskAnswer(key: String): CarriedAnswer? {
+    val text = getString(key) ?: return null
+    val answeredBy = getString(key + ANSWER_BY_SUFFIX) ?: return null
+    val asked = getString(key + ASK_QUESTION_SUFFIX) ?: return null
+    val presetId = getString(key + ASK_PRESET_ID_SUFFIX)
+    val question = if (presetId != null) {
+        AskQuestion.Preset(AskPreset(presetId, getString(key + ASK_PRESET_TITLE_SUFFIX).orEmpty(), asked))
+    } else {
+        AskQuestion.Custom(asked)
+    }
+    return CarriedAnswer(
+        AskState.Answered(question, text, answeredBy, getBoolean(key + ANSWER_CUT_SUFFIX)),
+        getBoolean(key + ASK_SHELVED_SUFFIX),
+    )
+}
 
 /**
  * The sentence a card editor was opened with has been edited there. The

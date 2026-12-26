@@ -157,9 +157,9 @@ class PlayTranslateApplication : Application() {
                 ""
             }
         }
-        com.playtranslate.translation.llm.LlmPromptTemplates.contextProvider = { source, target ->
+        com.playtranslate.translation.llm.LlmPromptTemplates.contextProvider = { source, target, screenText ->
             CaptureService.instance?.translationLogRecorderIfInitialized
-                ?.contextBlockFor(source, target) ?: ""
+                ?.contextBlockFor(source, target, screenText) ?: ""
         }
         // PlayTranslate Cloud's composition root (its settings, its one
         // client and its persisted cooldown): before the registry, whose
@@ -190,6 +190,10 @@ class PlayTranslateApplication : Application() {
                         Prefs(this).hyMtEnabled &&
                             !RegionPolicy.isHunyuanRestricted(this)
                     },
+                    // The same check without the switch: a run the user
+                    // asks this one model for is not gated by the switch,
+                    // and must still be refused here.
+                    permitted = { !RegionPolicy.isHunyuanRestricted(this) },
                 ),
                 HyMt2Backend(
                     // No region AND-gate here, unlike the 1.5 backend above:
@@ -272,6 +276,13 @@ class PlayTranslateApplication : Application() {
         // otherwise linger until the OS purges the cache. A couple of stats
         // + unlinks; negligible on cold start.
         com.playtranslate.capture.GameAudioSnapshot.sweepOrphans(this)
+        // And for a local audio import the process died under: its part
+        // file is up to several gigabytes that nothing will finish. On
+        // [appScope], as the model partials above, for the same reason:
+        // how long freeing that much takes is the storage's to say. The
+        // sweep waits for an import already running, so it cannot delete
+        // a part that is being written.
+        appScope.launch { com.playtranslate.audio.localaudio.LocalAudioStore.sweepPart(this@PlayTranslateApplication) }
         // Track the currently-resumed PlayTranslate activity so display-id
         // queries always reflect the live state instead of a value cached
         // at lifecycle boundaries — Android can move an activity between
@@ -317,6 +328,15 @@ class PlayTranslateApplication : Application() {
         // FLAG_SECURE replacement) — tracks started opaque activities so the
         // capture sources can mask them at serve time.
         com.playtranslate.capture.OwnWindowMask.install(this)
+        // Which displays one of our own screens is on, for the floating
+        // controls: the icon stands in for a detached window there. The
+        // hook only swaps the form of controls already up (overlay windows
+        // added and removed); it brings no controls up and starts no
+        // service and no activity.
+        com.playtranslate.overlay.OwnActivities.install(this)
+        com.playtranslate.overlay.OwnActivities.onChanged = {
+            CaptureBackendResolver.activeOverlayUi?.applyControlsForms()
+        }
         // Timestamp every window event of ours (activity transitions here;
         // overlay adds, removes and blanks at their funnels) so the
         // MediaProjection session creates its VirtualDisplay only in a

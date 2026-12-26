@@ -39,6 +39,7 @@ import com.playtranslate.cloud.PtCloudService
 import com.playtranslate.ocr.DeviceFrameReader
 import com.playtranslate.ocr.FrameReader
 import com.playtranslate.ocr.FrameReaders
+import com.playtranslate.ocr.NoTextMemo
 import com.playtranslate.ocr.ReadRequest
 import com.playtranslate.ocr.ReaderAttribution
 import com.playtranslate.ocr.ReaderTranslations
@@ -799,6 +800,7 @@ class CaptureService : Service() {
         val ui = CaptureBackendResolver.activeOverlayUi
         ui?.hideRegionIndicator()
         for (id in changedDisplayIds) ui?.hideTranslationOverlayForDisplay(id)
+        for (id in changedDisplayIds) ui?.onCaptureRegionChanged(id)
         oneShotCaptureJob?.cancel()
         oneShotManager.cancel()
         if (isLive) {
@@ -926,7 +928,7 @@ class CaptureService : Service() {
      *  resets overrides to the persisted selection, right for a fresh
      *  configure from Settings, wrong here, where the hold would OCR the
      *  saved region instead of the one just chosen (Codex review). */
-    private fun configureSavedIfNeeded(primaryDisplayId: Int? = null) {
+    internal fun configureSavedIfNeeded(primaryDisplayId: Int? = null) {
         if (isConfigured) return
         val pending = overrideRegions.toMap()
         if (primaryDisplayId != null) configureSaved(primaryDisplayId)
@@ -1151,6 +1153,9 @@ class CaptureService : Service() {
      *  happen on the main thread inside the mutator with no
      *  intervening yield points. */
     val isLive: Boolean get() = liveModes.isNotEmpty()
+
+    /** True iff auto-translate is running on [displayId]. */
+    internal fun isLiveOn(displayId: Int): Boolean = liveModes.containsKey(displayId)
 
     /**
      * Per-display live-mode instances. All entries share the same
@@ -1484,6 +1489,15 @@ class CaptureService : Service() {
         // The session starting now is the restart the sheet's capture would
         // have owed, so its record settles without one.
         CaptureBackendResolver.activeOverlayUi?.endCaptures(CaptureTakeover.LIVE_START)
+        // A session whose results go to the detached window's page leaves
+        // the window as it is. Any other start (more than one captured
+        // display, the app in front on a second screen) paints over the game
+        // or feeds the app's page, and no overlay tier runs with a window
+        // up: controls left as the window go back to the icon first, whoever
+        // starts the session (a hotkey, the app).
+        if (liveSurface() != LiveSurface.WINDOW_PAGE) {
+            CaptureBackendResolver.activeOverlayUi?.dockWindowsForLiveStart()
+        }
 
         // One feedback session per start — engine warm-up, startup chip,
         // first-cycle gate, busy tracking ([LiveSessionFeedback]). The
@@ -1493,6 +1507,12 @@ class CaptureService : Service() {
         // everything below (consent dialog, probe, virtual-display setup).
         liveFeedback?.dispose()
         dismissSlowOcrPrompt()
+        // The fast-path alert comes down for a live start too: a start with
+        // a fresh consent reads a pattern it draws on screen, which the
+        // alert's scrim must not cover ([runWhenNoLiveStartPending]). If it
+        // was up, the test behind it is taken again at the end of this
+        // function, to run once the start has settled.
+        val fastPathAlertTakenDown = dismissFastPathAlert()
         liveFeedback = LiveSessionFeedback(
             serviceScope, mediaProjectionController, sourceLang = { Prefs(this@CaptureService).sourceLangId },
             onSlowPass = { slowDisplayId -> maybeShowSlowOcrPrompt(slowDisplayId) },
@@ -1610,6 +1630,10 @@ class CaptureService : Service() {
             // No completion-nulling: cancel() on a completed Job is a no-op,
             // so a stale reference here is harmless by construction.
         }
+        // After [pendingLiveStart] is set, so the request is held for it.
+        if (fastPathAlertTakenDown) {
+            gameAudioRecorderIfInitialized?.onFastPathAlertTakenDownForLiveStart()
+        }
     }
 
     /** The startLive currently suspended in its capture-consent await, if
@@ -1651,6 +1675,60 @@ class CaptureService : Service() {
         val feedback = liveFeedback ?: return grab()
         return feedback.blinkCardForFirstGrab(displayId, source, grab)
     }
+
+    // ── Fast-path alert ──────────────────────────────────────────────────
+
+    /**
+     * Run [action] now, or once the live start in progress has settled:
+     * finished, been abandoned, or been cancelled ([isLiveStartPending]).
+     * For the game-audio recorder's fast-path test and the alert it can put
+     * up ([com.playtranslate.capture.FastPathWatch]).
+     *
+     * Why they wait: a live start with a fresh consent measures what its
+     * stream contains by drawing a pattern on screen and reading it back
+     * ([com.playtranslate.capture.StreamKindProbe]), and an alert's scrim
+     * and card over the pattern leave frames without it, which that probe
+     * counts towards "our windows are not in this stream". Its notes say a
+     * wrong verdict of that kind has no runtime backstop and shows as
+     * overlay churn until live mode is restarted. The consent that begins
+     * such a start is also what starts the recorder, so the two land
+     * together.
+     *
+     * No clock: the wait is the pending start's own Job. Checked again when
+     * it completes, since a newer start may have taken its place, and that
+     * one is waited for in turn. Main thread, like every reader of
+     * [pendingLiveStart].
+     */
+    internal fun runWhenNoLiveStartPending(action: () -> Unit) {
+        val pending = pendingLiveStart?.takeIf { it.isActive }
+        if (pending == null) {
+            action()
+            return
+        }
+        pending.invokeOnCompletion {
+            // Completion runs on whichever thread ended the Job.
+            mainHandler.post { runWhenNoLiveStartPending(action) }
+        }
+    }
+
+    /**
+     * Put the fast-path alert up through the active backend's overlay
+     * controller; true when it is on screen afterwards. Not while a live
+     * start is in progress (see [runWhenNoLiveStartPending]): a reading that
+     * lands then is not shown, and the test is asked for again, which that
+     * same wait holds until the start has settled.
+     */
+    internal fun showFastPathAlert(): Boolean {
+        if (isLiveStartPending) {
+            gameAudioRecorderIfInitialized?.requestFastPathProbe()
+            return false
+        }
+        return CaptureBackendResolver.activeOverlayUi?.showFastPathAlert() == true
+    }
+
+    /** Take the fast-path alert down if it is up; true when it was. */
+    internal fun dismissFastPathAlert(): Boolean =
+        CaptureBackendResolver.activeOverlayUi?.dismissFastPathAlert() == true
 
     // ── Slow-OCR rescue prompt ───────────────────────────────────────────
 
@@ -1883,14 +1961,16 @@ class CaptureService : Service() {
      * `installLiveModeForDisplay` helper.
      *
      * Intentionally does not take a [displayId] — flavor is uniform across
-     * the active display set. The "should this display run InAppOnly?"
-     * question is handled by [Prefs.shouldUseInAppOnlyMode], which
-     * already gates on `captureDisplayIds.size <= 1`. Callers that need
-     * the per-display target collapsing (force `{primary}` for InAppOnly)
-     * do so when computing the target set passed to the mutator.
+     * the active display set. Whether the results go to a page with nothing
+     * over the game is [liveSurface]'s answer, and both of its page answers
+     * hold for one captured display only (the app's page through
+     * [Prefs.shouldUseInAppOnlyMode], which gates on
+     * `captureDisplayIds.size <= 1`; the window's by its own rule). Callers
+     * that need the per-display target collapsing (force `{primary}` for
+     * InAppOnly) do so when computing the target set passed to the mutator.
      */
     private fun desiredFlavor(prefs: Prefs = Prefs(this)): OverlayFlavor {
-        if (Prefs.shouldUseInAppOnlyMode(this)) return OverlayFlavor.IN_APP_ONLY
+        if (liveSurface() != LiveSurface.OVERLAYS) return OverlayFlavor.IN_APP_ONLY
         return when (prefs.overlayMode) {
             OverlayMode.FURIGANA -> OverlayFlavor.FURIGANA
             OverlayMode.TRANSLATION -> OverlayFlavor.TRANSLATION
@@ -1898,6 +1978,27 @@ class CaptureService : Service() {
             // Translation); named so a new mode must say what live does with it.
             OverlayMode.DEFINITIONS, OverlayMode.NONE -> OverlayFlavor.TRANSLATION
         }
+    }
+
+    /**
+     * Where auto-translate's results show now, or would if a session
+     * started now ([LiveSurface]; the rule is the pure [liveSurface] in
+     * ControlsForm.kt). The captured displays are resolved as a start
+     * resolves them (the selection through the backend's shim), so a stale
+     * selection that collapses to one display counts as one. Read at each
+     * use: its inputs (the saved form, the app coming forward on a second
+     * screen, the selection) change under a running session, and
+     * [onLiveSurfaceChanged] is what a change calls.
+     */
+    internal fun liveSurface(): LiveSurface {
+        val prefs = Prefs(this)
+        return liveSurface(
+            targets = CaptureBackendResolver.active()
+                .capturableTargets(this, gameDisplayIds.ifEmpty { setOf(primaryGameDisplayId()) }),
+            windowForm = { prefs.detachedStateForDisplay(it).form == ControlsForm.WINDOW },
+            effectivelyOneScreen = Prefs.effectivelySingleScreen(this),
+            appPageOnly = Prefs.shouldUseInAppOnlyMode(this),
+        )
     }
 
     /**
@@ -2078,7 +2179,7 @@ class CaptureService : Service() {
 
         // 1. Stop removed AND rebuilt modes.
         for (id in toStop + toRebuild) {
-            liveModes.remove(id)?.stop()
+            stopLiveMode(id)
             lastDisplayRotation.remove(id)
         }
 
@@ -2154,7 +2255,7 @@ class CaptureService : Service() {
         if (liveModes.isEmpty()) return
         val ids = liveModes.keys.toList()
         val wasLive = _liveModeState.value == true
-        for (id in ids) liveModes.remove(id)?.stop()
+        for (id in ids) stopLiveMode(id)
         lastDisplayRotation.clear()
         if (wasLive) {
             _liveModeState.value = false
@@ -2336,6 +2437,48 @@ class CaptureService : Service() {
         setLiveDisplays(activeIds)
     }
 
+    /**
+     * An input of [liveSurface] changed under a RUNNING live session: the
+     * controls' saved form (Detach, Minimize, the dock gesture, the window
+     * pulled out of the icon), or the app coming forward or going behind
+     * on a second screen or in split-screen. The same in-place swap as
+     * [onHideGameOverlaysChanged]: the flavor is re-derived and
+     * [setLiveDisplays] rebuilds the instances whose flavor no longer
+     * matches, so the session keeps running and only where it shows changes
+     * (the window's page ⇄ boxes over the game). Its two callers are the
+     * two places those inputs change: the controls' pass
+     * ([OverlayUiController.applyControlsForms], on every pass) and the
+     * app's foreground flag ([MainActivity.isInForeground]'s setter: the
+     * flag flips in the app's resume, after the pass its start ran, and
+     * [reconcileLiveModes] leaves a results-only session alone). So with
+     * nothing to swap it must cost nothing: no-op when not live, and
+     * [setLiveDisplays] returns at once with no structural change.
+     *
+     * After a swap the controls are told ([syncIconState]), which is how
+     * each window's page learns whether the session is still its own: the
+     * flag's flip is not always followed by a change of the controls (in
+     * split-screen the icon already stands in for the window).
+     *
+     * A session that lands in the window's page this way starts that page
+     * as a start does ([beginLiveCapture]): "Searching", and nothing
+     * remembered as delivered. The stream may hold whatever an earlier
+     * session left (the overlay tiers feed it only with the app's page in
+     * view), and the new instance's first result must not be dropped as a
+     * repeat of something the page never showed.
+     */
+    fun onLiveSurfaceChanged() {
+        if (!isLive) return
+        val activeIds = gameDisplayIds.ifEmpty { setOf(primaryGameDisplayId()) }
+        if (!setLiveDisplays(activeIds)) return
+        Log.d(TAG, "onLiveSurfaceChanged: rebuilt for surface=${liveSurface()}")
+        if (isLive && liveSurface() == LiveSurface.WINDOW_PAGE) {
+            _panelState.value = PanelState.Searching
+            livePanelRecord.clear()
+            panelEmissions.clear()
+        }
+        syncIconState()
+    }
+
     /** The game language [observeSourceLanguage] last saw. Main-confined. */
     private var appliedSourceLang: SourceLangId? = null
 
@@ -2455,6 +2598,10 @@ class CaptureService : Service() {
      *  hold-release). With per-display modes, all of them refresh together
      *  since hold pause is global. */
     fun refreshLiveOverlay() {
+        // What a read returns may have changed with no pixel changing (an
+        // OCR engine pick, the furigana filter, the cloud's switch or key):
+        // the reads remembered as empty are asked again.
+        liveNoTextMemos.values.forEach { it.forget() }
         if (!isLive) return
         Log.d(TAG, "REFRESH: refreshLiveOverlay called for ${liveModes.size} mode(s)")
         liveModes.values.forEach { it.refresh() }
@@ -2486,9 +2633,39 @@ class CaptureService : Service() {
      *  would capture and OCR its own text; and the device it appears on is
      *  by definition choking — the decision UI should not compete with
      *  another multi-second pass. Checked at every site that pauses cycles
-     *  for holds, as one derived property so the two pause sources can
-     *  never drift apart. */
-    val livePaused: Boolean get() = holdActive || slowOcrAlert != null
+     *  for holds, as one derived property so the pause sources can never
+     *  drift apart.
+     *
+     *  The fast-path alert ([showFastPathAlert]) pauses them for the first
+     *  of those reasons. It is the active overlay controller's, which clears
+     *  its flag on every path that takes the alert's window down
+     *  ([OverlayUiController.fastPathAlertShowing]). */
+    val livePaused: Boolean
+        get() = holdActive || slowOcrAlert != null ||
+            CaptureBackendResolver.activeOverlayUi?.fastPathAlertShowing == true
+
+    /**
+     * [livePaused], or [displayId]'s session is one whose results show in
+     * the detached window's page and the window is busy
+     * ([OverlayUiController.windowBusy]: the icon standing in for it,
+     * something of ours open over the game, the window moving or typed
+     * in). What the results-only loop asks before every look
+     * ([ReconcilerLiveMode], and its delivery gate in [LiveCycleEngine]).
+     *
+     * Kept apart from [livePaused] on purpose: that one is global and every
+     * tier, the overlay painter and the region flash read it, and none of
+     * them has a window to wait for. Scoped to the window's surface too: a
+     * page left from a window (the app in front on a second screen, the
+     * icon standing in there) must not hold a session that now shows in the
+     * app or over the game.
+     */
+    internal fun livePausedOn(displayId: Int): Boolean =
+        livePaused || (
+            // The cheap read first: a loop held here polls this many times
+            // a second for as long as the user has something open.
+            CaptureBackendResolver.activeOverlayUi?.windowBusy(displayId) == true &&
+                liveSurface() == LiveSurface.WINDOW_PAGE
+            )
 
     /**
      * Common hold-to-preview begin sequence used by the floating icon's hold,
@@ -2843,6 +3020,7 @@ class CaptureService : Service() {
         frameIncludesSystemUi: Boolean = true,
         frameIncludesOwnOverlays: Boolean,
         translate: Boolean = true,
+        noTextMemo: NoTextMemo? = null,
     ): OverlayToolkit.OcrPipelineRead {
         val prefs = Prefs(this)
         val seedWriter: ((Bitmap, OcrManager.OcrResult?) -> Unit)? =
@@ -2886,6 +3064,7 @@ class CaptureService : Service() {
                 blackoutRects = if (frameIncludesOwnOverlays) {
                     CaptureBackendResolver.activeOverlayUi?.ownChromeRects(displayId).orEmpty()
                 } else emptyList(),
+                noTextMemo = noTextMemo,
             )
             // A completed pass — a null result means "nothing to translate",
             // which is also an answer — ends the startup card's narration.
@@ -2914,7 +3093,12 @@ class CaptureService : Service() {
      *  (a stopped pod or a refused key is a cooldown the router reads,
      *  [PtCloudService]), same frame parameters, [translate] included (false
      *  for the furigana tier). Each tier warms for its first read at its
-     *  start ([FrameReaders.warm]). */
+     *  start ([FrameReaders.warm]).
+     *
+     *  A live read whose OCR input is the one the display's last read found
+     *  nothing in, byte for byte, is that answer again without a read
+     *  ([liveNoTextMemos]): a session left on a screen with no text and no
+     *  motion reads it once, where every cycle read it. */
     internal suspend fun runLiveOcrRead(
         raw: Bitmap,
         displayId: Int,
@@ -2926,7 +3110,26 @@ class CaptureService : Service() {
         frameIncludesSystemUi = frameIncludesSystemUi,
         frameIncludesOwnOverlays = frameIncludesOwnOverlays,
         translate = translate,
+        noTextMemo = liveNoTextMemos.getOrPut(displayId) { NoTextMemo() },
     )
+
+    /** Per display, the live tiers' memory of their last read that found
+     *  nothing ([NoTextMemo]), made at a display's first live read. Forgotten
+     *  by [refreshLiveOverlay], the call every change to what a read returns
+     *  ends in (an OCR engine pick, the furigana filter, the cloud's switch
+     *  or key); dropped with its display's live mode ([stopLiveMode]). Main
+     *  thread, like the reads. */
+    private val liveNoTextMemos = HashMap<Int, NoTextMemo>()
+
+    /** Stops [displayId]'s live mode and drops what belongs to it: the one
+     *  way a mode leaves [liveModes]. */
+    private fun stopLiveMode(displayId: Int) {
+        liveModes.remove(displayId)?.stop()
+        liveNoTextMemos.remove(displayId)?.let {
+            Log.i(TAG, "D$displayId ${it.summary()}")
+            it.forget()
+        }
+    }
 
     /**
      * Translate OCR groups and send the result to the in-app panel.
@@ -2990,6 +3193,7 @@ class CaptureService : Service() {
                 ),
                 langContext        = Prefs(this).langContext(),
                 createdAtMs        = capturedAtWallMs,
+                groupTexts         = ocrResult.groups.map { it.text },
             )
         )
         // COMMIT ON DELIVERY: every caller of THIS function delivers what
@@ -3059,6 +3263,7 @@ class CaptureService : Service() {
             backendDisplayName = backendDisplayName,
             ocrProvenance = ocrProvenance,
             langContext = Prefs(this).langContext(),
+            groupTexts = texts.unitTexts,
         ))
     }
 
@@ -3148,9 +3353,18 @@ class CaptureService : Service() {
         return take()?.withGeometry(askedIn)
     }
 
-    /** Persist [raw] to the screenshot cache via the active capture backend. */
-    internal fun captureSaveToCache(raw: Bitmap, displayId: Int): String? =
-        CaptureBackendResolver.active().captureSource?.saveToCache(raw, displayId)
+    /** Persist [raw] to the screenshot cache via the active capture backend:
+     *  one file per display, which this write replaces. Whoever still shows
+     *  a result of an earlier capture of that display is told
+     *  ([OverlayUiController.onCaptureImageSaved]), on the main thread.
+     *  [byCaptureJob] says the writer is the service's one capture job (a
+     *  capture or a re-read, [runFrameCycle]); a hold-to-preview and an
+     *  auto-translate cycle run beside that job and are not it. */
+    internal fun captureSaveToCache(raw: Bitmap, displayId: Int, byCaptureJob: Boolean = false): String? =
+        CaptureBackendResolver.active().captureSource?.saveToCache(raw, displayId)?.also {
+            val tell = { CaptureBackendResolver.activeOverlayUi?.onCaptureImageSaved(displayId, byCaptureJob) }
+            if (Looper.myLooper() == Looper.getMainLooper()) tell() else mainHandler.post { tell() }
+        }
 
     /** Provenance for a panel-emitted live result — the panel presenter's
      *  path to the re-OCR gear (region + source language resolved the same
@@ -3451,7 +3665,7 @@ class CaptureService : Service() {
         var readerTranslations: ReaderTranslations? = null
         try {
             if (!isConfigured) return PipelineOutcome.Failed(NOT_CONFIGURED_MESSAGE)
-            val screenshotPath = captureSaveToCache(raw, displayId)
+            val screenshotPath = captureSaveToCache(raw, displayId, byCaptureJob = true)
 
             val statusBarHeight = statusBarHeightForFrame(displayId, frameIncludesSystemUi)
             val top    = maxOf((raw.height * region.top).toInt(), statusBarHeight)
@@ -3696,6 +3910,7 @@ class CaptureService : Service() {
                     ) else null,
                     langContext         = Prefs(this@CaptureService).langContext(srcId),
                     createdAtMs         = capturedAtWallMs,
+                    groupTexts          = groupTexts,
                 ),
                 // Deferred: keep the SKELETONS — the deferred completion fills
                 // them when the translation finally runs.
@@ -3867,15 +4082,18 @@ class CaptureService : Service() {
     }
 
     /** On-demand translation for a single text string (used by edit overlay,
-     *  drag-sentence, etc.): [GroupTranslator.translateOnce]. */
-    internal suspend fun translateOnce(text: String): GroupTranslation = translator.translateOnce(text)
+     *  drag-sentence, etc.), in view of [screenText] where its caller carried
+     *  one beside it: [GroupTranslator.translateOnce]. */
+    internal suspend fun translateOnce(text: String, screenText: String? = null): GroupTranslation =
+        translator.translateOnce(text, screenText)
 
     /** [translateOnce] under an EXPLICIT pair ([GroupTranslator.translateOnce]). */
     internal suspend fun translateOnce(
         text: String,
         sourceLangId: SourceLangId,
         targetLang: String,
-    ): GroupTranslation = translator.translateOnce(text, sourceLangId, targetLang)
+        screenText: String? = null,
+    ): GroupTranslation = translator.translateOnce(text, sourceLangId, targetLang, screenText)
 
     /**
      * Run the machine translation a deferred capture skipped ([PendingTranslation])
@@ -3973,22 +4191,27 @@ class CaptureService : Service() {
      *
      * Triggered automatically by:
      *  - [setLiveDisplays] when the empty↔non-empty boolean transitions
-     *  - PlayTranslateAccessibilityService.installFloatingIconForDisplay /
-     *    hideFloatingIconForDisplay (every per-display add/remove)
+     *  - OverlayUiController's installs and removals of a display's
+     *    floating controls, the icon or the detached window (every
+     *    per-display add/remove; a change of form puts the new one up
+     *    before the old one goes, so it is never seen as none)
      */
     fun updateForegroundState() {
-        val iconShowing = CaptureBackendResolver.activeOverlayUi?.hasAnyFloatingIcon == true
+        val controlsShowing = CaptureBackendResolver.activeOverlayUi?.hasControlsOnScreen == true
 
         // Stop live mode if the user can no longer see or manage it.
         if (isLive) {
-            val shouldStop = if (isInAppOnly) {
+            val shouldStop = if (isInAppOnly && liveSurface() != LiveSurface.WINDOW_PAGE) {
                 // In-App Only: results only visible while app is in foreground
                 !MainActivity.isInForeground
             } else {
-                // Overlay modes: stop if no control surface at all (no icon, no app)
-                !iconShowing && !MainActivity.isInForeground
+                // Overlay modes, and a results-only session whose page is
+                // the detached window's (the window, or the icon standing in
+                // for it, is its control surface): stop if there is no
+                // control surface at all (no icon, no window, no app).
+                !controlsShowing && !MainActivity.isInForeground
             }
-            Log.v(TAG, "updateForegroundState: isLive=true iconShowing=$iconShowing isInForeground=${MainActivity.isInForeground} isInAppOnly=$isInAppOnly shouldStop=$shouldStop")
+            Log.v(TAG, "updateForegroundState: isLive=true controlsShowing=$controlsShowing isInForeground=${MainActivity.isInForeground} isInAppOnly=$isInAppOnly shouldStop=$shouldStop")
             if (shouldStop) {
                 Log.w(TAG, "updateForegroundState: stopping live (no visible surface)")
                 stopLive()
@@ -4004,7 +4227,7 @@ class CaptureService : Service() {
         // foreground service (Android 14+). A one-shot capture
         // (MediaProjectionCaptureSource.requestClean) can acquire consent and
         // leave the projection warm with neither live mode nor a floating icon
-        // up — iconShowing || isLive alone would then stopForeground() out
+        // up — controlsShowing || isLive alone would then stopForeground() out
         // from under an active projection and the system would tear it down.
         //
         // mediaProjectionActivated: foreground status follows the SESSION, not
@@ -4021,7 +4244,7 @@ class CaptureService : Service() {
         // ([CaptureBackendResolver.reresolve]) both clear the flag BEFORE
         // their hide cascades, so the genuine end-of-session demote still
         // reaches stopForeground.
-        if (iconShowing || isLive || mediaProjectionController.hasConsent ||
+        if (controlsShowing || isLive || mediaProjectionController.hasConsent ||
             mediaProjectionActivated
         ) {
             promoteOrDefer()

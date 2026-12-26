@@ -79,7 +79,9 @@ interface TranslationBackend {
      *  user has LLM context enabled: shorts ride the LLM batch so
      *  context-sensitive one-worders (dialogue choices) keep their context.
      *  On-device LLMs stay false — their templates hardcode context OFF for
-     *  prefill latency. */
+     *  prefill latency. DeepL stays false too, though it sends the same
+     *  recent lines in its request's `context`: the bypass was decided for
+     *  the LLMs, and nobody has decided it for DeepL. */
     val providesLlmContext: Boolean get() = false
 
     /** Synchronous gate that excludes a backend from the waterfall when
@@ -87,6 +89,17 @@ interface TranslationBackend {
      *  reachability is intentionally NOT checked here — try-and-catch is
      *  the source of truth for online failure modes. */
     fun isUsable(source: String, target: String): Boolean
+
+    /** Whether the backend could translate the pair if asked now, whatever
+     *  its switch says: it is set up (a key where it takes one, its model
+     *  on the device) and takes the pair. What [isUsable] is without the
+     *  switch, so a backend with one states this and derives [isUsable]
+     *  from it; the default is for a backend with no switch of its own.
+     *  The gate of a run the user asked this one service for
+     *  ([TranslationBackendRegistry.translateWith]) and of the list they
+     *  pick it from ([TranslationBackendRegistry.setUpFor]). A cooldown has
+     *  no say here either. */
+    fun isSetUpFor(source: String, target: String): Boolean = isUsable(source, target)
 
     /** Translate [text] from [source] to [target]. Throws on any failure;
      *  the waterfall falls through to the next backend on exception. */

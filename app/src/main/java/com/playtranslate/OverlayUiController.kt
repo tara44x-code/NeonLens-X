@@ -32,12 +32,19 @@ import com.playtranslate.ocr.registry.ocrLabel
 import com.playtranslate.ocr.registry.selectionToken
 import com.playtranslate.overlay.OverlayEnvironment
 import com.playtranslate.overlay.OverlayHost
+import com.playtranslate.overlay.OwnActivities
 import com.playtranslate.overlay.OverlayPlacement
 import com.playtranslate.ui.CaptureOverlaySettingsActivity
 import com.playtranslate.ui.CaptureOverlayWindow
 import com.playtranslate.ui.DimController
+import com.playtranslate.ui.DetachedPage
+import com.playtranslate.ui.DetachedWindow
+import com.playtranslate.ui.DetachedWindowGeometry
 import com.playtranslate.ui.DragLookupController
+import com.playtranslate.ui.IconDock
 import com.playtranslate.ui.FloatingIconMenu
+import com.playtranslate.ui.QuickSetting
+import com.playtranslate.ui.IconDiscFootprint
 import com.playtranslate.ui.GrowthLimits
 import com.playtranslate.ui.LanguageSetupActivity
 import com.playtranslate.ui.OcrPicker
@@ -52,6 +59,7 @@ import com.playtranslate.ui.WorkspaceHost
 import com.playtranslate.ui.WorkspacePage
 import com.playtranslate.ui.SonarPingIntroView
 import com.playtranslate.ui.TextBox
+import com.playtranslate.ui.twoScreenMode
 import com.playtranslate.ui.TranslationErrorPills
 import com.playtranslate.ui.TranslationOverlayView
 import com.playtranslate.ui.TranslationServicesActivity
@@ -181,10 +189,23 @@ class OverlayUiController(
     /** Whether two screens' capture [id] is still on its way to the game display. */
     internal fun appCaptureOnItsWayForTest(id: Long): Boolean = appCapture?.id == id
 
-    /** A capture result stashed when the overlay's word lens opened the in-app
-     *  detail screen, so a user-initiated back from that screen re-shows the panel.
-     *  Discarded by ANY teardown (new capture, menu, hideAll, destroy) and after
-     *  [reshowStalenessMs], so it never re-shows unexpectedly. */
+    /** [displayId]'s detached window, if it is up. */
+    internal fun detachedWindowForTest(displayId: Int): DetachedWindow? = windowHandles[displayId]
+
+    /** [displayId]'s detached page, if it has one (the window up or not). */
+    internal fun detachedPageForTest(displayId: Int): DetachedPage? = detachedPages[displayId]
+
+    /** The display of a capture into a detached window still on its way, or -1. */
+    internal val windowCaptureDisplayIdForTest: Int get() = windowCapture?.displayId ?: -1
+
+    /** A capture result stashed when the sheet's word lens or a Words row
+     *  opened the word's detail as an Activity (where the floating workspace
+     *  cannot open), so a user-initiated back from that screen shows a sheet
+     *  again, rebuilt from it. Discarded by ANY teardown (new capture, menu,
+     *  hideAll, destroy) and after [reshowStalenessMs], so it never re-shows
+     *  unexpectedly: an Activity left by Home or Recents says nothing, and
+     *  the clock is what bounds that. A page of the workspace stashes
+     *  nothing: the sheet itself steps aside for it ([stepSheetAside]). */
     private var pendingReshow: PendingReshow? = null
     /** Max age of a [pendingReshow] before a return is treated as too stale to re-show. */
     private val reshowStalenessMs = 30_000L
@@ -197,9 +218,9 @@ class OverlayUiController(
         val region: RegionEntry,
         val stashedAtMs: Long,
         /** The Ask section's finished answer about [result], if it had one:
-         *  it comes back with the result. A question still in flight is not
-         *  kept (its request ended with the sheet). */
-        val askAnswer: com.playtranslate.ask.AskState.Answered? = null,
+         *  it comes back with the result, shelved if it was. A question
+         *  still in flight is not kept (its request ended with the sheet). */
+        val askAnswer: com.playtranslate.ask.CarriedAnswer? = null,
     )
 
     /** The floating workspace while showing (single-screen). Single instance —
@@ -246,6 +267,8 @@ class OverlayUiController(
             // handles rather than hold zombies (notifying the app's page),
             // and give the game screen back.
             endCaptures(CaptureTakeover.DISPLAY_GONE, setOf(displayId))
+            // The fast-path alert's window died with its display too.
+            if (fastPathAlertDisplayId == displayId) dismissFastPathAlert()
             reconcileFloatingIcons()
         }
         override fun onDisplayChanged(displayId: Int) {
@@ -273,6 +296,12 @@ class OverlayUiController(
             // editor's chrome, the pills) against the display as it is now.
             // Not gated: it touches only the windows this host holds, and a
             // host with none does nothing.
+            // A move or resize of the detached window ends first where the
+            // display is really another shape: its frame belongs to the old
+            // geometry, and a window a gesture owns is not laid out. A
+            // report with nothing behind it (a refresh-rate switch) leaves
+            // the gesture alone ([DetachedWindow.onDisplayChanged]).
+            windowHandles[displayId]?.onDisplayChanged()
             overlayHost.onDisplayChanged(displayId)
             if (isActiveController) {
                 // A drag session ends: its lens window, screenshot and finger
@@ -308,6 +337,9 @@ class OverlayUiController(
         hideTranslationOverlay = { hideTranslationOverlay() },
         onRegionSelected = { id, region -> handleRegionSelection(id, region) },
         onRegionCleared = { id -> clearRegionForDisplay(id) },
+        // The region editor needs the whole game in view: the icon stands
+        // in for a detached window while it is open ([shownFormOn]).
+        onRegionEditorChanged = { applyControlsForms() },
     )
 
     // ── Floating icon registry ───────────────────────────────────────────
@@ -339,7 +371,30 @@ class OverlayUiController(
 
     private val iconHandles: MutableMap<Int, FloatingIconHandle> = mutableMapOf()
 
-    /** The displays that hold a floating icon now, as a snapshot: what the
+    /** Per-display detached windows: the controls' other form
+     *  ([ControlsForm.WINDOW]). Once a reconcile has settled a display holds
+     *  an icon or a window, never both ([reconcileFloatingIcons]). */
+    private val windowHandles: MutableMap<Int, DetachedWindow> = mutableMapOf()
+
+    /** Per-display results page of the detached window. It outlives the
+     *  window's view: the icon standing in for the window takes the window
+     *  down and leaves the page, with its result, for the window that comes
+     *  back. A page belongs to a display whose controls are saved as the
+     *  window and are allowed on screen; anything else drops it
+     *  ([dropDetachedPage]). */
+    private val detachedPages: MutableMap<Int, DetachedPage> = mutableMapOf()
+
+    /** A capture into a detached window on its way: its clean frame is not
+     *  in yet, so its page has not changed. One at a time, as the service
+     *  holds one capture job. */
+    private class WindowCapture(val displayId: Int) {
+        var setup: Job? = null
+    }
+
+    private var windowCapture: WindowCapture? = null
+
+    /** The displays that hold the floating controls now, as the icon or as
+     *  the detached window, as a snapshot: what the
      *  log export prints beside the resolved capture targets
      *  ([com.playtranslate.diagnostics.DisplayDiag]), since the two differ
      *  whenever [reconcileFloatingIcons] returns before installing (the
@@ -347,7 +402,7 @@ class OverlayUiController(
      *  not turned on). [iconHandles] is main-thread confined and the export
      *  reads off it; a read that races a mutation fails, which the export
      *  tolerates by leaving the block out (Codex review, 2026-10-14). */
-    val floatingIconDisplayIds: Set<Int> get() = iconHandles.keys.toSet()
+    val floatingIconDisplayIds: Set<Int> get() = (iconHandles.keys + windowHandles.keys).toSet()
 
     // ── Sonar-ping intro ─────────────────────────────────────────────────
     //
@@ -365,8 +420,13 @@ class OverlayUiController(
 
     private val activeSonarIntros: MutableMap<Int, SonarPingIntroView> = mutableMapOf()
 
-    /** True iff at least one floating icon is currently registered. */
-    val hasAnyFloatingIcon: Boolean get() = iconHandles.isNotEmpty()
+    /** True iff the floating controls are on screen on some display, as the
+     *  icon or as the detached window. This is what "PlayTranslate can be
+     *  reached over the game" reads everywhere it is asked: the hotkeys'
+     *  gate, the service's foreground state, the session restores and the
+     *  kill notice. None of them may ask for the icon alone, or they would
+     *  all read "off" with a window up. */
+    val hasControlsOnScreen: Boolean get() = iconHandles.isNotEmpty() || windowHandles.isNotEmpty()
 
     fun setIconsLoading(loading: Boolean) {
         iconHandles.values.forEach { it.icon.showLoading = loading }
@@ -376,8 +436,34 @@ class OverlayUiController(
         iconHandles.values.forEach { it.icon.degraded = degraded }
     }
 
+    /** Auto-translate is running or not: every control says so, the icon by
+     *  its colour and the detached window by its Auto button, and each
+     *  window's page follows the session that is its own ([syncLivePages]).
+     *  The service calls it at every start and stop, whenever controls go
+     *  up or come down, and after a running session changed where it shows
+     *  ([CaptureService.syncIconState]). */
     fun setIconsLiveMode(liveMode: Boolean) {
         iconHandles.values.forEach { it.icon.liveMode = liveMode }
+        windowHandles.values.forEach { it.autoRunning = liveMode }
+        syncLivePages()
+    }
+
+    /**
+     * Each detached page follows the running session whose results are its
+     * window's ([LiveSurface.WINDOW_PAGE], and the session captures that
+     * page's display), and follows none otherwise
+     * ([DetachedPage.followLive], which does nothing when told what it
+     * already does). Run wherever the answer can change: a session starting
+     * or stopping, controls going up or down and a session's surface
+     * swapped ([setIconsLiveMode]), and the controls' own pass
+     * ([applyControlsForms]). A page goes
+     * on following while the icon stands in for its window: the session is
+     * still the window's, waiting for it.
+     */
+    private fun syncLivePages() {
+        val svc = CaptureService.instance
+            ?.takeIf { it.isLive && it.liveSurface() == LiveSurface.WINDOW_PAGE }
+        for ((id, page) in detachedPages) page.followLive(svc?.takeIf { it.isLiveOn(id) })
     }
 
     fun setIconsGlyph(glyph: FloatingOverlayIcon.Glyph) {
@@ -811,15 +897,63 @@ class OverlayUiController(
 
     /**
      * Screen rects of this app's own chrome on [displayId] that a raw frame
-     * of that display can contain: the floating icon, the transient pill
+     * of that display can contain: the floating icon, or the detached
+     * window that is the controls' other form, the transient pill
      * ([showNoTextPill]: no text, a failure, "Translating from …") and the
      * translation-error pills. The OCR sites black these out of frames
      * stamped `includesOwnOverlays`, and the pinhole mode leaves them out of
      * its change gate and its pinhole sampling. Read live, main thread.
+     *
+     * The window's rect is what lets an auto-translate whose results show
+     * in its page read raw frames of the whole screen, with the window
+     * never blanked for a read ([LiveSurface.WINDOW_PAGE]): the page's own
+     * text, the last result among it, is not read back as the game's. The
+     * rect is where the window stands when the OCR starts, a moment after
+     * the frame was taken, so that loop takes no frame while the window is
+     * moving ([windowBusy]). What the window opens over the game (a menu,
+     * the lens, a page, an alert) has no rect here: the loop waits while
+     * one is up.
      */
     fun ownChromeRects(displayId: Int): List<Rect> =
-        listOfNotNull(getFloatingIconRect(displayId), noTextPillRect(displayId)) +
-            errorPills.screenRects(displayId)
+        listOfNotNull(
+            getFloatingIconRect(displayId),
+            windowHandles[displayId]?.screenRect(),
+            noTextPillRect(displayId),
+        ) + errorPills.screenRects(displayId)
+
+    /**
+     * An auto-translate whose results show in [displayId]'s detached
+     * window ([LiveSurface.WINDOW_PAGE]) waits: something other than the
+     * game and the window standing still is on that display, or the window
+     * is not there.
+     *  - The icon is standing in for the window (one of our own screens in
+     *    front, the region editor): the session is still the window's and
+     *    goes on when it is back. Reading meanwhile would read our own
+     *    screen, blacked out of the frame, as a screen with nothing on it;
+     *    a blackout that lasts is reported as an app that blocks capture.
+     *  - The user is working in something opened over the game
+     *    ([OverlayHost.hasContentWindowOn]: the window's menu or text-size
+     *    picker, the word lens, a word's page, an Anki editor, a language
+     *    picker, an alert). Its text is not the game's, and the result it
+     *    is about must not be replaced under it.
+     *  - The window is moving or being typed in ([DetachedWindow.busy]).
+     *
+     * On single-app recording none of these is in a frame; the wait is the
+     * same there, so what the user sees does not depend on how the screen
+     * is shared. The loop polls this, as it polls a hold
+     * ([CaptureService.livePausedOn]).
+     */
+    fun windowBusy(displayId: Int): Boolean {
+        val window = windowHandles[displayId] ?: return true
+        return window.busy || overlayHost.hasContentWindowOn(displayId)
+    }
+
+    /** Every display's floating icon as it stands painted right now
+     *  ([FloatingOverlayIcon.paintedDisc]), for a card's frame to be read
+     *  against ([com.playtranslate.ui.GamePicture]); an icon a gesture or a
+     *  glide owns is left out. Main thread. */
+    fun floatingIconDiscs(): List<IconDiscFootprint> =
+        iconHandles.values.mapNotNull { it.icon.paintedDisc() }
 
     /** The transient pill's rect on [displayId] while it is up there and laid
      *  out. "Translating from …" goes up as the restarted session takes its
@@ -1055,7 +1189,8 @@ class OverlayUiController(
      *  game display gets a window of its own ([CaptureOverlayWindow]: the
      *  layer and the mode pill). Deliberately NOT in
      *  [translationOverlayHandles]: live cycles must never adopt or replace
-     *  it, and its teardown must notify the app so its row refreshes. */
+     *  it, and its teardown must notify the app so its Show on screen
+     *  refreshes. */
     private var captureWindow: CaptureOverlayWindow? = null
     private var captureWindowDisplayId = -1
     private var captureWindowWm: WindowManager? = null
@@ -1109,8 +1244,9 @@ class OverlayUiController(
     private var captureWindowOnDismissed: (() -> Unit)? = null
 
     /** The showing window's mode-changed notification
-     *  ([switchCaptureWindowMode]): the page shows the window's mode in its
-     *  row and re-reads it from [capturePresentationMode] on this poke. */
+     *  ([switchCaptureWindowMode]): the page re-reads the window's mode from
+     *  [capturePresentationMode] on this poke (its Show on screen, and the
+     *  deferred translation chips in Translations need). */
     private var captureWindowOnModeChanged: (() -> Unit)? = null
 
     /** Whether the capture's window is owned (shown): THE truth the results
@@ -1126,10 +1262,12 @@ class OverlayUiController(
 
     /**
      * Present a capture's [data] (read in [sourceLangId]) over [displayId]
-     * for the app's results page, in the capture's overlay mode, or in
-     * [modeOverride] when the capture asked for one (tap-to-lookup's
-     * Definitions), which is never written to the setting. Nothing is
-     * created in None, nothing when the mode has nothing to draw from the
+     * for the app's results page, in [modeOverride] when the capture asked
+     * for one (tap-to-lookup's Definitions), which is never written to the
+     * setting, else in the capture's overlay mode as two screens read it
+     * ([twoScreenMode]: a remembered None reads as auto-translate's mode,
+     * Show on screen being what keeps the overlay off there). Nothing is
+     * created for an override of None, nothing when the mode has nothing to draw from the
      * data (translations whose every box came back blank), nothing for a
      * capture read in a language other than the game's now
      * ([CaptureTakeover.LANGUAGE_CHANGE]), and nothing for one whose frame
@@ -1137,8 +1275,8 @@ class OverlayUiController(
      * ([OneShotOverlayData.frameGeometry]). With [captureId] the page puts up
      * the capture of that id as it lands ([beginAppCapture]), and nothing
      * when something has taken the game screen since it started
-     * ([endCaptures]); without, the user asked (the page's row), and nothing
-     * is checked. The game screen
+     * ([endCaptures]); without, the user asked (the page's Show on screen),
+     * and nothing is checked. The game screen
      * is the capture's now: a running auto-translate stops first, as a
      * capture stops it; the paint is never refused for it and no pref is
      * written. [screenshotPath] and [capturedAtMs] are the frame the
@@ -1161,14 +1299,14 @@ class OverlayUiController(
     ): Boolean {
         val prefs = Prefs(context)
         // The page keeps a result through a change of the game language,
-        // which ended its window; a pick on its row would otherwise put it
+        // which ended its window; its Show on screen would otherwise put it
         // back up, with cards that look its words up in the new language.
         if (sourceLangId != null && sourceLangId != prefs.sourceLangId) return false
         // The display turned or changed size since the frame was asked for:
         // its boxes may belong to the old layout and would sit over other
         // text (in Definitions a tap would open another word), whether the
-        // capture lands after the turn or the page's row asks again after the
-        // turn took its window down (dropReconfiguredCaptureWindow). The
+        // capture lands after the turn or the page's Show on screen asks again
+        // after the turn took its window down (dropReconfiguredCaptureWindow). The
         // result stays on the page, and the display turning back lets it up.
         val frameGeometry = data.frameGeometry
         if (frameGeometry != null && frameGeometry != context.displayGeometryOf(displayId)) return false
@@ -1183,7 +1321,9 @@ class OverlayUiController(
         // A sheet from a one-screen capture (the app came to the front on a
         // second screen since): the app's page is the panel now.
         endCaptures(CaptureTakeover.APP_CAPTURE)
-        val mode = modeOverride ?: prefs.overlayModeFor(OverlaySurface.CAPTURE)
+        val mode = twoScreenMode(
+            modeOverride, prefs.overlayModeFor(OverlaySurface.CAPTURE), prefs.overlayModeFor(OverlaySurface.LIVE),
+        )
         if (mode == OverlayMode.NONE) return false
         CaptureService.instance?.let { svc ->
             if (svc.isLive || svc.isLiveStartPending) svc.stopLive()
@@ -1197,6 +1337,7 @@ class OverlayUiController(
             displayCtx, wm, overlayHost, displayId, scope, prefs,
             onDismissRequested = { dismissCapturePresentation() },
             onNothingToShow = { dismissCapturePresentation() },
+            onModePicked = { pickCaptureMode(it) },
         )
         window.bind(data, sourceLangId, mode, screenshotPath, capturedAtMs)
         if (window.showsNothing) {
@@ -1256,21 +1397,30 @@ class OverlayUiController(
         if (window.showsNothing) dismissCapturePresentation()
     }
 
-    /** The results page's row picked [mode]: the pref is written and a
-     *  showing window re-flavors in place ([switchCaptureWindowMode]). With
-     *  no window up only the pref moves; the page presents its own data
-     *  next. */
-    fun setCaptureMode(mode: OverlayMode) {
-        Prefs(context).captureOverlayMode = mode
+    /** The window's mode pill picked [mode]. A mode it paints is written,
+     *  as a pick on the one-screen sheet's pill writes it, and the window
+     *  re-flavors in place ([switchCaptureWindowMode]). None is two screens'
+     *  "nothing over the game", which is Show on screen off: the switch goes
+     *  off, so later captures stay down too, and the window goes; the
+     *  remembered mode stays, the one Show on screen turned back on puts up,
+     *  and the one-screen sheet's own. */
+    private fun pickCaptureMode(mode: OverlayMode) {
+        val prefs = Prefs(context)
+        if (mode == OverlayMode.NONE) {
+            prefs.dualScreenShowOnScreen = false
+            dismissCapturePresentation()
+            return
+        }
+        prefs.captureOverlayMode = mode
         switchCaptureWindowMode(mode)
     }
 
-    /** Re-flavor the showing window to [mode] in place, for the row's pick
-     *  and for tap-to-lookup's switch alike: its key focus follows the mode,
-     *  a mode with nothing to draw (None by definition) takes it down, and
-     *  otherwise the page is told, since its row shows the window's mode and
-     *  a switch it did not make would leave the row on the old one. No-op
-     *  with none up. */
+    /** Re-flavor the showing window to [mode] in place, for the pill's pick
+     *  of a mode it paints and for tap-to-lookup's switch alike: its key
+     *  focus follows the mode, a mode with nothing to draw from the capture
+     *  takes it down, and otherwise the page is told, since a switch it did
+     *  not make can need the deferred translation (chips in Translations).
+     *  No-op with none up. */
     private fun switchCaptureWindowMode(mode: OverlayMode) {
         val window = captureWindow ?: return
         window.setMode(mode)
@@ -1424,32 +1574,35 @@ class OverlayUiController(
         // Snapshot before mutating — tear down icons on displays not wanted
         // (deselected, disconnected, or the fallback once a selected display
         // is connected).
-        val staleIds = iconHandles.keys.filter { it !in wanted }
-        for (id in staleIds) hideFloatingIconForDisplay(id, "reconcile_remove", endsCapture = false)
+        val staleIds = (iconHandles.keys + windowHandles.keys).filter { it !in wanted }
+        for (id in staleIds) hideControlsForDisplay(id, "reconcile_remove", endsCapture = false)
 
+        // Each wanted display shows its form ([showFormOn]).
         var installedAny = false
         for (id in wanted) {
-            if (id in iconHandles) continue
             val display = dm.getDisplay(id) ?: continue
-            if (connected.isEmpty()) {
+            if (connected.isEmpty() && id !in iconHandles && id !in windowHandles) {
                 Log.i(
                     TAG,
                     "reconcile: selection ${prefs.captureDisplayIds} names no connected display; " +
-                        "icon on fallback display $id",
+                        "controls on fallback display $id",
                 )
             }
-            if (installFloatingIconForDisplay(display, prefs, freshAppearance)) installedAny = true
+            if (showFormOn(display, prefs, freshAppearance)) installedAny = true
         }
+        // Docked, or no longer a capture display, a display's page goes.
+        dropPagesNoLongerOwed(prefs, wanted)
         // The translation-error pills live on a captured display: one that
         // left the capture set (deselected, or gone) takes them with it, and
         // each shows again at its next failure where capture is.
         errorPills.displayId?.let { id ->
-            if ((id !in target && id !in iconHandles) || dm.getDisplay(id) == null) {
+            if ((id !in target && id !in iconHandles && id !in windowHandles) || dm.getDisplay(id) == null) {
                 errorPills.withdrawFrom(id)
             }
         }
-        // Once per reconcile, not per display, and only when an icon actually
-        // landed as a fresh appearance the user asked for.
+        // Once per reconcile, not per display, and only when controls (the
+        // icon, or the window where that is the saved form) actually landed
+        // as a fresh appearance the user asked for.
         if (installedAny && freshAppearance && userSummoned && !isMediaProjection) onFreshAccessibilityPlacement()
     }
 
@@ -1490,7 +1643,8 @@ class OverlayUiController(
     }
 
     /**
-     * Placement prompt: a floating icon has just made a fresh appearance on
+     * Placement prompt: the controls (the floating icon, or the window where
+     * that is the saved form) have just made a fresh appearance on
      * the accessibility backend and the Anki game-audio feature is on, but
      * the MediaProjection consent the recorder rides on is not held — ask for
      * it now. The recorder never prompts
@@ -1526,7 +1680,7 @@ class OverlayUiController(
      */
     private fun promptGameAudioConsentIfMissing(svc: CaptureService) {
         if (!GameAudioGate.wouldRunGivenConsent(context, svc.mediaProjectionControllerIfInitialized)) return
-        Log.i(TAG, "summoned icon placement with game audio unarmed: requesting screen-record consent")
+        Log.i(TAG, "summoned controls placement with game audio unarmed: requesting screen-record consent")
         svc.requestAudioCaptureConsent()
     }
 
@@ -1640,30 +1794,55 @@ class OverlayUiController(
             // the session running; pausing it would resume it when the lens
             // closes, undoing the stop.
             var holdStoppedLive = false
+            // A drag's action is latched at its start, as a hold's is, so
+            // its other legs go to the action that began. Pulling the
+            // window out needs somewhere the window can show: where it
+            // cannot, the drag is the lens.
+            var draggedAction = DragAction.DEFAULT
             icon.onDragStart = {
                 ensureService()
-                when (prefs.iconDragAction) {
-                    DragAction.LOOKUP_WORDS -> {
-                        // Hide the region preview so the user can see game
-                        // text while dragging, and pause live mode while
-                        // dragging for definitions, unless this drag's hold
-                        // just stopped it.
-                        val stoppedByHold = holdStoppedLive
-                        holdStoppedLive = false
-                        // A capture still on its way here would come up over
-                        // the lens: it never does, and the lens takes over
-                        // what it paused.
-                        endCaptures(CaptureTakeover.LENS_START, setOf(displayId), heir = dragPause)
-                        dragPause.begin(pauseLive = !stoppedByHold)
-                        controller.onDragStart()
+                draggedAction = prefs.iconDragAction.takeUnless {
+                    it == DragAction.PULL_OUT_WINDOW && !offersDetach(displayId)
+                } ?: DragAction.DEFAULT
+                // Either drag hides the region preview and pauses live mode
+                // while it lasts (the lens to show game text, the window
+                // because auto-translate would read it), unless this drag's
+                // hold just stopped it. A capture still on its way here
+                // would come up over what the drag shows: it never does,
+                // and the drag takes over what it paused.
+                val stoppedByHold = holdStoppedLive
+                holdStoppedLive = false
+                endCaptures(CaptureTakeover.LENS_START, setOf(displayId), heir = dragPause)
+                dragPause.begin(pauseLive = !stoppedByHold)
+                when (draggedAction) {
+                    DragAction.LOOKUP_WORDS -> controller.onDragStart()
+                    // The window comes up with the first step, which says
+                    // where the finger is ([pullTo]).
+                    DragAction.PULL_OUT_WINDOW -> Unit
+                }
+            }
+            icon.onDragMove = { rawX, rawY ->
+                when (draggedAction) {
+                    DragAction.LOOKUP_WORDS -> controller.onDragMove(rawX, rawY)
+                    DragAction.PULL_OUT_WINDOW -> pullTo(display, rawX, rawY)
+                }
+            }
+            icon.onDragEnd = {
+                when (draggedAction) {
+                    DragAction.LOOKUP_WORDS -> controller.onDragEnd()
+                    DragAction.PULL_OUT_WINDOW -> {
+                        endPull(displayId)
+                        // Straight to its slot: the icon never left it.
+                        true
                     }
                 }
             }
-            // The move / end / cancel legs route to the lens unconditionally:
-            // it is the only drag candidate (see DragAction).
-            icon.onDragMove = { rawX, rawY -> controller.onDragMove(rawX, rawY) }
-            icon.onDragEnd = { controller.onDragEnd() }
-            icon.onDragCancel = { controller.cancelDrag() }
+            icon.onDragCancel = {
+                when (draggedAction) {
+                    DragAction.LOOKUP_WORDS -> controller.cancelDrag()
+                    DragAction.PULL_OUT_WINDOW -> cancelPull(displayId)
+                }
+            }
             // The icon's drag visuals (window at the finger, ring) come up in
             // the same step as the lens, never before the drag's clean
             // capture is in hand: see FloatingOverlayIcon.dragVisualsRevealed.
@@ -1888,9 +2067,9 @@ class OverlayUiController(
     /** The sonar intro's layout ([OverlayPlacement.Placed]), run by the host
      *  whenever it lays the display out: the window centred vertically on
      *  the icon's centre and, horizontally, on its dock line (its window's
-     *  centre: the display edge, or inboard of what covers the icon there,
-     *  [FloatingOverlayIcon.layoutAtRest]); the anchor inside the view is at
-     *  view-x = (width - 28dp) for RIGHT or 28dp for LEFT, which lines the
+     *  centre: the display edge, or inboard of what the icon docks beside
+     *  there, [FloatingOverlayIcon.layoutAtRest]); the anchor inside the view
+     *  is at view-x = (width - 28dp) for RIGHT or 28dp for LEFT, which lines the
      *  carrier up exactly with the icon's docked compact-mode position. Read
      *  from the display's current icon, so it follows an icon re-raised
      *  under it. The y is not clamped: the carrier must sit on the icon. */
@@ -2012,20 +2191,562 @@ class OverlayUiController(
         tearDownSonarIntroForDisplay(displayId)
         val handle = iconHandles.remove(displayId) ?: return
         Log.i(TAG, "hideFloatingIcon[$displayId]: $reason")
+        // A window its drag was pulling out goes with it: a window taken
+        // down mid-gesture never hears the finger lift.
+        dropPull(displayId)
         handle.dragController.destroy()
         if (endsCapture) handle.dragPause.drop() else handle.dragPause.settle(resumeLive = true)
         handle.icon.destroy()
         overlayHost.removeOverlayWindow(handle.icon)
-        // A parked placement prompt belongs to the appearance that armed it.
-        if (iconHandles.isEmpty()) placementPromptPending = false
-        // No icon on screen: whatever removed the last one (Turn Off, Hide
-        // for Now, a Recents swipe, a backend swap, a graceful service end)
-        // ends what the persisted session record stands for. A kill never
-        // reaches here, which is exactly how the record outlives one.
-        if (iconHandles.isEmpty()) com.playtranslate.capture.SessionMarker.markOff(context)
+        onControlsRemoved()
+    }
 
+    /** One display's controls went, icon or window. With none left on any
+     *  display, whatever removed the last (Turn Off, Hide for Now, a Recents
+     *  swipe, a backend swap, a graceful service end) ends what the persisted
+     *  session record stands for; a kill never reaches here, which is exactly
+     *  how the record outlives one. A swap of forms never passes through
+     *  here with none left: the new form is up before the old one goes
+     *  ([reconcileFloatingIcons]). */
+    private fun onControlsRemoved() {
+        if (!hasControlsOnScreen) {
+            // A parked placement prompt belongs to the appearance that armed it.
+            placementPromptPending = false
+            com.playtranslate.capture.SessionMarker.markOff(context)
+        }
         CaptureService.instance?.updateForegroundState()
         CaptureService.instance?.syncIconState()
+    }
+
+    // ── The detached window ──────────────────────────────────────────────
+
+    /**
+     * The form [displayId]'s controls show now ([shownControlsForm]): the
+     * saved form, with the icon standing in for the window wherever the
+     * window cannot be. [showFormOn] makes it so: for every capture display
+     * from [reconcileFloatingIcons], and for the displays with controls up
+     * whenever one of the inputs changes ([applyControlsForms]): the saved
+     * form ([detachControls], [dockControls], [dockWindowsForLiveStart]),
+     * one of our own screens coming or going ([OwnActivities]; MainActivity's
+     * resume also reconciles) and the region editor opening or closing
+     * ([regionController]).
+     */
+    private fun shownFormOn(displayId: Int, prefs: Prefs): ControlsForm = shownControlsForm(
+        saved = prefs.detachedStateForDisplay(displayId).form,
+        effectivelyOneScreen = effectivelySingleScreen(),
+        ownActivityInFront = OwnActivities.anyOn(displayId),
+        regionEditorOpen = regionController.regionEditorDisplayId == displayId,
+    )
+
+    /**
+     * Make [display] show its form ([shownFormOn]). A display already
+     * showing it is left alone, so a pass that changes nothing never
+     * rebuilds a window or lifts it over a sheet or a page opened from it. A
+     * change of form puts the new one up before the old one goes, so the
+     * display is never without controls in between: the session record and
+     * the service's foreground state read [hasControlsOnScreen] and would
+     * otherwise see "off" halfway through a swap. Returns true when controls
+     * went up where none were, in either form (what [reconcileFloatingIcons]
+     * counts as a fresh placement: a window that comes straight up is as
+     * much the user's summon as an icon is). A change of form is not one,
+     * and an icon that takes a window's place gets no intro.
+     *
+     * With [animate] a change of form is shown as one thing becoming the
+     * other: the window flies out of the icon's place, or into it
+     * ([DetachedWindow.show], [DetachedWindow.remove]). Only where the user
+     * asked for the change by name (Detach, Minimize, the dock gesture):
+     * the icon standing in for the window, and a window docked because an
+     * auto-translate it cannot hold is starting ([dockWindowsForLiveStart]),
+     * change at once.
+     */
+    private fun showFormOn(
+        display: Display,
+        prefs: Prefs,
+        freshAppearance: Boolean,
+        animate: Boolean = false,
+    ): Boolean {
+        val id = display.displayId
+        when (shownFormOn(id, prefs)) {
+            ControlsForm.WINDOW -> {
+                if (id in windowHandles) return false
+                val replacesIcon = id in iconHandles
+                // Where the icon is now, before it goes.
+                val from = if (animate) getFloatingIconRect(id) else null
+                if (!installDetachedWindowForDisplay(display, prefs, from)) return false
+                // The icon goes. A session its lens stopped and owes a
+                // restart comes back in the window's page, where that is
+                // where a session shows now. Where it is not (more than one
+                // captured display) the record is dropped (endsCapture): no
+                // overlay tier runs with a window up, so nothing may
+                // restart one from here.
+                val windowTakesSession =
+                    CaptureService.instance?.liveSurface() == LiveSurface.WINDOW_PAGE
+                hideFloatingIconForDisplay(id, "swap_to_window", endsCapture = !windowTakesSession)
+                return !replacesIcon
+            }
+            ControlsForm.ICON -> {
+                if (id in iconHandles) return false
+                val replacesWindow = id in windowHandles
+                if (!installFloatingIconForDisplay(display, prefs, freshAppearance && !replacesWindow)) return false
+                if (replacesWindow) {
+                    // Where the icon that just went up is.
+                    val to = if (animate) getFloatingIconRect(id) else null
+                    removeDetachedWindowForDisplay(id, "swap_to_icon", to)
+                }
+                return !replacesWindow
+            }
+        }
+    }
+
+    /**
+     * One of the form's inputs changed (the saved form, one of our own
+     * screens coming or going, the region editor): every display with
+     * controls up shows its form now. It only swaps what is up. Whether a
+     * display has controls at all, and their first appearance with its
+     * intro, stay [reconcileFloatingIcons]'s alone, so this never brings an
+     * icon up ahead of the reconcile that would have introduced it.
+     * [animate]: see [showFormOn].
+     */
+    fun applyControlsForms(animate: Boolean = false) {
+        val prefs = Prefs(context)
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        for (id in (iconHandles.keys + windowHandles.keys).toList()) {
+            val display = dm.getDisplay(id) ?: continue
+            showFormOn(display, prefs, freshAppearance = false, animate = animate)
+        }
+        dropPagesNoLongerOwed(prefs)
+        // The saved form also decides where a running auto-translate shows
+        // ([liveSurface]): the session follows it in place, and the pages
+        // follow the session. The surface's other input, the app coming
+        // forward or going behind, is synced where it changes
+        // ([MainActivity.isInForeground]'s setter): the flag flips after
+        // the pass the app's start runs here, and the pass its resume runs
+        // is [reconcileFloatingIcons], which does not sync.
+        syncLiveSurface()
+    }
+
+    /**
+     * An input of where auto-translate shows changed ([liveSurface]): a
+     * running session swaps its tier in place where its surface changed
+     * ([CaptureService.onLiveSurfaceChanged]; nothing where it did not),
+     * then every page follows the session that is now its own
+     * ([syncLivePages]). The controls' own changes of form call it between
+     * saving the form and swapping the controls ([detachControls],
+     * [dockControls]), so each control goes up to a session already of its
+     * kind: the service's "can anyone still see this session" check
+     * ([CaptureService.updateForegroundState]) runs as controls come and
+     * go, and it reads a results-only session that is no longer the
+     * window's as the app's page's, which stops when the app is not in
+     * front.
+     */
+    private fun syncLiveSurface() {
+        CaptureService.instance?.onLiveSurfaceChanged()
+        syncLivePages()
+    }
+
+    /**
+     * The pages no display is owed any more go. A page stays for a display
+     * whose controls are still saved as the window (the icon may be standing
+     * in for it), and for one whose window is still up whatever is saved: a
+     * window the icon could not take the place of ([showFormOn] leaves it
+     * up, so the display keeps its controls) still shows that page, and
+     * released under it the page would be a dead one in a live window.
+     * [wanted]: the displays that have controls at all, where the caller
+     * has just decided that ([reconcileFloatingIcons]).
+     */
+    private fun dropPagesNoLongerOwed(prefs: Prefs, wanted: Set<Int>? = null) {
+        detachedPages.keys
+            .filter { it !in windowHandles }
+            .filter {
+                (wanted != null && it !in wanted) ||
+                    prefs.detachedStateForDisplay(it).form != ControlsForm.WINDOW
+            }
+            .forEach { dropDetachedPage(it) }
+    }
+
+    /** A capture of [displayId] wrote the display's capture image, whoever
+     *  it was for ([CaptureService.captureSaveToCache]): the detached
+     *  window's page no longer shows a result of an earlier capture of it
+     *  ([DetachedPage.onCaptureImageReplaced]). [byCaptureJob]: the
+     *  writer is the service's one capture job. */
+    fun onCaptureImageSaved(displayId: Int, byCaptureJob: Boolean) {
+        detachedPages[displayId]?.onCaptureImageReplaced(byCaptureJob)
+    }
+
+    /** [displayId]'s capture region changed, whoever changed it
+     *  ([CaptureService]'s region funnel): the window's Capture names the
+     *  screen or the region, on its bar and on its capture button. A
+     *  capture still on its way into the window is dropped, as the funnel
+     *  drops one the service already has: it was asked for with the region
+     *  as it stood, and landing afterwards it would put that region back
+     *  over the one just set ([captureIntoWindow], which has let go of the
+     *  capture before it applies a region itself). */
+    fun onCaptureRegionChanged(displayId: Int) {
+        if (windowCapture?.displayId == displayId) cancelWindowCapture()
+        windowHandles[displayId]?.refreshActions()
+    }
+
+    /** Put [display]'s detached window up, flying out of [from] when it is
+     *  given. Returns whether it was added. */
+    private fun installDetachedWindowForDisplay(display: Display, prefs: Prefs, from: Rect? = null): Boolean {
+        val displayId = display.displayId
+        val displayCtx = context.createDisplayContext(display)
+        val wm = OwnWindows.manager(displayCtx) ?: return false
+        val window = DetachedWindow(displayCtx, wm, displayId, overlayHost, prefs, windowHost)
+        if (!window.show(from)) return false
+        // The display's page: the one a window before this left, or a new
+        // one at its idle prompt.
+        val page = detachedPages.getOrPut(displayId) { DetachedPage(displayCtx, wm, displayId, overlayHost) }
+        window.attachPage(page)
+        adoptDetachedWindow(displayId, window)
+        return true
+    }
+
+    /** [window] is [displayId]'s controls from here. */
+    private fun adoptDetachedWindow(displayId: Int, window: DetachedWindow) {
+        windowHandles[displayId] = window
+        Log.i(TAG, "showDetachedWindow[$displayId]")
+        // Controls are on screen: the persisted session record says so, as
+        // an icon's install does.
+        com.playtranslate.capture.SessionMarker.markOn(context)
+        // The error pills keep priority over the controls.
+        errorPills.raise(displayId)
+        CaptureService.instance?.updateForegroundState()
+        CaptureService.instance?.syncIconState()
+    }
+
+    // ── The window pulled out of the icon ────────────────────────────────
+
+    /** A drag of [displayId]'s icon that is pulling the window out of it
+     *  ([DragAction.PULL_OUT_WINDOW]): the window, which shows as the icon
+     *  or as itself as the finger goes, and its page. Neither is the
+     *  display's until the finger lifts with the window out ([endPull]):
+     *  until then the saved form is the icon and the icon is the controls. */
+    private class Pull(val displayId: Int, val window: DetachedWindow, val page: DetachedPage)
+
+    private var pull: Pull? = null
+
+    /** A step of a pulling drag: the first puts the window up, as the icon
+     *  it comes out of; the rest move it. */
+    private fun pullTo(display: Display, rawX: Float, rawY: Float) {
+        val current = pull
+        if (current?.displayId == display.displayId) {
+            current.window.pullTo(rawX, rawY)
+            return
+        }
+        // One pull at a time: one left behind on another display goes.
+        current?.let { dropPull(it.displayId) }
+        beginPull(display, rawX, rawY)
+    }
+
+    private fun beginPull(display: Display, rawX: Float, rawY: Float) {
+        val id = display.displayId
+        val icon = iconHandles[id]?.icon ?: return
+        val iconAt = getFloatingIconRect(id) ?: return
+        val displayCtx = context.createDisplayContext(display)
+        val wm = OwnWindows.manager(displayCtx) ?: return
+        val window = DetachedWindow(displayCtx, wm, id, overlayHost, Prefs(context), windowHost)
+        val side =
+            if (icon.currentEdge == FloatingOverlayIcon.Edge.LEFT) DetachedWindowGeometry.Side.LEFT
+            else DetachedWindowGeometry.Side.RIGHT
+        if (!window.showPulled(iconAt, side, rawX, rawY)) return
+        val page = DetachedPage(displayCtx, wm, id, overlayHost)
+        window.attachPage(page)
+        pull = Pull(id, window, page)
+    }
+
+    /**
+     * The pulling finger lifted. With the window out, this is Detach
+     * ([detachControls]) by another road: the window and its page become
+     * the display's, the saved form is the window and the icon goes. An
+     * auto-translate the drag stopped (every drag of the icon stops one and
+     * owes its restart, [LookupPause]) comes back in the window's page: the
+     * restart is settled only once the form is saved and the window and its
+     * page are the display's, so the session that starts reads the window
+     * as its surface and its first state has a page to land in; the icon,
+     * taken down after, has nothing left to settle. Where the window cannot
+     * take a session (more than one captured display) it stays stopped for
+     * good, as before. Back in the icon, the window goes and the icon takes
+     * the slot the finger left it at, with what the drag paused resumed.
+     */
+    private fun endPull(displayId: Int) {
+        val p = pull?.takeIf { it.displayId == displayId }
+        val handle = iconHandles[displayId]
+        if (p == null || handle == null) {
+            dropPull(displayId)
+            handle?.dragPause?.settle(resumeLive = true)
+            return
+        }
+        pull = null
+        val docked = p.window.pullEnd()
+        if (docked != null) {
+            p.window.remove()
+            p.page.release()
+            val slot = iconSlotAt(displayId, docked.first, docked.second)
+            Prefs(context).setIconPositionForDisplay(displayId, slot)
+            handle.icon.setSlot(slot.edge, slot.fraction)
+            handle.dragPause.settle(resumeLive = true)
+            return
+        }
+        Prefs(context).setControlsForm(displayId, ControlsForm.WINDOW)
+        val svc = CaptureService.instance
+        val windowTakesSession = svc?.liveSurface() == LiveSurface.WINDOW_PAGE
+        if (!windowTakesSession) {
+            cancelLensResumes()
+            if (svc != null && (svc.isLive || svc.isLiveStartPending)) stopLiveRouted()
+        }
+        detachedPages.put(displayId, p.page)?.release()
+        adoptDetachedWindow(displayId, p.window)
+        if (windowTakesSession) handle.dragPause.settle(resumeLive = true)
+        hideFloatingIconForDisplay(displayId, "swap_to_window", endsCapture = true)
+        syncLiveSurface()
+    }
+
+    /** The system took the pulling drag away: the window goes, the icon
+     *  stays where it was. */
+    private fun cancelPull(displayId: Int) {
+        dropPull(displayId)
+        iconHandles[displayId]?.dragPause?.settle(resumeLive = true)
+    }
+
+    /** Take down a window still being pulled out on [displayId], and its
+     *  page with it. */
+    private fun dropPull(displayId: Int) {
+        val p = pull?.takeIf { it.displayId == displayId } ?: return
+        pull = null
+        p.window.remove()
+        p.page.release()
+    }
+
+    /** The icon's slot at [side] for a finger at height [fingerY]: the
+     *  icon's own slot arithmetic, so it lands where its own drag would
+     *  have put it for a release at that height. */
+    private fun iconSlotAt(displayId: Int, side: DetachedWindowGeometry.Side, fingerY: Int): IconPosition {
+        val env = overlayHost.environment(displayId)
+        val edge =
+            if (side == DetachedWindowGeometry.Side.LEFT) FloatingOverlayIcon.Edge.LEFT
+            else FloatingOverlayIcon.Edge.RIGHT
+        val fraction = if (env == null) IconPosition.DEFAULT.fraction else IconDock.fraction(
+            fingerY, env,
+            (IconDock.GESTURE_INSET_DP * context.resources.displayMetrics.density).toInt(),
+        )
+        return IconPosition(edge.ordinal, fraction)
+    }
+
+    /** Take [displayId]'s window down, flying into [to] when it is given.
+     *  Either way the window is no longer this display's from here. */
+    private fun removeDetachedWindowForDisplay(displayId: Int, reason: String, to: Rect? = null) {
+        val window = windowHandles.remove(displayId) ?: return
+        Log.i(TAG, "hideDetachedWindow[$displayId]: $reason")
+        window.remove(to)
+        onControlsRemoved()
+    }
+
+    /** Tear down one display's controls, whichever form is up. */
+    private fun hideControlsForDisplay(displayId: Int, reason: String, endsCapture: Boolean) {
+        hideFloatingIconForDisplay(displayId, reason, endsCapture)
+        removeDetachedWindowForDisplay(displayId, reason)
+        dropDetachedPage(displayId)
+    }
+
+    /** [displayId]'s page is done: a capture into it still on its way never
+     *  lands, and its view-model, lens and Words page are released. */
+    private fun dropDetachedPage(displayId: Int) {
+        if (windowCapture?.displayId == displayId) cancelWindowCapture()
+        detachedPages.remove(displayId)?.release()
+    }
+
+    private fun cancelWindowCapture() {
+        windowCapture?.setup?.cancel()
+        windowCapture = null
+    }
+
+    /**
+     * A capture of [displayId] for its detached window's page. The sheet's
+     * sequence ([showCaptureResultOverlay]) with the page in the sheet's
+     * place: it takes the game screen, takes the clean frame, checks that it
+     * is still the capture and that the display is as it was, configures the
+     * service if it never was (a service the tile or a restore started has
+     * no configuration, and a capture on one fails), applies the region, and
+     * only then hands the session to the page. Until the frame is in the page
+     * does not change: a repaint of ours just before a capture can be served
+     * as its clean frame on whole-screen MediaProjection. The window itself
+     * is taken out of the frame by the host's blanking, like the icon.
+     *
+     * With no service the press is lost and the next one finds it, as for
+     * the icon's gestures ([windowHost] started it).
+     */
+    private fun captureIntoWindow(displayId: Int, region: RegionEntry, page: DetachedPage) {
+        endCaptures(CaptureTakeover.WINDOW_CAPTURE)
+        iconHandles.values.forEach { it.dragPause.settle(resumeLive = false) }
+        dismissAllDragLookupPopups()
+        val svc = CaptureService.instance ?: return
+        val launchGeometry = context.displayGeometryOf(displayId) ?: return
+        val capture = WindowCapture(displayId)
+        windowCapture = capture
+        capture.setup = scope.launch {
+            FrameReaders.warm(Prefs(context).sourceLangId, deviceOnly = false)
+            val frame = CaptureBackendResolver.active().captureSource?.requestClean(displayId)
+            val current = windowCapture === capture && detachedPages[displayId] === page
+            if (!current || context.displayGeometryOf(displayId) != launchGeometry) {
+                frame?.bitmap?.recycle()
+                if (windowCapture === capture) windowCapture = null
+                return@launch
+            }
+            windowCapture = null
+            // Not configureSaved: it resets region overrides to the saved
+            // selection and tells every results page to go idle, on every
+            // capture.
+            svc.configureSavedIfNeeded(displayId)
+            if (svc.activeRegionForDisplay(displayId) != region) svc.configureOverride(displayId, region)
+            // The frame is in: mark the region that was captured, as a
+            // capture from the app's page does on two screens (captureOnce
+            // flashes its own; a whole-screen region has no mark). After the
+            // frame, so the mark is never in it.
+            if (frame != null) svc.flashRegionIndicator(displayId)
+            // The page paints no boxes, so a hidden translation section can
+            // put the backend call off (TranslationResultActivity's rule).
+            // The service consumes and recycles the frame.
+            page.follow(
+                if (frame != null) svc.processScreenshot(frame, displayId, allowDeferTranslation = true)
+                else svc.captureOnce(displayId, allowDeferTranslation = true),
+            )
+        }
+    }
+
+    /**
+     * The icon on [displayId] becomes the window, from the quick settings'
+     * Detach row. A session running or starting goes on, its results in the
+     * window's page from here and nothing over the game
+     * ([LiveSurface.WINDOW_PAGE]; the swap is [syncLiveSurface], the
+     * pending start reads the form when it lands).
+     *
+     * Where the window cannot take the session (more than one captured
+     * display) the old rule stands: no overlay tier runs with a window up,
+     * so the session stops first and nothing a lens paused restarts it
+     * ([dockWindowsForLiveStart] is the other half).
+     *
+     * A window the system refuses ([showFormOn] then leaves the icon up) is
+     * a Detach that did not happen: the saved form goes back to the icon
+     * and the session with it. Left saved as the window, the form would
+     * keep the session the window's ([CaptureService.liveSurface] reads the
+     * saved form) with no window to show it, waiting on one for as long as
+     * the system went on refusing it ([windowBusy]), and saying nothing.
+     * Only where the window should be up: an icon standing in for it is no
+     * refusal (the row is not offered there, [offersDetach]).
+     */
+    private fun detachControls(displayId: Int) {
+        val prefs = Prefs(context)
+        prefs.setControlsForm(displayId, ControlsForm.WINDOW)
+        val svc = CaptureService.instance
+        if (svc != null && svc.liveSurface() != LiveSurface.WINDOW_PAGE) {
+            cancelLensResumes()
+            if (svc.isLive || svc.isLiveStartPending) stopLiveRouted()
+        }
+        syncLiveSurface()
+        applyControlsForms(animate = true)
+        if (displayId !in windowHandles && shownFormOn(displayId, prefs) == ControlsForm.WINDOW) {
+            Log.w(TAG, "detachControls[$displayId]: the window was refused; the controls stay the icon")
+            prefs.setControlsForm(displayId, ControlsForm.ICON)
+            syncLiveSurface()
+        }
+    }
+
+    /**
+     * The window on [displayId] becomes the icon again: the bar's Minimize
+     * ([slot] null, the icon returns to its saved slot) or the dock gesture,
+     * which names the slot the finger was at. A session running in the
+     * window goes on from the icon, as boxes over the game
+     * ([syncLiveSurface]).
+     */
+    private fun dockControls(displayId: Int, slot: IconPosition?) {
+        val prefs = Prefs(context)
+        slot?.let { prefs.setIconPositionForDisplay(displayId, it) }
+        prefs.setControlsForm(displayId, ControlsForm.ICON)
+        syncLiveSurface()
+        applyControlsForms(animate = true)
+    }
+
+    /**
+     * Auto-translate is starting ([CaptureService.startLive], the one
+     * function every start passes) somewhere other than in a window's page
+     * (more than one captured display, or the app in front on a second
+     * screen): every display whose controls were left as the window goes
+     * back to the icon, whether the window is up or the icon is standing in
+     * for it, and stays there. Auto-translate then runs as it does from the
+     * icon; nothing brings the window back by itself. A start that fails
+     * afterwards (consent refused) leaves the icon too. A session whose
+     * results go to the window's page ([LiveSurface.WINDOW_PAGE]) never
+     * comes here.
+     */
+    fun dockWindowsForLiveStart() {
+        val prefs = Prefs(context)
+        val ids = prefs.displaysWithWindowForm()
+        if (ids.isEmpty()) return
+        for (id in ids) prefs.setControlsForm(id, ControlsForm.ICON)
+        applyControlsForms()
+    }
+
+    /** Whether [displayId]'s icon offers Detach: the window could show
+     *  there now. That alone covers an icon standing in for the window: it
+     *  stands in exactly where the window cannot show. */
+    private fun offersDetach(displayId: Int): Boolean =
+        shownControlsForm(
+            ControlsForm.WINDOW,
+            effectivelyOneScreen = effectivelySingleScreen(),
+            ownActivityInFront = OwnActivities.anyOn(displayId),
+            regionEditorOpen = regionController.regionEditorDisplayId == displayId,
+        ) == ControlsForm.WINDOW
+
+    /** What the detached window's controls do: the icon menu's actions. */
+    private val windowHost = object : DetachedWindow.Host {
+        private fun display(displayId: Int): Display? =
+            (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(displayId)
+
+        /** The icon's gestures' own start of a service that is not up: the
+         *  start is asynchronous, so this press is lost and the next one
+         *  finds the service (see the icon's ensureService). */
+        private fun ensureService() {
+            if (CaptureService.instance == null) {
+                CaptureLifecycle.startCaptureServicePlain(context, "window control")
+            }
+        }
+
+        override fun onCapture(displayId: Int) {
+            ensureService()
+            captureCurrentRegionForDisplay(displayId)
+        }
+
+        override fun onToggleAuto(displayId: Int) {
+            ensureService()
+            toggleLiveFromOverlay()
+        }
+
+        override fun onEditRegion(displayId: Int) {
+            display(displayId)?.let { regionController.showRegionEditor(it) }
+        }
+
+        override fun onMinimize(displayId: Int) = dockControls(displayId, slot = null)
+
+        override fun onExit(displayId: Int) {
+            display(displayId)?.let { showHideConfirmAlert(it) }
+        }
+
+        override fun onDocked(displayId: Int, side: DetachedWindowGeometry.Side, fingerY: Int) =
+            dockControls(displayId, iconSlotAt(displayId, side, fingerY))
+
+        override fun onTouched(displayId: Int) {
+            CaptureService.instance?.lastInteractedDisplayId = displayId
+            DimController.notifyInteraction()
+        }
+
+        override fun quickSettings(displayId: Int, leave: () -> Unit): List<QuickSetting> =
+            display(displayId)?.let { quickSettingsFor(it, leave) } ?: emptyList()
+
+        override fun regionIsFullScreen(displayId: Int): Boolean =
+            CaptureService.instance?.activeRegionForDisplay(displayId)?.isFullScreen ?: true
+
+        override fun exitTurnsOff(): Boolean = CaptureLifecycle.hasActivateControl(context)
     }
 
     /** Tear down every floating icon. [endsCapture] says whether capture
@@ -2047,10 +2768,10 @@ class OverlayUiController(
             // (updateForegroundState), after a possible consent prompt.
             sheetCapture?.pause?.cancelResume()
         }
-        if (iconHandles.isEmpty()) return
+        if (!hasControlsOnScreen) return
         Log.i(TAG, "hideFloatingIcon (all): $reason")
-        val ids = iconHandles.keys.toList()
-        for (id in ids) hideFloatingIconForDisplay(id, reason, endsCapture)
+        val ids = (iconHandles.keys + windowHandles.keys).toList()
+        for (id in ids) hideControlsForDisplay(id, reason, endsCapture)
     }
 
     /** "Hide for Now": tear the icons down AND suppress them for the rest of
@@ -2129,68 +2850,18 @@ class OverlayUiController(
         menu.isLiveMode = CaptureService.instance?.isLive == true
         menu.captureHighlighted = captureIsPreferredPrimary
 
-        // Expanded settings-panel table: data + row actions.
-        val languageName = prefs.sourceLangId.displayName()
-        // The reader captures go to: PlayTranslate Cloud while its OCR switch
-        // is on (the selection; the strip above says whether the next capture
-        // would reach it), else the selected device engine.
-        val ocrName =
-            if (PtCloudService.config.ocrEnabled) PtCloudService.DISPLAY_NAME
-            else OcrModelManager.selectedBackend(context, prefs.sourceLangId)?.ocrLabel(context) ?: "ML Kit"
-        val overlayValue = if (hintKind != HintTextKind.NONE)
-            overlayModeLabel(prefs.overlayMode, hintKind) else null
-        menu.onSelectLanguage = {
-            dismissFloatingMenu()
-            openGameLanguagePicker(display.displayId)
-        }
-        menu.onSelectOcr = {
-            // Show the picker over the still-open menu so its holdActive keeps
-            // live capture paused. The menu dismisses only if a different engine
-            // is chosen (see showOcrPicker); Cancel/same-engine returns here.
-            showOcrPicker(display, prefs.sourceLangId)
-        }
-        // MangaOCR quick toggle: only when the pack is installed and the source
-        // language can use it (JA + MNN abi) — mirrors the settings cell's gates.
-        // Flips the pref in place via the one write path (no dialog, pack kept).
-        val mangaOcrStateLabel = { on: Boolean ->
-            context.getString(
-                if (on) R.string.capture_lifecycle_state_on else R.string.capture_lifecycle_state_off
+        // Expanded settings-panel table: the quick settings' rows.
+        menu.setPanelRows(
+            quickSettingsFor(
+                display,
+                leave = { dismissFloatingMenu() },
+                // Keep the auto-translate button's hint label in sync (Auto
+                // Furigana / Auto Pinyin / Auto Translate); it's hidden while
+                // the panel is open and shows the new label on collapse.
+                onOverlayModeChanged = { next -> menu.hintModeLabel = hintModeLabelFor(next, hintKind) },
+                offersDetach = offersDetach(display.displayId),
             )
-        }
-        val mangaOcrValue = if (
-            prefs.sourceLangId == SourceLangId.JA &&
-            OcrModelManager.isMnnAvailable() &&
-            MangaOcrProvisioning.helper().isInstalled(context)
-        ) mangaOcrStateLabel(prefs.useMangaOcr) else null
-        menu.onToggleMangaOcr = {
-            val on = !Prefs(context).useMangaOcr
-            MangaOcrProvisioning.setEnabled(context, on, scope)
-            menu.setMangaOcrValue(mangaOcrStateLabel(on))
-        }
-        menu.onCycleOverlayMode = {
-            val next = nextOverlayMode(prefs)
-            // A running session switches with the row, as it does for the
-            // icon's swap and the tap hotkeys, so the saved mode is always the
-            // one on screen: those decide from it. The rebuild happens while
-            // the menu keeps live mode paused, so nothing captures until the
-            // menu closes, whichever way it closes.
-            val svc = CaptureService.instance
-            if (svc?.isLive == true) {
-                switchLiveOverlayMode(svc, next, "menu_overlays_row")
-            } else {
-                prefs.overlayMode = next
-            }
-            menu.setOverlayModeValue(overlayModeLabel(next, hintKind))
-            // Keep the auto-translate button's hint label in sync (Auto Furigana
-            // / Auto Pinyin / Auto Translate); it's hidden while the panel is
-            // open and shows the new label on collapse.
-            menu.hintModeLabel = hintModeLabelFor(next, hintKind)
-        }
-        menu.onOpenApp = {
-            dismissFloatingMenu()
-            sendMainActivityIntent(MainActivity.ACTION_OPEN_SETTINGS)
-        }
-        menu.setPanelData(languageName, ocrName, overlayValue, mangaOcrValue)
+        )
         menu.setDegradedWarning(
             CaptureService.instance?.degradationState?.value
                 ?: com.playtranslate.ui.DegradedWarningKind.None,
@@ -2359,9 +3030,123 @@ class OverlayUiController(
             when (hintKind) { HintTextKind.PINYIN -> "Pinyin"; else -> "Furigana" }
         } else null
 
+    /**
+     * The quick settings' rows for [display]: the panel behind the quick
+     * menu's gear and the detached window's Settings popover list the same
+     * rows with the same actions, built here once. [leave] closes the host's
+     * own panel where a row hands over to another surface (a picker page, a
+     * download page, the app); [onOverlayModeChanged] is the host's own
+     * follow-up to the Overlays row.
+     */
+    private fun quickSettingsFor(
+        display: Display,
+        leave: () -> Unit,
+        onOverlayModeChanged: (OverlayMode) -> Unit = {},
+        offersDetach: Boolean = false,
+    ): List<QuickSetting> {
+        val prefs = Prefs(context)
+        val hintKind = SourceLanguageProfiles[prefs.sourceLangId].hintTextKind
+        val rows = mutableListOf<QuickSetting>()
+        rows += QuickSetting(
+            QuickSetting.Id.LANGUAGE,
+            context.getString(R.string.floating_menu_panel_language),
+            prefs.sourceLangId.displayName(),
+        ) {
+            leave()
+            openGameLanguagePicker(display.displayId)
+        }
+        // The reader captures go to: PlayTranslate Cloud while its OCR switch
+        // is on (the selection; the menu's strip says whether the next capture
+        // would reach it), else the selected device engine.
+        val ocrName =
+            if (PtCloudService.config.ocrEnabled) PtCloudService.DISPLAY_NAME
+            else OcrModelManager.selectedBackend(context, prefs.sourceLangId)?.ocrLabel(context) ?: "ML Kit"
+        rows += QuickSetting(
+            QuickSetting.Id.OCR, context.getString(R.string.floating_menu_panel_ocr), ocrName,
+        ) {
+            // Show the picker over the still-open panel. Live capture stays
+            // paused under both: by the icon menu's holdActive, and for a
+            // session in the detached window by its wait for whatever is
+            // open over the game ([windowBusy]: the window's menu, then the
+            // picker's alert). The host leaves only if a different engine is
+            // chosen (see showOcrPicker); Cancel/same-engine returns to it.
+            showOcrPicker(display, prefs.sourceLangId, leave)
+        }
+        // MangaOCR quick toggle: only when the pack is installed and the source
+        // language can use it (JA + MNN abi) — mirrors the settings cell's gates.
+        // Flips the pref in place via the one write path (no dialog, pack kept).
+        val mangaOcrStateLabel = { on: Boolean ->
+            context.getString(
+                if (on) R.string.capture_lifecycle_state_on else R.string.capture_lifecycle_state_off
+            )
+        }
+        if (
+            prefs.sourceLangId == SourceLangId.JA &&
+            OcrModelManager.isMnnAvailable() &&
+            MangaOcrProvisioning.helper().isInstalled(context)
+        ) {
+            rows += QuickSetting(
+                QuickSetting.Id.MANGA_OCR,
+                context.getString(R.string.settings_ocr_use_manga_title),
+                mangaOcrStateLabel(prefs.useMangaOcr),
+            ) { row ->
+                val on = !Prefs(context).useMangaOcr
+                MangaOcrProvisioning.setEnabled(context, on, scope)
+                row.value = mangaOcrStateLabel(on)
+            }
+        }
+        // Overlays row: the current overlay mode as the value; tapping cycles
+        // the available modes. Shown only when the language offers more than one.
+        if (hintKind != HintTextKind.NONE) {
+            rows += QuickSetting(
+                QuickSetting.Id.OVERLAYS,
+                context.getString(R.string.floating_menu_panel_overlays),
+                overlayModeLabel(prefs.overlayMode, hintKind),
+            ) { row ->
+                val next = nextOverlayMode(prefs)
+                // A running session switches with the row, as it does for the
+                // icon's swap and the tap hotkeys, so the saved mode is always the
+                // one on screen: those decide from it. The rebuild happens while
+                // the menu keeps live mode paused, so nothing captures until the
+                // menu closes, whichever way it closes.
+                val svc = CaptureService.instance
+                if (svc?.isLive == true) {
+                    switchLiveOverlayMode(svc, next, "menu_overlays_row")
+                } else {
+                    prefs.overlayMode = next
+                }
+                row.value = overlayModeLabel(next, hintKind)
+                onOverlayModeChanged(next)
+            }
+        }
+        rows += QuickSetting(
+            QuickSetting.Id.OPEN_APP,
+            context.getString(R.string.floating_menu_panel_open_app, context.getString(R.string.app_name)),
+            icon = R.drawable.ic_open_in_new,
+        ) {
+            leave()
+            sendMainActivityIntent(MainActivity.ACTION_OPEN_SETTINGS)
+        }
+        // The icon's way into its other form ([detachControls]).
+        if (offersDetach) {
+            rows += QuickSetting(
+                QuickSetting.Id.DETACH,
+                context.getString(R.string.floating_menu_panel_detach),
+                icon = R.drawable.ic_window_detach,
+            ) {
+                leave()
+                detachControls(display.displayId)
+            }
+        }
+        return rows
+    }
+
     /** Open the "Choose OCR tool" OverlayAlert for [id] on [display], stacked
-     *  over the still-open floating menu so its holdActive keeps live capture
-     *  paused. There's no live result to re-OCR here, so a different pick
+     *  over the still-open quick settings (live capture is paused under them:
+     *  the floating menu's holdActive, or [windowBusy] for a session in the
+     *  detached window, whose menu lists the same rows; [leave] closes that
+     *  host). There's no live result
+     *  to re-OCR here, so a different pick
      *  dismisses the menu (clearing holdActive) and refreshes live mode, as a
      *  tap outside the menu does: the pick is persisted by OcrPicker (an
      *  engine's token, or PlayTranslate Cloud's OCR switch, whose own gesture
@@ -2372,7 +3157,7 @@ class OverlayUiController(
      *  cloud while its OCR switch is on (whether the next capture would reach
      *  it is the strip's question), else the selected engine. Cancel or
      *  re-picking the highlighted entry leaves the menu open underneath. */
-    private fun showOcrPicker(display: Display, id: SourceLangId) {
+    private fun showOcrPicker(display: Display, id: SourceLangId, leave: () -> Unit) {
         val displayCtx = context.createDisplayContext(display)
         val wm = OwnWindows.manager(displayCtx) ?: return
         val themed = overlayThemedContext(displayCtx)
@@ -2380,7 +3165,7 @@ class OverlayUiController(
             if (PtCloudService.config.ocrEnabled) PtCloudService.ID
             else OcrModelManager.selectedBackend(context, id)?.selectionToken ?: ""
         val reread: () -> Unit = {
-            dismissFloatingMenu()
+            leave()
             CaptureService.instance?.refreshLiveOverlay()
         }
         OcrPicker.populate(
@@ -2390,7 +3175,7 @@ class OverlayUiController(
             applied,
             onReOcr = reread,
             onDownload = { backend ->
-                dismissFloatingMenu()
+                leave()
                 launchOnOverlayDisplay(
                     CaptureOverlaySettingsActivity.downloadIntent(
                         context.applicationContext, id, backend.selectionToken
@@ -2401,7 +3186,7 @@ class OverlayUiController(
             cloud = OcrPicker.CloudChoice(
                 onReOcr = reread,
                 onOpenPage = {
-                    dismissFloatingMenu()
+                    leave()
                     launchOnOverlayDisplay(
                         Intent(context.applicationContext, PtCloudSettingsActivity::class.java),
                         display.displayId,
@@ -2431,9 +3216,10 @@ class OverlayUiController(
         val wasShowing = floatingMenu != null
         // A capture started right after (e.g. live mode's first clean frame on
         // "auto translate") must not catch the menu's lingering dim/"Drag
-        // finger" hint in the shot. Guaranteed structurally: the removal's
-        // WindowChurnGate ghost arms OverlayState.uncompositedGhost until its
-        // alpha-0 composites, so that capture waits instead of fast-pathing.
+        // finger" hint in the shot. The removal sees to it: the menu draws
+        // one empty frame as it is defused, SurfaceFlinger reports that
+        // frame (CompositorAck, API 33+; two frames stand in below), and
+        // until then the capture waits on it (OverlayState.awaitHidden).
         // (immediate is vestigial — kept for the paper trail.)
         floatingMenu?.let { overlayHost.removeOverlayWindow(it, immediate = true) }
         floatingMenu = null
@@ -2500,6 +3286,88 @@ class OverlayUiController(
         builder.showAsOverlay()
     }
 
+    // ── Fast-path alert ──────────────────────────────────────────────────
+
+    /** The fast-path alert while it is up, and the display it is on. Owned
+     *  here and not by the capture service for two reasons: this
+     *  controller's context is the one that can add its backend's window
+     *  type (the accessibility service's own, for that backend), and this
+     *  is where overlay windows are swept. The alert's overlay path has no
+     *  detach listener, so a sweep that took its window without telling us
+     *  would leave the reference standing and live mode paused under an
+     *  alert nobody can see; [hideAll] and the display listener dismiss it
+     *  first. */
+    private var fastPathAlert: OverlayAlert? = null
+    private var fastPathAlertDisplayId: Int? = null
+
+    /** The fast-path alert is on screen. Live mode pauses under it
+     *  ([CaptureService.livePaused]), which the live loops read off the
+     *  main thread, hence a flag of its own beside the reference. */
+    @Volatile
+    var fastPathAlertShowing = false
+        private set
+
+    /**
+     * Put up the alert that an app opened before recording began is playing
+     * over the fast audio path, with the way round it (see
+     * [com.playtranslate.capture.FastPathWatch] for what that is and how it
+     * is found). True when the alert is on screen afterwards: the watch
+     * counts the user as told only then, and offers it again otherwise.
+     *
+     * Over the game, on the display the user last worked on, like a
+     * translation-error pill; an overlay window lies above our own screens
+     * too, so one way covers a start made from Settings. Modelled on
+     * [showHideConfirmAlert]. Callers go through
+     * [CaptureService.showFastPathAlert], which holds it back while a live
+     * start is in progress.
+     *
+     * OK is the cancel-style button on purpose: only that button's handler
+     * also runs for a tap outside the card, and both must clear the
+     * reference.
+     */
+    fun showFastPathAlert(): Boolean {
+        if (fastPathAlert != null) return true
+        val displayId = CaptureService.instance?.primaryGameDisplayId() ?: Display.DEFAULT_DISPLAY
+        val display = (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+            .getDisplay(displayId) ?: return false
+        val displayCtx = context.createDisplayContext(display)
+        val overlayWm = OwnWindows.manager(displayCtx) ?: return false
+        val alert = OverlayAlert.Builder(displayCtx, overlayHost, overlayWm, display.displayId)
+            .setTitle(context.getString(R.string.fast_path_alert_title))
+            .setMessage(context.getString(R.string.fast_path_alert_message))
+            .addCancelButton(context.getString(R.string.btn_ok)) {
+                // The button or a tap outside: the alert is already down.
+                clearFastPathAlert()
+                // Live cycles paused under it; start them again now, as the
+                // slow-OCR prompt's close does, and not at their next poll.
+                CaptureService.instance?.refreshLiveOverlay()
+            }
+            .showAsOverlay()
+        // A failed window add shows nothing: nothing may pause for it.
+        if (!alert.isShowing) return false
+        fastPathAlert = alert
+        fastPathAlertDisplayId = display.displayId
+        fastPathAlertShowing = true
+        return true
+    }
+
+    /** Take the fast-path alert down if it is up; true when it was. For the
+     *  end of the recording session, a live start, and the sweeps above. The
+     *  alert's close handler does not run for this, so the reference is
+     *  cleared here; the live loops find the pause gone at their next poll. */
+    fun dismissFastPathAlert(): Boolean {
+        val alert = fastPathAlert ?: return false
+        clearFastPathAlert()
+        alert.dismiss()
+        return true
+    }
+
+    private fun clearFastPathAlert() {
+        fastPathAlert = null
+        fastPathAlertDisplayId = null
+        fastPathAlertShowing = false
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────
 
     /**
@@ -2528,8 +3396,7 @@ class OverlayUiController(
     /** True when live/region actions should run directly on this device
      *  rather than route through MainActivity — single-screen, or the app is
      *  not foregrounded (so there is no in-app surface to hand off to). */
-    private fun effectivelySingleScreen(): Boolean =
-        Prefs.isSingleScreen(context) || !MainActivity.isInForeground
+    private fun effectivelySingleScreen(): Boolean = Prefs.effectivelySingleScreen(context)
 
     /** Start live mode — directly when [effectivelySingleScreen], else routed
      *  through MainActivity. */
@@ -2741,12 +3608,22 @@ class OverlayUiController(
     }
 
     /** Start auto-translate from an overlay control (the floating menu's
-     *  Auto button, a tap hotkey, the icon's toggle and swap) in the overlay
-     *  mode already selected. In-App Only shows its results in the app, so that
-     *  start is MainActivity's ([MainActivity.ACTION_START_LIVE]); any other
-     *  goes through [startLiveRouted]. */
+     *  Auto button, the detached window's, a tap hotkey, the icon's toggle
+     *  and swap) in the overlay mode already selected. A session whose
+     *  results show in the app's page ([LiveSurface.APP_PAGE]) is
+     *  MainActivity's to start ([MainActivity.ACTION_START_LIVE]), which
+     *  brings the app forward; any other goes through [startLiveRouted],
+     *  the detached window's among them: with the app behind on a second
+     *  screen and a window up, the window's page is where it shows, and the
+     *  app stays behind. With no service yet nothing starts either way (the
+     *  press is lost and the next finds it), so the old pref-only rule
+     *  answers there. */
     private fun startLiveFromOverlay() {
-        if (Prefs.shouldUseInAppOnlyMode(context)) {
+        val surface = CaptureService.instance?.liveSurface()
+        val inAppPage =
+            if (surface != null) surface == LiveSurface.APP_PAGE
+            else Prefs.shouldUseInAppOnlyMode(context)
+        if (inAppPage) {
             sendMainActivityIntent(MainActivity.ACTION_START_LIVE)
         } else {
             startLiveRouted()
@@ -2852,7 +3729,7 @@ class OverlayUiController(
      * reports it ([handleRegionSelection]); a hold's drag reads it.
      */
     private fun captureInDefinitions(displayId: Int): Boolean {
-        sheetCapture?.takeIf { it.displayId == displayId }?.sheet?.let { sheet ->
+        sheetOnShow?.takeIf { sheetCapture?.displayId == displayId }?.let { sheet ->
             if (sheet.overlayMode == OverlayMode.DEFINITIONS) animateOutCaptureResultOverlay()
             else sheet.applyOverlayModeOverride(OverlayMode.DEFINITIONS)
             return false
@@ -2871,7 +3748,7 @@ class OverlayUiController(
      *  with none up it captures [displayId], the primary game display.
      *  Called on the main thread via the active overlay UI. */
     fun toggleTapToLookupForDisplay(displayId: Int) {
-        val shownSheet = sheetCapture?.takeIf { it.sheet != null }
+        val shownSheet = sheetCapture?.takeIf { sheetOnShow != null }
         val target = when {
             shownSheet != null -> shownSheet.displayId
             captureWindow != null -> captureWindowDisplayId
@@ -2898,7 +3775,7 @@ class OverlayUiController(
      * and captures, same as the floating menu's Capture button.
      */
     fun toggleCaptureScreenForDisplay(displayId: Int) {
-        if (sheetCapture?.sheet != null) {
+        if (sheetOnShow != null) {
             animateOutCaptureResultOverlay()
             return
         }
@@ -2998,6 +3875,24 @@ class OverlayUiController(
         // Left up, the menu would sit over the capture, still holding live
         // capture paused.
         dismissFloatingMenu()
+        // A display whose controls are the detached window showing its page
+        // reads the capture there. Not a capture that asked for a mode of
+        // its own (tap-to-lookup's Definitions): the window draws nothing
+        // over the game, so that one keeps the sheet. Narrowed to its
+        // capture button the window is a capture button like the icon's,
+        // and its captures take the sheet too. An auto-translate running
+        // in the page (or still starting) stops first, as a capture stops
+        // one on two screens, where the app's page is the results page:
+        // the page shows this capture from here, and the bar's Auto starts
+        // a session again. Nothing restarts it by itself.
+        if (modeOverride == null) {
+            val page = detachedPages[displayId]
+            if (page != null && windowHandles[displayId]?.showsPage == true) {
+                if (wasLive) stopLiveRouted()
+                captureIntoWindow(displayId, region, page)
+                return wasLive
+            }
+        }
         if (effectivelySingleScreen()) {
             // The capture takes over what the surfaces it replaces paused
             // (the capture before it, the icons' drag lenses), so nothing
@@ -3075,8 +3970,10 @@ class OverlayUiController(
     ) {
         endSheetCapture(sheetCapture)
         // As it replaces any capture before it: one the app was reading
-        // (the app went behind since) never comes up over this one.
+        // (the app went behind since) never comes up over this one, and one
+        // on its way into a detached window never lands.
         appCapture = null
+        cancelWindowCapture()
         val capture = SheetCapture(displayId, modeOverride, pause)
         sheetCapture = capture
         val svc = CaptureService.instance ?: run {
@@ -3132,6 +4029,7 @@ class OverlayUiController(
             capture.geometry = launchGeometry
             val overlay = com.playtranslate.ui.CaptureResultOverlay(displayCtx, wm, displayId, overlayHost)
             overlay.onDismiss = { reason -> onCaptureSheetDismissed(overlay, reason) }
+            overlay.onStepAsideForPage = { stepSheetAside(capture) }
             overlay.onNavigateToDetail = { result, answer ->
                 stashCaptureOverlayForReshow(displayId, result, region, answer)
             }
@@ -3203,6 +4101,12 @@ class OverlayUiController(
                 putExtra(com.playtranslate.ui.TranslationResultActivity.EXTRA_LEFT_FRAC, region.left)
                 putExtra(com.playtranslate.ui.TranslationResultActivity.EXTRA_RIGHT_FRAC, region.right)
                 putExtra(com.playtranslate.ui.TranslationResultActivity.EXTRA_TARGET_DISPLAY_ID, displayId)
+                // A page has no Definitions to open in, but it is told the
+                // capture was tap-to-lookup's: such a capture's original is
+                // neither read aloud nor copied by itself.
+                capture.modeOverride?.let {
+                    putExtra(com.playtranslate.ui.TranslationResultActivity.EXTRA_OVERLAY_MODE_OVERRIDE, it.name)
+                }
             }
             if (frame != null) {
                 val path = savePreCapturedScreenshot(frame.bitmap)
@@ -3258,12 +4162,22 @@ class OverlayUiController(
             pendingReshow = null
         }
         appCapture?.let { app ->
-            val mode = app.modeOverride ?: Prefs(context).overlayModeFor(OverlaySurface.CAPTURE)
+            val prefs = Prefs(context)
+            val mode = twoScreenMode(
+                app.modeOverride, prefs.overlayModeFor(OverlaySurface.CAPTURE), prefs.overlayModeFor(OverlaySurface.LIVE),
+            )
             if (ends(shown = false, app.displayId, mode)) appCapture = null
         }
         val window = captureWindow
         if (window != null && takeover.endsWindow && ends(shown = true, captureWindowDisplayId, window.mode)) {
             dismissCapturePresentation()
+        }
+        // A capture into a detached window ends only while on its way: once
+        // its frame is in it is the page's result, and nothing here ends a
+        // page (its own rules do: a change of language, the controls going).
+        // It is never in Definitions.
+        windowCapture?.let { capture ->
+            if (ends(shown = false, capture.displayId, OverlayMode.TRANSLATION)) cancelWindowCapture()
         }
     }
 
@@ -3283,14 +4197,53 @@ class OverlayUiController(
         if (now != built) endCaptures(CaptureTakeover.DISPLAY_TURN, setOf(changedDisplayId))
     }
 
+    /**
+     * A page of the floating workspace took the screen from [capture]'s
+     * sheet (a word's page, a card's editor, the Anki page, the
+     * saved-question editor): the sheet steps aside for it, alive
+     * ([com.playtranslate.ui.CaptureResultOverlay.stepAside]), and stays
+     * the capture over the game. So it comes back only as the capture it
+     * still is: whatever ends a capture that is showing ends it aside too,
+     * by the same paths ([endCaptures], a new capture, a turn of its
+     * display, its own session cancelled), and nothing is left to come
+     * back. The user's close of the workspace brings it back
+     * ([openWorkspace]); any other end of the workspace ends it
+     * ([dismissWorkspace]).
+     *
+     * Only with a workspace up: aside, a sheet has nothing but a workspace's
+     * end to bring it back or end it. A call that comes late, for a sheet
+     * gone since (a one-tap from its lens whose card type needed mapping
+     * opens the editor once its send is back), does nothing: the sheet
+     * itself says it did not step aside.
+     *
+     * A page takes the screen: the restart is forgone, and the sheet that
+     * comes back owes nothing. A sheet that was on its way out by the
+     * user's close goes for the page instead of stepping aside, and settles
+     * the same way ([onCaptureSheetDismissed]).
+     */
+    private fun stepSheetAside(capture: SheetCapture) {
+        if (workspace == null) return
+        if (capture.sheet?.stepAside() != true) return
+        payDebt(capture, CaptureDebt.NO_RESTART)
+    }
+
+    /** The capture's sheet, while it is on the screen: none while a capture
+     *  is on its way, and none while its sheet has stepped aside for a page
+     *  ([stepSheetAside]). What a press that toggles or switches "the sheet
+     *  that is up" reads: with the sheet aside under a page, such a press
+     *  starts a capture, which replaces it, as it did when a page's sheet
+     *  was taken down. */
+    private val sheetOnShow: com.playtranslate.ui.CaptureResultOverlay?
+        get() = sheetCapture?.sheet?.takeUnless { it.steppedAside }
+
     /** Stash the overlay's current result and tear the live panel down when its
-     *  word lens opens the in-app detail screen, so a user-initiated back from that
-     *  screen ([onCaptureDetailBackPressed]) can re-show the panel. */
+     *  word's detail opens as an Activity, so a user-initiated back from that
+     *  screen ([onCaptureDetailBackPressed]) can show a panel again. */
     fun stashCaptureOverlayForReshow(
         displayId: Int,
         result: com.playtranslate.model.TranslationResult,
         region: RegionEntry,
-        askAnswer: com.playtranslate.ask.AskState.Answered? = null,
+        askAnswer: com.playtranslate.ask.CarriedAnswer? = null,
     ) {
         // A page takes the screen: the restart is forgone, and the sheet
         // that comes back on Back owes nothing.
@@ -3320,7 +4273,7 @@ class OverlayUiController(
         displayId: Int,
         result: com.playtranslate.model.TranslationResult,
         region: RegionEntry,
-        askAnswer: com.playtranslate.ask.AskState.Answered?,
+        askAnswer: com.playtranslate.ask.CarriedAnswer?,
     ) {
         endSheetCapture(sheetCapture)
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -3334,6 +4287,7 @@ class OverlayUiController(
         capture.geometry = DisplayGeometry(size.x, size.y, display.rotation)
         val overlay = com.playtranslate.ui.CaptureResultOverlay(displayCtx, wm, displayId, overlayHost)
         overlay.onDismiss = { reason -> onCaptureSheetDismissed(overlay, reason) }
+        overlay.onStepAsideForPage = { stepSheetAside(capture) }
         overlay.onNavigateToDetail = { r, answer ->
             stashCaptureOverlayForReshow(displayId, r, region, answer)
         }
@@ -3368,11 +4322,11 @@ class OverlayUiController(
      * wanted. Only the true coordinator posture (dual-screen AND the app
      * foregrounded on its own viewport) falls back to the Activity routes.
      *
-     * A USER dismissal of the workspace re-shows a stashed capture sheet via
-     * [onCaptureDetailBackPressed] (a no-op unless the opening flow stashed
-     * one). Programmatic teardown ([dismissWorkspace]) never re-shows: it
-     * clears the tracking field first, so the workspace's dismiss callback
-     * sees a mismatch and stands down.
+     * A USER dismissal of the workspace brings back the capture sheet that
+     * stepped aside for it ([stepSheetAside]; a no-op unless the opening
+     * flow had one step aside). Programmatic teardown ([dismissWorkspace])
+     * never does: it ends that sheet, and clears the tracking field first,
+     * so the workspace's dismiss callback sees a mismatch and stands down.
      */
     fun openWorkspace(
         displayId: Int,
@@ -3394,8 +4348,19 @@ class OverlayUiController(
                 workspace = null
                 workspaceDisplayId = -1
                 workspaceGeometry = null
-                onCaptureDetailBackPressed(displayId)
+                // The user closed it (X, a tap outside the card, Back on its
+                // first page, a card saved there): the sheet that stepped
+                // aside for it is on the screen again, the same sheet.
+                sheetCapture?.sheet?.comeBack()
             }
+        }
+        // The page went to its screen in the app (the header's open-in-full
+        // button, 2026-12-01): the user is in the app now, on its own stack
+        // of screens, and Back there stays in the app. So the workspace
+        // goes as our own teardown, which ends a sheet that stepped aside
+        // for it and shows none again.
+        ws.onOpenedInApp = {
+            if (workspace === ws) dismissWorkspace()
         }
         workspace = ws
         workspaceDisplayId = displayId
@@ -3404,15 +4369,21 @@ class OverlayUiController(
         return true
     }
 
-    /** Programmatic workspace teardown (hideAll, display reconfiguration).
-     *  Clears the tracking field BEFORE dismissing so the workspace's
-     *  onDismiss sees a mismatch — no capture-sheet re-show fires from a
-     *  teardown the user didn't perform. Idempotent. */
+    /** Programmatic workspace teardown: every end of a workspace that is
+     *  not the user's own close of it (hideAll, a turn of its display, a
+     *  page that leaves for a screen of the app, another workspace taking
+     *  its place). Clears the tracking field BEFORE dismissing so the
+     *  workspace's onDismiss sees a mismatch, and ends a capture whose
+     *  sheet stepped aside for it ([stepSheetAside]): the user did not come
+     *  back from the page, so no sheet comes back, and none stays behind
+     *  out of sight. It owes nothing (the page settled what the capture
+     *  took). Idempotent. */
     fun dismissWorkspace() {
         val ws = workspace ?: return
         workspace = null
         workspaceDisplayId = -1
         workspaceGeometry = null
+        sheetCapture?.takeIf { it.sheet?.steppedAside == true }?.let { endSheetCapture(it) }
         ws.dismiss()
     }
 
@@ -3492,6 +4463,9 @@ class OverlayUiController(
         regionController.hideAll()
         dismissFloatingMenu()
         hideFloatingIcon("hideAll", endsCapture = true)
+        // Before the sweep, which would take its window and leave the
+        // reference (and the live pause that reads it) standing.
+        dismissFastPathAlert()
         overlayHost.removeAll()
         Log.i(TAG, "hideAll: structured teardown + overlayHost.removeAll() sweep done")
     }

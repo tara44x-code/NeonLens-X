@@ -20,8 +20,10 @@ import kotlin.math.ceil
  * device (2026-11-01): every box stroked in the accent; the game dimmed
  * around the highlighted box with a hole its shape (the spotlight), and an
  * accent glow outside that box over the scrim, a tight bright core and a
- * wider haze; no fill. [WordLookupSession] decides what is in the boxes and
- * which is highlighted. Three plain children, hosted by the capture layer;
+ * wider haze; no fill. While a word's card is up the other words' outlines
+ * are hidden ([setOutlined]). [WordLookupSession] decides what is in the
+ * boxes, which is highlighted and which are outlined. Three plain children,
+ * hosted by the capture layer;
  * coordinates are the host's, which sits at the display origin. The scrim
  * ([spotlight]) is the lowest child; a host with a panel of its own moves it
  * into a parent beneath that panel ([CaptureOverlayLayer.scrimHolder]), and
@@ -40,6 +42,10 @@ internal class WordBoxesView(context: Context) : FrameLayout(context) {
     /** The box the spotlight leaves undimmed and the glow is around, or
      *  none (no dimming, no glow). */
     private var highlighted: Int? = null
+
+    /** The boxes whose outlines are drawn, by index; null draws every
+     *  box's. */
+    private var outlined: Set<Int>? = null
 
     /** The spotlight: a dark scrim over the whole game with a hole the
      *  highlighted box's shape, so the word is the only part not dimmed,
@@ -137,21 +143,12 @@ internal class WordBoxesView(context: Context) : FrameLayout(context) {
         }
     }
 
-    /** Every box stroked, over the spotlight and its glow. */
+    /** The outlined boxes stroked, over the spotlight and its glow. */
     private val boxesView = object : View(context) {
-        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(BOX_STROKE_DP)
-            color = accent
-        }
+        private val stroke = strokePaint(accent, dp(BOX_STROKE_DP))
 
         override fun onDraw(canvas: Canvas) {
-            for (box in boxes) {
-                val save = canvas.save()
-                if (box.angleDeg != 0f) canvas.rotate(box.angleDeg, box.pivotX, box.pivotY)
-                canvas.drawRoundRect(box.rect, boxRadius, boxRadius, stroke)
-                canvas.restoreToCount(save)
-            }
+            for (box in outlinedBoxes) strokeBox(canvas, box, stroke, boxRadius)
         }
     }
 
@@ -165,11 +162,24 @@ internal class WordBoxesView(context: Context) : FrameLayout(context) {
     /** The boxes shown now. */
     val shownBoxes: List<TapLookupGeometry.WordBox> get() = boxes
 
+    /** The boxes whose outlines are drawn now. */
+    val outlinedBoxes: List<TapLookupGeometry.WordBox>
+        get() = outlined?.let { only -> boxes.filterIndexed { i, _ -> i in only } } ?: boxes
+
     /** Show [list]. */
     fun setBoxes(list: List<TapLookupGeometry.WordBox>) {
         boxes = list
         boxesView.invalidate()
         showHighlight()
+    }
+
+    /** Draw the outlines of the boxes at [only] alone, the others' hidden
+     *  (they stay where they are, and a tap still finds them); every box's
+     *  for null. */
+    fun setOutlined(only: Set<Int>?) {
+        if (outlined == only) return
+        outlined = only
+        boxesView.invalidate()
     }
 
     /** Dim the game around the box at [index] and set the glow around it,
@@ -188,6 +198,28 @@ internal class WordBoxesView(context: Context) : FrameLayout(context) {
     companion object {
         const val BOX_STROKE_DP = 2f
         const val BOX_RADIUS_DP = 6f
+
+        /** The paint every word's box is stroked with, [widthPx] wide in
+         *  the canvas's own units. */
+        fun strokePaint(accent: Int, widthPx: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = widthPx
+            color = accent
+        }
+
+        /** One word's box, stroked: the one drawing of a word of
+         *  Definitions. This view draws its boxes with it, and so does the
+         *  camera's live preview, which rasterizes each word's outline and
+         *  warps it with the tracked frame
+         *  ([com.playtranslate.camera.render.rasterizeWordOutlines]), so a
+         *  word looks the same live and in a review. */
+        fun strokeBox(canvas: Canvas, box: TapLookupGeometry.WordBox, stroke: Paint, radius: Float) {
+            val save = canvas.save()
+            if (box.angleDeg != 0f) canvas.rotate(box.angleDeg, box.pivotX, box.pivotY)
+            canvas.drawRoundRect(box.rect, radius, radius, stroke)
+            canvas.restoreToCount(save)
+        }
+
         /** 40% black over the game, the word's box the hole in it. */
         const val SPOTLIGHT_SCRIM_ALPHA = 0x66
         const val GLOW_CORE_SPREAD_DP = 2f

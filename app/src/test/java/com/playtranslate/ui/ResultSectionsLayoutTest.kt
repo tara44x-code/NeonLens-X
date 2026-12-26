@@ -27,8 +27,8 @@ import org.robolectric.annotation.GraphicsMode
  * pairs, plus the page's Clear row) and measured the way its parent would.
  * A section is hidden the way its binder hides it: its card goes GONE.
  *
- * Pins: the arrangement follows the layout's FULL width through the 300dp
- * column rule (600dp stacks, 601dp pairs), flips both ways on a re-measure,
+ * Pins: the arrangement follows the layout's FULL width through the 320dp
+ * column rule (640dp stacks, 641dp pairs), flips both ways on a re-measure,
  * and yields to a host's fixed arrangement (and follows the width again
  * when that is cleared); stacked, the sections run Translation, Original,
  * Ask, Words, each across the inner width with no gaps; paired, the header cells
@@ -187,16 +187,16 @@ class ResultSectionsLayoutTest {
     // ── The arrangement ─────────────────────────────────────────────────
 
     @Test
-    fun `the arrangement follows the full width, padding included - 600dp stacks, 601dp pairs`() {
-        layOut(dp(600))
+    fun `the arrangement follows the full width, padding included - 640dp stacks, 641dp pairs`() {
+        layOut(dp(640))
         assertEquals(Arrangement.STACKED, sections.arrangement)
         assertEquals("stacked: the Original header under the Translation card", targetCard.bottom, sourceHeader.top)
-        // (601 - 1) / 2 = 300 columns pair. The inner width (573) would give
-        // (573 - 1) / 2 = 286 and stack: the rule reads the full width.
-        layOut(dp(601))
+        // (641 - 1) / 2 = 320 columns pair. The inner width (613) would give
+        // (613 - 1) / 2 = 306 and stack: the rule reads the full width.
+        layOut(dp(641))
         assertEquals(Arrangement.PAIRED, sections.arrangement)
         assertEquals("paired: the two headers share the top", targetHeader.top, sourceHeader.top)
-        assertSpan("the Original header", expectedRow(dp(601), false, false).sourceHeader, sourceHeader, dp(601))
+        assertSpan("the Original header", expectedRow(dp(641), false, false).sourceHeader, sourceHeader, dp(641))
     }
 
     @Test
@@ -204,10 +204,10 @@ class ResultSectionsLayoutTest {
     fun `at another density the column rule, the gap and the hidden cell scale with it`() {
         // At mdpi a dp read as a px passes unnoticed; at 2px per dp it cannot.
         assertEquals(2f, density, 0f)
-        // Columns of (1201 - 2) / 2 = 599px stack; (1202 - 2) / 2 = 600px pair.
-        layOut(1201)
+        // Columns of (1281 - 2) / 2 = 639px stack; (1282 - 2) / 2 = 640px pair.
+        layOut(1281)
         assertEquals(Arrangement.STACKED, sections.arrangement)
-        layOut(1202)
+        layOut(1282)
         assertEquals(Arrangement.PAIRED, sections.arrangement)
         // 1600px: padding 28 each side, inner 1544, gap 2 + 2 * 16 = 34,
         // shared 1510; the hidden cell 280, the Original header the rest.
@@ -222,8 +222,8 @@ class ResultSectionsLayoutTest {
     @Test
     fun `re-measuring the same layout at another width flips the arrangement both ways`() {
         val widths = listOf(
-            601 to Arrangement.PAIRED, 600 to Arrangement.STACKED, 601 to Arrangement.PAIRED,
-            412 to Arrangement.STACKED, 1200 to Arrangement.PAIRED, 600 to Arrangement.STACKED,
+            641 to Arrangement.PAIRED, 640 to Arrangement.STACKED, 641 to Arrangement.PAIRED,
+            412 to Arrangement.STACKED, 1200 to Arrangement.PAIRED, 640 to Arrangement.STACKED,
         )
         for ((widthDp, expected) in widths) {
             val width = dp(widthDp)
@@ -587,10 +587,12 @@ class ResultSectionsLayoutTest {
     @Test
     fun `the measured height is the last shown child's bottom plus the bottom padding, and an exact height is taken top-aligned`() {
         fillWords()
-        assertEquals(dp(8), sections.paddingBottom)
+        // The page's bottom padding: the floating Anki pill's clearance.
+        val pad = sections.resources.getDimensionPixelSize(R.dimen.pt_anki_pill_clearance)
+        assertEquals(pad, sections.paddingBottom)
         for (width in listOf(dp(412), dp(800))) {
             layOut(width)
-            assertEquals("at ${width}px", wordsCard.bottom + dp(8), sections.measuredHeight)
+            assertEquals("at ${width}px", wordsCard.bottom + pad, sections.measuredHeight)
             val natural = sections.measuredHeight
             val all = listOf(
                 targetHeader, targetCard, sourceHeader, sourceCard, askHeader, askCard, wordsHeader, wordsCard,
@@ -611,6 +613,110 @@ class ResultSectionsLayoutTest {
         setHidden(original = true, translation = true)
         wordsCard.visibility = View.GONE
         layOut(dp(800))
-        assertEquals(wordsHeader.bottom + dp(8), sections.measuredHeight)
+        assertEquals(wordsHeader.bottom + pad, sections.measuredHeight)
+    }
+
+    // ── A flush top ──────────────────────────────────────────────────────
+
+    @Test
+    fun `flush, the stacked top header starts at the top edge and the rest keep their own padding`() {
+        layOut(500)
+        assertEquals(Arrangement.STACKED, sections.arrangement)
+        val gap = targetHeader.paddingTop
+        assertTrue("the header has a top padding to give up", gap > 0)
+        assertEquals("by default it is kept", 0, targetHeader.top)
+        val height = sections.measuredHeight
+        val sourceTop = sourceHeader.top
+
+        sections.flushTop = true
+        layOut(500)
+
+        assertEquals("the header's content starts at the top edge", -gap, targetHeader.top)
+        assertEquals("everything beneath moves up with it", sourceTop - gap, sourceHeader.top)
+        assertEquals("the next header still follows the card above it", targetCard.bottom, sourceHeader.top)
+        assertEquals(height - gap, sections.measuredHeight)
+
+        sections.flushTop = false
+        layOut(500)
+        assertEquals(0, targetHeader.top)
+        assertEquals(height, sections.measuredHeight)
+    }
+
+    @Test
+    fun `flush, with the Translation header gone the next header placed is the one at the top edge`() {
+        targetHeader.visibility = View.GONE
+        targetCard.visibility = View.GONE
+        sections.flushTop = true
+        layOut(500)
+
+        assertEquals(-sourceHeader.paddingTop, sourceHeader.top)
+    }
+
+    @Test
+    fun `flush, the pair's two headers both start at the top edge`() {
+        sections.flushTop = true
+        layOut(700)
+        assertEquals(Arrangement.PAIRED, sections.arrangement)
+
+        assertEquals(-targetHeader.paddingTop, targetHeader.top)
+        assertEquals(-sourceHeader.paddingTop, sourceHeader.top)
+        assertEquals("the cards follow the header row", targetHeader.bottom, targetCard.top)
+    }
+
+    // ── Section rules ────────────────────────────────────────────────────
+
+    @Test
+    fun `ruled, each stacked section after the first has a hairline at its top, headers or not`() {
+        layOut(500)
+        assertTrue("none unless asked for", sections.rulesForTest().isEmpty())
+
+        sections.sectionRules = true
+        layOut(500)
+        assertEquals(
+            listOf(sourceHeader.top, askHeader.top, wordsHeader.top),
+            sections.rulesForTest(),
+        )
+
+        // The compact page: the two language headers gone.
+        targetHeader.visibility = View.GONE
+        sourceHeader.visibility = View.GONE
+        layOut(500)
+        assertEquals("the Original starts at its card", targetCard.bottom, sourceCard.top)
+        assertEquals(listOf(sourceCard.top, askHeader.top, wordsHeader.top), sections.rulesForTest())
+
+        // A hidden Original has nothing to rule off.
+        sourceCard.visibility = View.GONE
+        layOut(500)
+        assertEquals(listOf(askHeader.top, wordsHeader.top), sections.rulesForTest())
+    }
+
+    // ── The pair without headers ─────────────────────────────────────────
+
+    @Test
+    fun `without headers the two cards pair when wide, one height, a hairline between, and stack when narrow or one is hidden`() {
+        targetHeader.visibility = View.GONE
+        sourceHeader.visibility = View.GONE
+        sections.sectionRules = true
+
+        layOut(500)
+        assertEquals(Arrangement.STACKED, sections.arrangement)
+        assertEquals(targetCard.bottom, sourceCard.top)
+
+        layOut(700)
+        assertEquals(Arrangement.PAIRED, sections.arrangement)
+        val row = expectedRow(700, originalHidden = false, translationHidden = false)
+        assertSpan("the Original's card", row.sourceCard!!, sourceCard, 700)
+        assertSpan("the Translation's card", row.targetCard!!, targetCard, 700)
+        assertEquals("side by side from the top", 0, sourceCard.top)
+        assertEquals(0, targetCard.top)
+        assertEquals("one height", sourceCard.height, targetCard.height)
+        assertEquals("Ask follows beneath the pair", sourceCard.bottom, askHeader.top)
+        assertEquals("no rule between the two, only above what follows", listOf(askHeader.top, wordsHeader.top), sections.rulesForTest())
+
+        // One hidden: no header cell stands for it, so the other takes the row.
+        sourceCard.visibility = View.GONE
+        layOut(700)
+        assertEquals(Arrangement.STACKED, sections.arrangement)
+        assertEquals(inner(700), targetCard.width)
     }
 }

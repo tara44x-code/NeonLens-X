@@ -3,6 +3,10 @@ package com.playtranslate.ui
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.playtranslate.Prefs
+import com.playtranslate.ask.AskQuestion
+import com.playtranslate.ask.AskState
+import com.playtranslate.ask.CarriedAnswer
+import com.playtranslate.ask.Explanation
 import com.playtranslate.language.SourceLangId
 import com.playtranslate.model.PendingTranslation
 import com.playtranslate.model.TextSegments
@@ -67,7 +71,8 @@ class TranslationResultViewModelSentenceContextTest {
     }
 
     private val neko = CardTarget("猫", "猫", "ねこ")
-    private val explained = fallback.copy(explanations = mapOf(neko to "The one doing the eating."))
+    private val eating = Explanation("The one doing the eating.", "Test LLM")
+    private val explained = fallback.copy(explanations = mapOf(neko to eating))
 
     // Mutations: drop the fallback's answers once a result is Ready; keep
     // them beside any text.
@@ -75,7 +80,7 @@ class TranslationResultViewModelSentenceContextTest {
     fun `the fallback's explanations ride while the sentence is the fallback's`() {
         val vm = TranslationResultViewModel()
         assertEquals("before a result", explained.explanations, vm.sentenceContext(explained).explanations)
-        assertEquals(emptyMap<CardTarget, String>(), vm.sentenceContext(null).explanations)
+        assertEquals(emptyMap<CardTarget, Explanation>(), vm.sentenceContext(null).explanations)
 
         vm.displayResult(result("猫が食べる。", "The cat eats."), ctx)
         assertEquals("the same sentence, settled", explained.explanations, vm.sentenceContext(explained).explanations)
@@ -90,7 +95,80 @@ class TranslationResultViewModelSentenceContextTest {
 
         val c = vm.sentenceContext(explained)
         assertEquals("犬が食べる。", c.original)
-        assertEquals(emptyMap<CardTarget, String>(), c.explanations)
+        assertEquals(emptyMap<CardTarget, Explanation>(), c.explanations)
+    }
+
+    // ── The Ask section's answer ────────────────────────────────────────
+
+    private fun about(text: String) = askSentence(text, Prefs(ctx).langContext())
+    private val marks = AskState.Answered(AskQuestion.Custom("Why が?"), "It marks the subject.", "Test LLM")
+    private val earlier = CarriedAnswer(
+        AskState.Answered(AskQuestion.Custom("Who eats?"), "The cat.", "Test LLM"), shelved = true,
+    )
+    private val askedBefore = fallback.copy(asked = earlier)
+
+    // Nothing is on show on the page yet (the lookup page before its
+    // Sentence tab was ever opened). Mutation: the opener's answer is
+    // dropped until the model has a sentence of its own.
+    @Test
+    fun `with no sentence on show the fallback's Ask answer stands in, as its sentence does`() {
+        val vm = TranslationResultViewModel()
+        assertEquals(earlier, vm.sentenceContext(askedBefore).asked)
+        assertNull(vm.sentenceContext(fallback).asked)
+        assertNull(vm.sentenceContext(null).asked)
+    }
+
+    // Mutations: the context never carries the model's answer; it carries
+    // it on show where the user had put it out of sight.
+    @Test
+    fun `with a sentence on show the Ask answer is the model's own, shelved or on show as it stands`() {
+        val vm = TranslationResultViewModel()
+        vm.displayResult(result("猫が食べる。", "The cat eats."), ctx)
+        vm.ask.restore(about("猫が食べる。"), marks)
+        assertEquals(CarriedAnswer(marks, shelved = false), vm.sentenceContext(fallback).asked)
+
+        vm.ask.shelve(true)
+        assertEquals(CarriedAnswer(marks, shelved = true), vm.sentenceContext(fallback).asked)
+    }
+
+    // The answer was put away on the page, or its question is still out.
+    // Mutation: the opener's answer comes back in its place.
+    @Test
+    fun `with a sentence on show and no answer in hand the fallback's is not brought back`() {
+        val vm = TranslationResultViewModel()
+        vm.displayResult(result("猫が食べる。", "The cat eats."), ctx)
+        vm.ask.bind(about("猫が食べる。"))
+        assertNull("nothing asked here", vm.sentenceContext(askedBefore).asked)
+
+        vm.ask.restore(about("猫が食べる。"), marks)
+        vm.ask.close()
+        assertNull("put away here", vm.sentenceContext(askedBefore).asked)
+    }
+
+    // A question can be asked and answered over a text whose translation
+    // has not landed. Mutation: the model's answer counts only once it has
+    // a result, so one that finished over the placeholder is left behind.
+    @Test
+    fun `an answer over a sentence still being translated is carried`() {
+        val vm = TranslationResultViewModel()
+        vm.showTranslatingPlaceholder("猫が食べる。", TextSegments.ofText("猫が食べる。"), ctx)
+        vm.ask.restore(about("猫が食べる。"), marks)
+
+        assertEquals(CarriedAnswer(marks, shelved = false), vm.sentenceContext(fallback).asked)
+    }
+
+    // An edit of the sentence is on show, still being translated, so the
+    // context's text is still the opener's. Mutation: an answer about the
+    // edited text rides beside the old one.
+    @Test
+    fun `an answer about another text than the context's is not carried`() {
+        val vm = TranslationResultViewModel()
+        vm.showTranslatingPlaceholder("犬が食べる。", TextSegments.ofText("犬が食べる。"), ctx)
+        vm.ask.restore(about("犬が食べる。"), marks)
+
+        val c = vm.sentenceContext(askedBefore)
+        assertEquals("the context is still of the opener's sentence", "猫が食べる。", c.original)
+        assertNull(c.asked)
     }
 
     // The detail screen's word tab, through the functions its card is
@@ -110,7 +188,8 @@ class TranslationResultViewModelSentenceContextTest {
             putExtra(TranslationResultActivity.EXTRA_DRAG_WORD, "猫")
             putExtra(TranslationResultActivity.EXTRA_DRAG_LOOKUP_FORM, "猫")
             putExtra(TranslationResultActivity.EXTRA_DRAG_LOOKUP_READING, "ねこ")
-            putExtra(TranslationResultActivity.EXTRA_DRAG_EXPLANATION, "The one doing the eating.")
+            // As the lens writes it ([putExplanation]).
+            putExtras(android.os.Bundle().apply { putExplanation(TranslationResultActivity.EXTRA_DRAG_EXPLANATION, eating) })
         }
         val page = WordDetailBottomSheet.argsFrom(
             WordDetailBottomSheet.newInstance(
@@ -142,5 +221,44 @@ class TranslationResultViewModelSentenceContextTest {
         vm.displayResult(result("猫が食べる。", "The cat is eating."), ctx)
         assertEquals("The cat is eating.", vm.sentenceContext(fallback).translation)
         assertNull(vm.sentenceContext(fallback).pending)
+    }
+
+    // ── The screen text a sentence was cut from ──────────────────────────
+    //
+    // Like the pending, it is only meaningful beside its own sentence: a
+    // result's own once there is a result, the fallback's until then.
+
+    private val cut = fallback.copy(screenText = "昨日のこと。猫が食べる。")
+
+    @Test
+    fun `until there is a result the fallback's screen text rides with its sentence`() {
+        val vm = TranslationResultViewModel()
+        assertEquals("昨日のこと。猫が食べる。", vm.sentenceContext(cut).screenText)
+        assertNull(vm.sentenceContext(fallback).screenText)
+    }
+
+    @Test
+    fun `a Ready result's own screen text rides, never the fallback's`() {
+        val vm = TranslationResultViewModel()
+        // Another sentence, with none of its own: the fallback's belongs to
+        // the fallback's sentence and must not cross over.
+        vm.displayResult(result("犬が走る。", "The dog runs."), ctx)
+        assertNull(vm.sentenceContext(cut).screenText)
+
+        vm.displayResult(result("犬が走る。", "The dog runs.").copy(screenText = "犬が走る。速い。"), ctx)
+        assertEquals("犬が走る。速い。", vm.sentenceContext(cut).screenText)
+    }
+
+    @Test
+    fun `an edit of the sentence leaves the context with no screen text`() {
+        val vm = TranslationResultViewModel()
+        vm.displayResult(
+            result(cut.original!!, "The cat eats.").copy(screenText = cut.screenText), ctx,
+        )
+        assertEquals(cut.screenText, vm.sentenceContext(cut).screenText)
+
+        vm.updateOriginalText("猫が食べた。", ctx)
+
+        assertNull(vm.sentenceContext(cut).screenText)
     }
 }

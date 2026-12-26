@@ -5,11 +5,15 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.playtranslate.AnkiManager
+import com.playtranslate.AnkiApp
 import com.playtranslate.OverlayMode
 import com.playtranslate.Prefs
 import com.playtranslate.PtJson
 import com.playtranslate.R
+import com.playtranslate.audio.localaudio.LocalAudioFixture
+import com.playtranslate.audio.online.OnlineTtsChoice
+import com.playtranslate.audio.online.OnlineTtsConfig
+import com.playtranslate.audio.online.OnlineTtsService
 import com.playtranslate.cloud.KeyCheck
 import com.playtranslate.cloud.PtCloudAccount
 import com.playtranslate.cloud.PtCloudConfig
@@ -17,12 +21,15 @@ import com.playtranslate.cloud.PtCloudService
 import com.playtranslate.cloud.PtCloudTestSupport
 import com.playtranslate.cloud.SOURCE_TRIAL
 import com.playtranslate.language.HintTextKind
+import com.playtranslate.language.SourceLangId
 import com.playtranslate.translation.CooldownState
 import com.playtranslate.translation.Cooldownable
 import com.playtranslate.translation.TranslationBackend
+import com.playtranslate.tts.VoiceChoice
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,9 +40,10 @@ import org.robolectric.annotation.Config
 
 /**
  * [RootSettingsViewModel] projects the root Settings drill-down cells. This
- * pins the Anki conditional-cell state machine (get-app → grant → navigate) —
- * the logic the renderer now consumes via render() instead of computing inline
- * — plus the language-name projection and the TTS Loading seed. The power card
+ * pins the Anki cell's two states (set-up while the chosen Anki app is not
+ * ready, the deck and card type once it is) — the logic the renderer
+ * consumes via render() instead of computing inline — plus the
+ * language-name projection and the TTS Loading seed. The power card
  * and stale-pack card are deliberately not modelled here (live-system-state,
  * still renderer-owned). Construction seeds [RootSettingsViewModel.state]
  * synchronously, so each case sets the world up first, then asserts on
@@ -50,18 +58,14 @@ class RootSettingsViewModelTest {
     @Before fun clearPrefs() {
         ctx.getSharedPreferences("playtranslate_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
+        LocalAudioFixture.clear(ctx)
     }
 
     @After fun tearDown() {
         PtCloudService.installForTest(null)
         ctx.getSharedPreferences("playtranslate_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-    }
-
-    private fun installAnkiDroid() {
-        shadowOf(app.packageManager).installPackage(
-            PackageInfo().apply { packageName = "com.ichi2.anki" },
-        )
+        LocalAudioFixture.clear(ctx)
     }
 
     @Test fun `target name projects from prefs`() {
@@ -76,22 +80,35 @@ class RootSettingsViewModelTest {
         assertTrue(vm.state.value.sourceName.isNotBlank())
     }
 
-    @Test fun `anki cell — not installed → GetApp`() {
+    @Test fun `anki cell — not installed → Setup`() {
         val vm = RootSettingsViewModel(app)
-        assertEquals(RootSettingsViewModel.AnkiCell.GetApp, vm.state.value.anki)
+        assertEquals(RootSettingsViewModel.AnkiCell.Setup, vm.state.value.anki)
     }
 
-    @Test fun `anki cell — installed without permission → GrantAccess`() {
-        installAnkiDroid()
+    @Test fun `anki cell — installed without permission → Setup`() {
+        installAnkiAppForTest(app)
         val vm = RootSettingsViewModel(app)
-        assertEquals(RootSettingsViewModel.AnkiCell.GrantAccess, vm.state.value.anki)
+        assertEquals(RootSettingsViewModel.AnkiCell.Setup, vm.state.value.anki)
     }
 
-    @Test fun `anki cell — installed + granted → Navigate`() {
-        installAnkiDroid()
-        shadowOf(app).grantPermissions(AnkiManager.PERMISSION)
+    @Test fun `anki cell — installed + granted → Navigate, with the saved deck and card type`() {
+        makeAnkiReadyForTest(app)
+        Prefs(ctx).apply {
+            ankiDeckName = "Mining"
+            ankiModelName = "Lapis"
+        }
         val vm = RootSettingsViewModel(app)
-        assertTrue(vm.state.value.anki is RootSettingsViewModel.AnkiCell.Navigate)
+        assertEquals(RootSettingsViewModel.AnkiCell.Navigate("Mining", "Lapis"), vm.state.value.anki)
+    }
+
+    // Mutation: the cell asks about AnkiDroid whatever app is chosen.
+    @Test fun `anki cell — follows the chosen Anki app, not whichever one is ready`() {
+        makeAnkiReadyForTest(app, AnkiApp.ANKIDROID)
+        Prefs(ctx).saveAnkiApp(AnkiApp.KUMA3)
+        assertEquals(RootSettingsViewModel.AnkiCell.Setup, RootSettingsViewModel(app).state.value.anki)
+
+        makeAnkiReadyForTest(app, AnkiApp.KUMA3)
+        assertTrue(RootSettingsViewModel(app).state.value.anki is RootSettingsViewModel.AnkiCell.Navigate)
     }
 
     @Test fun `tts cell seeds as Loading`() {
@@ -99,13 +116,99 @@ class RootSettingsViewModelTest {
         assertEquals(RootSettingsViewModel.TtsCell.Loading, vm.state.value.tts)
     }
 
-    @Test fun `refresh re-resolves the anki cell after the grant lands`() {
-        installAnkiDroid()
+    @Test fun `tts cell — the language's voice is a voice service's → the service's host and the voice's name`() {
+        val prefs = Prefs(ctx)
+        prefs.sourceLang = "ja"
+        // A keyless service: an empty key needs no keystore to store.
+        assertTrue(
+            OnlineTtsService.save(
+                prefs,
+                OnlineTtsConfig(
+                    url = "http://192.168.1.5:8880/v1/audio/speech", model = OnlineTtsChoice("kokoro"),
+                ),
+                key = "",
+            ),
+        )
+        prefs.setVoiceChoice(SourceLangId.JA, VoiceChoice.Online(OnlineTtsChoice("jf_alpha", "Alpha")))
         val vm = RootSettingsViewModel(app)
-        assertEquals(RootSettingsViewModel.AnkiCell.GrantAccess, vm.state.value.anki)
-        // Grant arrives while Settings is backgrounded — refresh() (called on
-        // resume) must re-poll and flip the cell to Navigate.
-        shadowOf(app).grantPermissions(AnkiManager.PERMISSION)
+        vm.refresh()
+        // No engine is asked: the cell names the service's voice whether or
+        // not the device has one.
+        assertEquals(
+            RootSettingsViewModel.TtsCell.Available("192.168.1.5", "Alpha"),
+            vm.state.value.tts,
+        )
+    }
+
+    // ── The loaded android.db file in the TTS cell's digest ──────────────
+
+    private val noEngine = "No speech engine is available. Tap to add one."
+    private val loaded = "android.db file loaded"
+
+    @Test fun `the tts digest is the engine and the voice, or the service and the voice, or that nothing can speak`() {
+        val device = RootSettingsViewModel.TtsCell.Available("Google", "Voice II")
+        assertEquals("Google · Voice II", ttsCellSummary(device, noEngine, recordingsLoaded = null))
+        assertEquals(
+            "Voice II",
+            ttsCellSummary(RootSettingsViewModel.TtsCell.Available(null, "Voice II"), noEngine, recordingsLoaded = null),
+        )
+        assertEquals(noEngine, ttsCellSummary(RootSettingsViewModel.TtsCell.NoEngine, noEngine, recordingsLoaded = null))
+        assertNull(ttsCellSummary(RootSettingsViewModel.TtsCell.Loading, noEngine, recordingsLoaded = null))
+    }
+
+    @Test fun `with an android db file loaded the tts digest says so first, whatever follows`() {
+        val device = RootSettingsViewModel.TtsCell.Available("Google", "Voice II")
+        assertEquals("android.db file loaded · Google · Voice II", ttsCellSummary(device, noEngine, loaded))
+        assertEquals(
+            "android.db file loaded · Voice II",
+            ttsCellSummary(RootSettingsViewModel.TtsCell.Available(null, "Voice II"), noEngine, loaded),
+        )
+        assertEquals(
+            "android.db file loaded · $noEngine",
+            ttsCellSummary(RootSettingsViewModel.TtsCell.NoEngine, noEngine, loaded),
+        )
+        assertEquals(
+            "a loaded file is known before the engine is",
+            "android.db file loaded",
+            ttsCellSummary(RootSettingsViewModel.TtsCell.Loading, noEngine, loaded),
+        )
+        assertEquals("the words the digest is given are the app's own", loaded, ctx.getString(R.string.local_audio_loaded_digest))
+    }
+
+    @Test fun `the state says whether an android db file is loaded, at the start and on each return to the page`() {
+        val vm = RootSettingsViewModel(app)
+        assertFalse(vm.state.value.recordingsLoaded)
+        // Loaded on the voice page; the settings page refreshes on its return.
+        LocalAudioFixture.install(ctx)
+        vm.refresh()
+        assertTrue(vm.state.value.recordingsLoaded)
+        assertTrue("a page opened with a file there starts with it", RootSettingsViewModel(app).state.value.recordingsLoaded)
+        // And removed there.
+        LocalAudioFixture.clear(ctx)
+        vm.refresh()
+        assertFalse(vm.state.value.recordingsLoaded)
+    }
+
+    @Test fun `tts cell — another language's service voice does not name this language's cell`() {
+        val prefs = Prefs(ctx)
+        prefs.sourceLang = "ja"
+        assertTrue(OnlineTtsService.save(prefs, OnlineTtsConfig(model = OnlineTtsChoice("m")), key = ""))
+        prefs.setVoiceChoice(SourceLangId.ZH, VoiceChoice.Online(OnlineTtsChoice("coral")))
+        val vm = RootSettingsViewModel(app)
+        vm.refresh()
+        assertFalse(
+            (vm.state.value.tts as? RootSettingsViewModel.TtsCell.Available)?.voiceLabel == "coral",
+        )
+    }
+
+    @Test fun `refresh re-resolves the anki cell after the grant lands`() {
+        installAnkiAppForTest(app)
+        val vm = RootSettingsViewModel(app)
+        assertEquals(RootSettingsViewModel.AnkiCell.Setup, vm.state.value.anki)
+        // Grant arrives while Settings is backgrounded (on the Anki page) —
+        // refresh() (called on resume) must re-poll and flip the cell to
+        // Navigate.
+        shadowOf(app).grantPermissions(AnkiApp.ANKIDROID.permission)
         vm.refresh()
         assertTrue(vm.state.value.anki is RootSettingsViewModel.AnkiCell.Navigate)
     }
@@ -664,20 +767,6 @@ class RootSettingsViewModelTest {
         val s = RootSettingsViewModel(app).state.value.appearanceSummary
         assertTrue(s.startsWith("System")) // default theme mode
         assertTrue(s.endsWith("Aqua"))     // default accent
-    }
-
-    // ── TTS cell tap mapping ──────────────────────────────────────────────
-
-    @Test fun `tts Loading is non-interactive (no picker before availability resolves)`() {
-        assertEquals(null, ttsTapFor(RootSettingsViewModel.TtsCell.Loading))
-    }
-
-    @Test fun `tts Available opens the picker, NoEngine opens setup`() {
-        assertEquals(
-            TtsTap.OPEN_PICKER,
-            ttsTapFor(RootSettingsViewModel.TtsCell.Available("Google TTS", "Voice 1")),
-        )
-        assertEquals(TtsTap.OPEN_SETUP, ttsTapFor(RootSettingsViewModel.TtsCell.NoEngine))
     }
 
     private companion object {
